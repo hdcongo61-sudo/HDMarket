@@ -3,7 +3,9 @@
 const { spawn } = require("node:child_process");
 const path = require("node:path");
 
-const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
+const isWindows = process.platform === "win32";
+const npmCommand = isWindows ? process.env.ComSpec || "cmd.exe" : "npm";
+const npmArgs = isWindows ? ["/d", "/s", "/c", "npm.cmd run dev"] : ["run", "dev"];
 
 const processes = [
   { name: "backend", cwd: path.resolve(__dirname, "..", "backend") },
@@ -26,10 +28,9 @@ const terminateAll = (signal = "SIGTERM") => {
 };
 
 const spawnProcess = ({ name, cwd }) => {
-  const child = spawn(npmCommand, ["run", "dev"], {
+  const child = spawn(npmCommand, npmArgs, {
     cwd,
-    stdio: "inherit",
-    shell: false
+    stdio: "inherit"
   });
 
   running.set(name, child);

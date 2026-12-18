@@ -89,7 +89,7 @@ const isTruthyFlag = (value) => {
   return false;
 };
 
-export default function Navbar({ hideMobileTabBar = false }) {
+export default function Navbar({ hideMobileTabBar = false, pageSearch = false, home = false }) {
   const navigate = useNavigate();
   const location = useLocation();
   const isCourierRoute = location.pathname.startsWith('/delivery') || location.pathname.startsWith('/courier');
@@ -3208,11 +3208,11 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
             </Link>
 
             <div className="hidden shrink-0 lg:block">
-              <CountrySelector compact={isMobileLayout} />
+              {!isMobileLayout && <CountrySelector />}
             </div>
 
             {/* === SEARCH BAR (Centered in Top Bar) === */}
-            <div className="hd-search-flow hidden lg:flex flex-1 min-w-0 max-w-3xl mx-4">
+            <div className={pageSearch ? "hidden" : "hd-search-flow hidden lg:flex flex-1 min-w-0 max-w-3xl mx-4"}>
               <div className="relative w-full">
                 <MagnifyingGlassIcon className="absolute left-4 top-1/2 -translate-y-1/2 text-[#e85d00] h-5 w-5" />
                 <input
@@ -3710,7 +3710,7 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
 
             {/* === CLUSTER MOBILE: Pays, Notifications, Bars3Icon === */}
             <div className="flex items-center gap-1.5 lg:hidden">
-              <CountrySelector compact />
+              {isMobileLayout && <CountrySelector compact />}
               {user && (
                 <Link
                   to="/notifications"
@@ -3744,7 +3744,7 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
           </div>
 
           {/* === SEARCH BAR MOBILE (Row 2) === */}
-          <div className="flex items-center gap-1 pb-3 lg:hidden">
+          <div className={pageSearch ? 'hidden' : home ? 'hidden items-center gap-1 pb-3 md:flex lg:hidden' : 'flex items-center gap-1 pb-3 lg:hidden'}>
             <button
               type="button"
               onClick={() => {
@@ -4108,7 +4108,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
       {isMenuOpen && (
         <div
           className="md:hidden fixed inset-0 z-[45] bg-stone-950/30"
-          style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 129px)' }}
+          style={{ paddingTop: home || pageSearch ? 'calc(env(safe-area-inset-top, 0px) + 69px)' : 'calc(env(safe-area-inset-top, 0px) + 129px)' }}
         >
           <div className="hd-mobile-menu-sheet mx-3 h-[calc(100%-0.75rem)] overflow-hidden rounded-2xl border border-[#e2dcd2] bg-stone-100 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
             <div className="hd-mobile-menu-list h-full space-y-1 overflow-y-auto px-3 py-3 pb-32">
@@ -4842,7 +4842,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                     }}
                     onTouchStart={handleBottomBarTouchStart}
                     onTouchEnd={handleBottomBarTouchEnd}
-                    className={`relative flex min-h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[#8a8378] transition active:scale-95 ${
+                    className={`relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[#8a8378] transition active:scale-95 ${
                       isMenuOpen ? 'text-[#e85d00]' : ''
                     }`}
                   >
@@ -4853,7 +4853,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                         <Icon strokeWidth={2} className="h-[22px] w-[22px]" />
                       )}
                     </div>
-                    <span className={`text-[11px] leading-4 ${isMenuOpen ? 'font-extrabold text-[#e85d00]' : 'font-semibold'}`}>
+                    <span className={`text-xs leading-4 ${isMenuOpen ? 'font-extrabold text-[#c2410c]' : 'font-semibold'}`}>
                       {item.label}
                     </span>
                     {badge > 0 && (
@@ -4898,10 +4898,10 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                   onTouchStart={handleBottomBarTouchStart}
                   onTouchEnd={handleBottomBarTouchEnd}
                   className={({ isActive: navIsActive }) =>
-                    `relative flex min-h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition ${
+                    `relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition ${
                       navIsActive
                         ? "text-[#e85d00]"
-                        : "text-gray-500 hover:text-[#e85d00]"
+                        : "text-gray-600 hover:text-[#c2410c]"
                     }`
                   }
                   onClick={() => {
@@ -4912,14 +4912,14 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                 >
                   {({ isActive: navIsActive }) => (
                     <>
-                      <div className={`relative flex h-8 min-w-10 items-center justify-center rounded-full px-2 transition ${navIsActive ? 'bg-[#fff2e6]' : ''}`}>
+                      <div className={`relative flex h-8 min-w-10 items-center justify-center rounded-full px-2 transition ${navIsActive ? 'bg-orange-100 ring-1 ring-inset ring-orange-200' : ''}`}>
                         <Icon
-                          className={`h-[22px] w-[22px] ${navIsActive ? 'text-[#e85d00]' : ''}`}
+                          className={`h-[22px] w-[22px] ${navIsActive ? 'text-orange-800' : ''}`}
                           strokeWidth={navIsActive ? 2.5 : 2}
                           fill={item.id === 'favorites' && navIsActive ? 'currentColor' : 'none'}
                         />
                       </div>
-                      <span className={`text-[11px] leading-4 transition ${navIsActive ? 'font-extrabold text-[#e85d00]' : 'font-semibold'}`}>
+                      <span className={`text-xs leading-4 transition ${navIsActive ? 'font-extrabold text-[#c2410c]' : 'font-semibold'}`}>
                         {item.label}
                       </span>
                       {badge > 0 && (

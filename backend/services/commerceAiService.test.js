@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { validateReport, validateShoppingIntent, selectComplementResults, sellerReply, shoppingAssistant, redactPersonalText } from './commerceAiService.js';
+import { complementInput, validateReport, validateShoppingIntent, selectComplementResults, sellerReply, shoppingAssistant, redactPersonalText } from './commerceAiService.js';
 import { getConversationForUser } from './conversationService.js';
 import { commerceGenerate } from './commerceAiProvider.js';
 import Product from '../models/productModel.js';
@@ -12,6 +12,10 @@ const id = '507f1f77bcf86cd799439011';
 const intent = { keywords: ['sac'], minPrice: null, maxPrice: 5000, condition: 'new', city: 'Brazzaville', followUp: '' };
 const chain = value => ({ select: () => chain(value), sort: () => chain(value), limit: () => chain(value), lean: async () => value });
 describe('commerce assistant grounding and access', () => {
+  it('keeps links, images and location out of the recommendation prompt', () => {
+    const details = { id, title: 'Sac', price: 3000, currency: 'XAF', condition: 'new', description: 'Sac en cuir' };
+    expect(complementInput({ ...details, _id: id, images: ['image.jpg'], city: 'Pointe-Noire', slug: 'sac' })).toEqual(details);
+  });
   it('rejects invented sources in seller/founder recommendations', () => {
     expect(() => validateReport({ summary: 'Conseil', actions: [{ title: 'Modifier', detail: 'Texte', sourceId: 'other' }] }, [{ id }])).toThrow();
   });

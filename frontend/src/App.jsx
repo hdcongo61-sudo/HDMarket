@@ -373,8 +373,9 @@ function AppContent() {
   const reduceMotion = useReducedMotion();
   const location = useLocation();
   const navigate = useNavigate();
-  const { showToast } = useToast();
+  const { showToast, connectionError, setConnectionError } = useToast();
   const { pathname } = location;
+  useEffect(() => setConnectionError(false), [pathname, setConnectionError]);
   const { user } = useContext(AuthContext);
   const {
     isFeatureEnabled,
@@ -651,7 +652,7 @@ function AppContent() {
       <PrivacyPreferencesBanner />
       <ScrollToTop />
       {routeHierarchy.showGlobalNav ? (
-        <Navbar hideMobileTabBar={!routeHierarchy.showGlobalMobileNav} />
+        <Navbar home={pathname === "/"} pageSearch={pathname === "/search"} hideMobileTabBar={!routeHierarchy.showGlobalMobileNav} />
       ) : null}
       <NetworkStatusBanner />
       <main
@@ -662,12 +663,21 @@ function AppContent() {
           // the auth shell (login/register/forgot/reset) never shows one, so
           // that padding just left dead scrollable space under a short form.
           ? `app-main-shell min-h-[100dvh] p-0 no-ios-callout${['auth', 'shopping'].includes(routeHierarchy.shell) ? '' : ' main-content'}`
-          // Mobile top bar is now two rows (logo/actions + full-width search,
-          // see Navbar.jsx) — measured height ~121px vs the old single-row
-          // 4rem (64px), so content must clear the taller fixed nav or its
-          // top gets hidden underneath it. Desktop nav is unchanged (7rem).
-          : 'app-main-shell min-h-[100dvh] pt-[calc(env(safe-area-inset-top,0px)+124px)] lg:pt-[calc(env(safe-area-inset-top,0px)+7rem)] no-ios-callout'}
+          : 'app-main-shell min-h-[100dvh] no-ios-callout lg:pt-[calc(env(safe-area-inset-top,0px)+7rem)] ' + (
+              pathname === '/search' ? 'pt-[calc(env(safe-area-inset-top,0px)+64px)]'
+              : pathname === '/' ? 'pt-[calc(env(safe-area-inset-top,0px)+64px)] md:pt-[calc(env(safe-area-inset-top,0px)+124px)]'
+              : 'pt-[calc(env(safe-area-inset-top,0px)+124px)]'
+            )}
       >
+        {connectionError && (
+          <div role="status" className="flex items-center justify-center gap-2 bg-orange-50 px-2 text-sm text-orange-950">
+            <span>Connexion indisponible</span>
+            <button type="button" className="min-h-11 px-1 font-bold text-orange-800 underline" onClick={() => window.location.reload()}>
+              Réessayer
+            </button>
+            <button type="button" aria-label="Fermer" className="h-11 w-11 text-xl" onClick={() => setConnectionError(false)}>×</button>
+          </div>
+        )}
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={pageTransitionKey}

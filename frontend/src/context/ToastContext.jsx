@@ -15,7 +15,19 @@ const VARIANT_ICON_BG = {
 };
 
 export const ToastProvider = ({ children }) => {
+  const [connectionError, setConnectionError] = useState(false);
   const [toasts, setToasts] = useState([]);
+  useEffect(() => {
+    if (!connectionError) return undefined;
+    const clear = () => setConnectionError(false);
+    window.addEventListener('online', clear);
+    const timer = window.setTimeout(clear, 15000);
+    return () => {
+      window.removeEventListener('online', clear);
+      window.clearTimeout(timer);
+    };
+  }, [connectionError]);
+
   const lastGlobalErrorToastRef = useRef({ key: '', at: 0 });
 
   const removeToast = useCallback((id) => {
@@ -48,9 +60,9 @@ export const ToastProvider = ({ children }) => {
 
   const contextValue = useMemo(
     () => ({
-      showToast
+      showToast, connectionError, setConnectionError
     }),
-    [showToast]
+    [showToast, connectionError]
   );
 
   useEffect(() => {
@@ -62,6 +74,10 @@ export const ToastProvider = ({ children }) => {
       if (!message) return;
       const code = String(event?.detail?.code || 'GLOBAL_ERROR');
       const requestId = String(event?.detail?.requestId || '').trim();
+      if (code === 'ERR_NETWORK' || message.startsWith('Connexion indisponible.')) {
+        setConnectionError(true);
+        return;
+      }
       const throttleKey = `${code}:${message}`;
       const now = Date.now();
       const previous = lastGlobalErrorToastRef.current;

@@ -337,6 +337,7 @@ export default function Home() {
   const [nearMeOnlyFilter, setNearMeOnlyFilter] = useState(false);
   const [page, setPage] = useState(1);
   const [isCategoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [selectedGroup, setSelectedGroup] = useState(null);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(false);
   const [productsError, setProductsError] = useState('');
@@ -1370,11 +1371,16 @@ const loadDiscountProducts = async () => {
       return true;
     });
     const heroProducts = seededShuffle(uniqueHeroProductsPool, heroShuffleSeedRef.current).slice(0, 4);
+    const liveSales = activeFlashSales.filter((sale) =>
+      sale.product && Date.parse(sale.endDate) > Date.now() &&
+      (!sale.startDate || Date.parse(sale.startDate) <= Date.now()) &&
+      Number(sale.flashPrice) > 0 && Number(sale.flashPrice) < Number(sale.originalPrice)
+    );
     const discoveryTabs = [
       { label: 'Recommandé', to: '/' },
       { label: 'Mode', to: '/categories/pret-porter' },
       { label: 'Maison', to: '/categories/meubles' },
-      { label: '3C Tech', to: '/categories/telephones' },
+      { label: 'Tech', to: '/categories/telephones' },
       { label: 'Promos', to: '/top-deals' }
     ];
     const shortcutItems = [
@@ -1397,7 +1403,7 @@ const loadDiscountProducts = async () => {
     return (
       <div className="mx-auto flex max-w-7xl flex-col gap-5 bg-[#f5f5f5] px-5 pb-24 pt-0 text-[#1b1d22] max-[375px]:gap-4 max-[375px]:px-4">
         {/* Pour Vous — AI Recommendations (shown after the hero so returning buyers can resume quickly) */}
-        <div className="order-[-27] pt-1">
+        <div className="order-[-23] empty:hidden">
           <PourVousSection
             user={user}
             t={t}
@@ -1415,7 +1421,7 @@ const loadDiscountProducts = async () => {
 
         <OnboardingChecklistCard />
 
-        <DailyDealsStrip />
+        {!liveSales.length && <DailyDealsStrip />}
 
         <RecentlyViewedShelf />
 
@@ -1536,15 +1542,13 @@ const loadDiscountProducts = async () => {
 
 
         <section className="home-anim-gradient order-[-30] -mx-5 overflow-hidden rounded-b-[26px] bg-[#e85d00] text-white max-[375px]:-mx-4">
-          <div className="relative px-5 pb-4 pt-[max(58px,env(safe-area-inset-top))] max-[375px]:px-4">
+          <div className="relative px-5 pb-4 pt-3 max-[375px]:px-4">
             <div className="home-anim-float pointer-events-none absolute left-32 -top-8 h-16 w-16 rounded-full bg-amber-200/20 blur-xl" />
             <div className="home-anim-float pointer-events-none absolute -right-6 top-10 h-20 w-20 rounded-full bg-white/10 blur-xl" style={{ animationDelay: '2.4s' }} />
             <div className="home-anim-fade-up relative">
               <div className="flex items-center justify-between gap-3">
-                <Link to="/" className="flex items-center gap-2" {...externalLinkProps}>
-                  <span className="text-[26px] font-black leading-none tracking-[-0.5px]">HDMarket</span>
-                </Link>
-                <div className="inline-flex min-w-0 max-w-[210px] items-center rounded-full bg-white/20 px-2.5 py-2 backdrop-blur-sm max-[375px]:max-w-[184px]">
+
+                <div className="inline-flex min-w-0 max-w-full items-center rounded-full bg-white/20 px-2.5 py-2 backdrop-blur-sm">
                   <Link
                     to="/cities"
                     {...externalLinkProps}
@@ -1552,7 +1556,7 @@ const loadDiscountProducts = async () => {
                     title={effectiveUserCity || 'Local'}
                   >
                     <MapPinIcon className="h-3 w-3 shrink-0" />
-                    <span className="max-w-[64px] truncate max-[375px]:max-w-[50px]">{effectiveUserCity || 'Local'}</span>
+                    <span className="max-w-[45vw] truncate">{effectiveUserCity || 'Local'}</span>
                   </Link>
                   {user ? (
                     <>
@@ -1582,13 +1586,13 @@ const loadDiscountProducts = async () => {
               ) : null}
             </div>
 
-            <div className="home-anim-fade-up relative mt-[18px] flex gap-6 overflow-x-auto pb-2 hide-scrollbar" style={{ ...scrollStyle, '--home-anim-delay': '90ms' }}>
+            <div className="home-anim-fade-up relative mt-1 flex snap-x gap-4 overflow-x-auto pb-2 hide-scrollbar" style={{ ...scrollStyle, '--home-anim-delay': '90ms' }}>
               {discoveryTabs.map((tab, index) => (
                 <Link
                   key={tab.label}
                   to={tab.to}
                   {...externalLinkProps}
-                  className={`relative flex-shrink-0 text-[16px] font-black ${index === 0 ? 'text-white' : 'text-white/75'}`}
+                  className={`relative inline-flex min-h-10 shrink-0 snap-start items-center whitespace-nowrap text-sm font-black ${index === 0 ? 'text-white' : 'text-white/75'}`}
                 >
                   {tab.label}
                   {index === 0 ? <span className="absolute -bottom-2 left-0 h-1 w-[26px] rounded-full bg-white" /> : null}
@@ -1596,10 +1600,10 @@ const loadDiscountProducts = async () => {
               ))}
             </div>
 
-            <div className="home-anim-fade-up relative mt-3 flex h-[54px] items-center gap-2 rounded-full bg-white py-[6px] pl-2 pr-[6px] shadow-[0_6px_16px_rgba(180,70,0,0.18)]" style={{ '--home-anim-delay': '160ms' }}>
+            <div className="home-anim-fade-up relative mt-3 flex h-[54px] items-center gap-1 rounded-full bg-white py-[6px] pl-2 pr-[6px] shadow-[0_6px_16px_rgba(180,70,0,0.18)]" style={{ '--home-anim-delay': '160ms' }}>
               <button
                 type="button"
-                onClick={() => setCategoryModalOpen(true)}
+                onClick={() => { setSelectedGroup(null); setCategoryModalOpen(true); }}
                 className="inline-flex h-[38px] w-[38px] flex-shrink-0 items-center justify-center rounded-full bg-[#fbf2ea] text-[#f26522] active:scale-95"
                 aria-label="Ouvrir les catégories"
               >
@@ -1611,8 +1615,8 @@ const loadDiscountProducts = async () => {
                 className="flex min-h-[42px] min-w-0 flex-1 items-center gap-2 rounded-full text-left text-[14px] font-semibold text-gray-600"
                 aria-label={t('nav.search', 'Rechercher')}
               >
-                <span className="min-w-0 flex-1 truncate">Rechercher sur HDMarket</span>
-                <span className="inline-flex h-[42px] shrink-0 items-center gap-1 rounded-full bg-[#e85d00] px-3 text-white">
+                <span className="min-w-0 flex-1 truncate">{t('nav.search', 'Rechercher')}</span>
+                <span className="inline-flex hidden h-[42px] shrink-0 items-center gap-1 rounded-full bg-[#c2410c] px-3 min-[360px]:inline-flex text-white">
                   <MagnifyingGlassIcon className="h-5 w-5" />
                   <span className="hidden sm:inline">Rechercher</span>
                 </span>
@@ -1622,8 +1626,23 @@ const loadDiscountProducts = async () => {
           </div>
         </section>
 
+        <nav aria-label="Catégories" className="order-[-29] -mx-4 flex snap-x gap-2 overflow-x-auto px-4 hide-scrollbar">
+          {categoryGroups.filter(group => group.options?.length).map((group) => {
+            const Icon = group.icon || Squares2X2Icon;
+            return (
+              <button type="button" key={group.id} onClick={() => { setSelectedGroup(group); setCategoryModalOpen(true); }}
+                className="flex w-[86px] shrink-0 snap-start flex-col items-center gap-1 text-center text-xs font-semibold text-stone-800 motion-safe:transition-transform active:scale-95">
+                <span className="grid h-12 w-12 place-items-center rounded-2xl border border-orange-100 bg-white text-orange-700">
+                  <Icon className="h-6 w-6" />
+                </span>
+                <span className="break-words leading-4">{group.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
         {/* All Products Grid */}
-        <section className="order-[-25]">
+        <section className="order-[-22]">
           <div className="mb-3.5 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <h2 className="text-[19px] font-black tracking-[-0.02em] text-[#141210]">{t('home.forYou', 'Pour vous')}</h2>
@@ -1659,7 +1678,7 @@ const loadDiscountProducts = async () => {
                     className="home-anim-fade-up w-full h-full"
                     style={{ '--home-anim-delay': `${(index % 8) * 45}ms` }}
                   >
-                    <ProductCard p={product} productLink={buildHomeProductLink(product)} homeFeed />
+                    <ProductCard p={product} priority={index < 2} productLink={buildHomeProductLink(product)} homeFeed />
                   </div>
                 ))}
               </div>
@@ -1678,7 +1697,7 @@ const loadDiscountProducts = async () => {
           )}
         </section>
 
-        {promoCards.length > 0 && <section className="order-[-20] -mx-5 pt-[14px] max-[375px]:-mx-4" aria-label="Promotions HDMarket">
+        {promoCards.length > 0 && <section className="order-[-28] -mx-5 max-[375px]:-mx-4" aria-label="Promotions HDMarket">
           <div
             ref={promoCarouselRef}
             onScroll={handlePromoScroll}
@@ -1693,21 +1712,20 @@ const loadDiscountProducts = async () => {
                 key={badge}
                 to={to}
                 {...externalLinkProps}
-                className="relative flex min-h-[232px] w-[84%] shrink-0 snap-center overflow-hidden rounded-[24px] active:scale-[0.99]"
+                className="relative flex min-h-[152px] w-[88%] shrink-0 snap-center overflow-hidden rounded-[24px] active:scale-[0.99]"
                 style={{ backgroundColor: bg }}
               >
                 {backgroundImage ? (
                   <>
                     <img src={backgroundImage} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
-                    {/* Clear on top so the image shows, solid brand color at the bottom behind the text */}
-                    <span className="absolute inset-0" style={{ background: `linear-gradient(180deg, ${bg}00 26%, ${bg}59 55%, ${bg}d9 78%, ${bg}f2 100%)` }} />
+                    <span className="absolute inset-0" style={{ background: "linear-gradient(90deg, " + bg + " 0%, " + bg + "f5 48%, " + bg + "d9 62%, transparent 88%)" }} />
                   </>
                 ) : null}
-                <div className="relative flex w-full flex-col justify-between gap-4 p-[18px] pb-4">
+                <div className="relative flex w-full flex-col justify-between gap-2 p-3">
                   <span className="w-fit rounded-full bg-white/85 px-3 py-1 text-[11px] font-black tracking-[0.6px]" style={{ color }}>{badge}</span>
-                  <div className="flex max-w-[85%] flex-col items-start gap-2.5">
-                    <p className="text-[17px] font-extrabold leading-[1.35] text-[#1b1d22]">{text}</p>
-                    <span className="inline-flex w-fit items-center gap-1.5 rounded-full px-5 py-2.5 text-sm font-extrabold text-white" style={{ backgroundColor: color }}>{cta}<ChevronRightIcon className="h-[13px] w-[13px] stroke-[3]" /></span>
+                  <div className="flex max-w-[65%] flex-col items-start gap-2">
+                    <p className="text-sm font-bold leading-[1.3] text-[#1b1d22]">{text}</p>
+                    <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[#c2410c] px-4 py-2 text-xs font-bold text-white">{cta}<ChevronRightIcon className="h-[13px] w-[13px] stroke-[3]" /></span>
                   </div>
                 </div>
                 {!backgroundImage ? (
@@ -1789,7 +1807,7 @@ const loadDiscountProducts = async () => {
             </div>
             <button
               type="button"
-              onClick={() => setCategoryModalOpen(true)}
+              onClick={() => { setSelectedGroup(null); setCategoryModalOpen(true); }}
               className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 max-[375px]:px-2 py-1.5 max-[375px]:py-1 text-[11px] max-[375px]:text-[10px] font-black text-gray-500 ring-1 ring-gray-200 transition-colors active:scale-95"
             >
               Tout voir <ChevronRightIcon className="h-3 w-3 max-[375px]:h-2.5 max-[375px]:w-2.5" />
@@ -2075,8 +2093,8 @@ const loadDiscountProducts = async () => {
         )}
 
         {/* ⚡ Flash Sales — Countdown Deals (Proposal 2) */}
-        {!activeFlashSalesLoading && activeFlashSales.length > 0 && (
-          <motion.section {...scrollReveal(reduceMotionHome)} className="hidden rounded-2xl border border-red-100 bg-red-50/40 p-3">
+        {!activeFlashSalesLoading && liveSales.length > 0 && (
+          <motion.section {...scrollReveal(reduceMotionHome)} className="order-[-26] rounded-2xl border border-red-100 bg-red-50/40 p-3">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-red-500">
@@ -2091,8 +2109,8 @@ const loadDiscountProducts = async () => {
               </Link>
             </div>
             <div className="flex gap-3 overflow-x-auto pb-1 hide-scrollbar" style={scrollStyle}>
-              {activeFlashSales.map((fs) => (
-                <FlashSaleCard key={fs._id} flashSale={fs} compact />
+              {liveSales.map((fs) => (
+                <FlashSaleCard key={fs._id} flashSale={fs} onExpired={() => setActiveFlashSales((sales) => sales.filter((sale) => sale._id !== fs._id))} compact />
               ))}
             </div>
           </motion.section>
@@ -2256,7 +2274,7 @@ const loadDiscountProducts = async () => {
 
         {/* Verified Shops Strip */}
         {!verifiedLoading && verifiedShops.length > 0 && (
-          <section className="order-[7]">
+          <section className="order-[-24]">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="grid h-[30px] w-[30px] place-items-center rounded-[10px] bg-[#1b1d22]">
@@ -2268,12 +2286,12 @@ const loadDiscountProducts = async () => {
                 {t('home.viewAll', 'Voir tout')} <ChevronRightIcon className="w-3 h-3 ml-0.5" />
               </Link>
             </div>
-            <div className="space-y-2">
+            <div className="flex snap-x gap-3 overflow-x-auto hide-scrollbar">
               {verifiedShops.slice(0, 3).map((shop) => (
                 <Link
                   key={shop._id}
                   to={buildShopPath(shop)}
-                  className="flex items-center gap-3 rounded-[20px] border border-[#eeeff3] bg-white p-3 active:scale-[0.98] transition-transform"
+                  className="flex w-[85%] shrink-0 snap-start items-center gap-3 rounded-[20px] border border-[#eeeff3] bg-white p-3 active:scale-[0.98] transition-transform"
                 >
                   <div className="relative h-[52px] w-[52px] shrink-0 overflow-visible rounded-full bg-[#f0f1f5]">
                     <img
@@ -2285,7 +2303,7 @@ const loadDiscountProducts = async () => {
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[14.5px] font-black text-[#1b1d22]">{shop.shopName}</p>
-                    <p className="mt-0.5 truncate text-[12px] font-semibold text-[#8a8f99]">{shop.productCount || 0} {t('home.listings', 'annonces')} · {shop.city || effectiveUserCity || 'Brazzaville'}</p>
+                    <p className="mt-0.5 truncate text-[12px] font-semibold text-[#8a8f99]">{[shop.city, shop.productCount != null ? shop.productCount + ' ' + t('home.listings', 'annonces') : null].filter(Boolean).join(' · ')}</p>
                   </div>
                   <span className="rounded-full bg-[#fbf2ea] px-3 py-2 text-[12px] font-extrabold text-[#f26522]">Visiter</span>
                 </Link>
@@ -2798,7 +2816,7 @@ const loadDiscountProducts = async () => {
                 </Link>;
               })}
             </div>
-            <button type="button" onClick={() => setCategoryModalOpen(true)} className="mt-3 w-full rounded-lg bg-neutral-100 px-3 py-2.5 text-left text-xs font-bold transition hover:bg-orange-100 dark:bg-neutral-800 dark:hover:bg-neutral-700">Explorer toutes les catégories →</button>
+            <button type="button" onClick={() => { setSelectedGroup(null); setCategoryModalOpen(true); }} className="mt-3 w-full rounded-lg bg-neutral-100 px-3 py-2.5 text-left text-xs font-bold transition hover:bg-orange-100 dark:bg-neutral-800 dark:hover:bg-neutral-700">Explorer toutes les catégories →</button>
           </nav>
           {/* Hero Banner */}
           <div className="flex min-w-0 flex-col gap-4">
@@ -3580,12 +3598,22 @@ const loadDiscountProducts = async () => {
         panelClassName="sm:max-w-5xl hd-products-flow"
       >
         <ModalHeader
-          title={t('home.exploreCategoriesTitle', 'Explorer nos univers')}
+          title={selectedGroup?.label || t('home.exploreCategoriesTitle', 'Explorer nos univers')}
           subtitle={t('home.exploreCategoriesSubtitle', 'Sélectionnez une catégorie pour découvrir nos produits')}
           icon={<Squares2X2Icon className="w-4 h-4 text-[#e85d00]" />}
           onClose={() => setCategoryModalOpen(false)}
         />
         <ModalBody className="space-y-5">
+          {selectedGroup ? (
+            <div className="grid gap-2">
+              {selectedGroup.options.map(option => (
+                <Link key={option.value} to={'/categories/' + option.value} onClick={() => setCategoryModalOpen(false)}
+                  className="flex min-h-12 items-center justify-between rounded-xl bg-orange-50 p-3 font-semibold text-stone-900">
+                  {option.label}<ChevronRightIcon className="h-4 w-4" />
+                </Link>
+              ))}
+            </div>
+          ) : <>
           <div className="hd-products-hero rounded-2xl p-4 text-white sm:p-5">
             <div className="inline-flex items-center gap-2 rounded-full bg-white/16 px-3 py-1.5 ring-1 ring-white/20">
               <Squares2X2Icon className="w-4 h-4 text-white" />
@@ -3652,6 +3680,7 @@ const loadDiscountProducts = async () => {
               );
             })}
           </div>
+        </>}
         </ModalBody>
       </BaseModal>
     </div>

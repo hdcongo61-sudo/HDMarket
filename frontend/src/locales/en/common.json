@@ -190,6 +190,7 @@
     "tagline": "HDMarket, secure marketplace for Congolese sellers and buyers."
   },
   "search": {
+    "shortPlaceholder": "Product, brand, shop",
     "title": "Search HDMarket",
     "subtitle": "Products, shops, and deals in one place.",
     "placeholder": "Search for a product, brand, or shop…",
@@ -224,6 +225,8 @@
     "sortPriceDesc": "Price: high to low",
     "sortDiscount": "Best discounts",
     "searching": "Searching…",
+    "oneResult": "{count} result",
+    "manyResults": "{count} results",
     "resultsCount": "{count} result(s)",
     "removeFilter": "Remove filter",
     "loadError": "Unable to load products.",

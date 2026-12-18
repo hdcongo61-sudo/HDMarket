@@ -51,6 +51,7 @@ function ProductCardGallery({
   sizes = '(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw',
   reserveBottomSpace = false,
   compact = false,
+  priority = false,
   photoFirst = false
 }) {
   const galleryRef = useRef(null);
@@ -399,7 +400,7 @@ function ProductCardGallery({
   };
 
   const renderImage = (image, index, imageClassName = '') => {
-    const canLoad = loadableIndexes.has(index);
+    const canLoad = (priority && index === currentIndex) || loadableIndexes.has(index);
     const failed = imageStatus[index] === 'error';
     const loaded = imageStatus[index] === 'loaded';
     return (
@@ -409,12 +410,12 @@ function ProductCardGallery({
             src={failed ? PLACEHOLDER_IMAGE : image.src}
             srcSet={failed ? undefined : image.srcSet}
             alt={`${title} — photo ${index + 1} sur ${imageCount}`}
-            className={`h-full w-full select-none object-cover transition-[filter,opacity,transform] duration-500 group-hover:scale-[1.02] ${loaded || failed ? 'blur-0 opacity-100' : 'scale-[1.04] blur-md opacity-60'} ${imageClassName}`}
+            className={`h-full w-full select-none object-cover motion-safe:transition-[opacity,transform] duration-200 group-hover:scale-[1.02] ${loaded || failed ? 'blur-0 opacity-100' : 'opacity-0'} ${imageClassName}`}
             onLoad={() => setImageStatus((previous) => ({ ...previous, [index]: 'loaded' }))}
             onError={() => setImageStatus((previous) => ({ ...previous, [index]: 'error' }))}
             loading={index === currentIndex ? 'eager' : 'lazy'}
             decoding="async"
-            fetchpriority={index === currentIndex ? 'auto' : 'low'}
+            fetchpriority={index === currentIndex ? (priority ? 'high' : 'auto') : 'low'}
             draggable="false"
             sizes={sizes}
           />

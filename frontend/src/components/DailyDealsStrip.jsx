@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
 import { formatPriceWithStoredSettings } from '../utils/priceFormatter';
@@ -16,11 +16,9 @@ const readCache = () => {
   }
 };
 
-/** "Deals du jour" strip with a countdown to local midnight (Taobao 天天特卖). */
 export default function DailyDealsStrip() {
   const [items, setItems] = useState(readCache);
-  const [secondsLeft, setSecondsLeft] = useState(0);
-  const timerRef = useRef(null);
+
 
   useEffect(() => {
     let active = true;
@@ -30,7 +28,7 @@ export default function DailyDealsStrip() {
         if (!active) return;
         const fetched = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : [];
         const deals = fetched.filter((product) => Number(product.discount) > 0).slice(0, 6);
-        if (!deals.length) return;
+        // Clear cached offers when the server returns no discounts.
         setItems(deals);
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify({ items: deals, savedAt: Date.now() }));
@@ -46,43 +44,26 @@ export default function DailyDealsStrip() {
     };
   }, []);
 
-  useEffect(() => {
-    const tick = () => {
-      const now = new Date();
-      const midnight = new Date(now);
-      midnight.setHours(24, 0, 0, 0);
-      setSecondsLeft(Math.max(0, Math.floor((midnight.getTime() - now.getTime()) / 1000)));
-    };
-    tick();
-    timerRef.current = setInterval(tick, 1000);
-    return () => clearInterval(timerRef.current);
-  }, []);
-
   if (!items?.length) return null;
 
-  const hours = Math.floor(secondsLeft / 3600);
-  const minutes = Math.floor((secondsLeft % 3600) / 60);
-  const seconds = secondsLeft % 60;
-  const pad = (value) => String(value).padStart(2, '0');
-
   return (
-    <section aria-label="Deals du jour" className="rounded-[22px] border border-[#eeeff3] bg-white p-[14px_12px] shadow-none">
+    <section aria-label="Deals du jour" className="order-[-26] rounded-[22px] border border-[#eeeff3] bg-white p-[14px_12px] shadow-none">
       <div className="mb-2 flex items-center justify-between px-0.5">
         <p className="flex items-center gap-1.5 text-[13px] font-black text-[#231f1b]">
           🔥 Deals du jour
         </p>
-        <span className="rounded-full bg-[#231f1b] px-2.5 py-1 text-[11px] font-black tabular-nums text-white">
-          {pad(hours)}:{pad(minutes)}:{pad(seconds)}
-        </span>
+        <Link to="/top-deals" className="text-xs font-bold text-orange-800">Voir tout</Link>
       </div>
       <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollbarWidth: 'none' }}>
         {items.map((product) => (
           <Link
             key={product._id || product.id}
             to={buildProductPath(product)}
-            className="w-[110px] shrink-0 overflow-hidden rounded-2xl border border-[#eeeef2] bg-white active:scale-[0.98]"
+            className={items.length === 1
+              ? "flex w-full items-center gap-2 overflow-hidden rounded-2xl border border-stone-100 bg-white active:scale-[0.98]"
+              : "w-[148px] shrink-0 overflow-hidden rounded-2xl border border-stone-100 bg-white active:scale-[0.98]"}
           >
-            <div className="relative aspect-square w-full overflow-hidden bg-[#f1ece4]">
+            <div className={items.length === 1 ? "relative h-24 w-24 shrink-0 overflow-hidden" : "relative aspect-square overflow-hidden"}>
               {product.images?.[0] ? (
                 <img src={product.images[0]} alt={product.title} loading="lazy" className="h-full w-full object-cover" />
               ) : null}
@@ -91,15 +72,15 @@ export default function DailyDealsStrip() {
               </span>
             </div>
             <div className="p-1.5">
-              <p className="line-clamp-2 min-h-[30px] text-[10.5px] font-semibold leading-[14px] text-[#231f1b]">
+              <p className="line-clamp-2 min-h-5 text-sm font-semibold leading-5 text-[#231f1b]">
                 {product.title}
               </p>
-              <div className="mt-1 flex items-baseline gap-1">
-                <span className="text-[11px] font-black text-[#e85d00]">
+              <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
+                <span className="text-sm font-black text-orange-700">
                   {formatPriceWithStoredSettings(product.price)}
                 </span>
                 {Number(product.priceBeforeDiscount) > 0 ? (
-                  <span className="text-[9px] text-neutral-400 line-through">
+                  <span className="text-xs text-neutral-500 line-through">
                     {formatPriceWithStoredSettings(product.priceBeforeDiscount)}
                   </span>
                 ) : null}

@@ -61,6 +61,7 @@ function ProductCard({
   enableImageCarousel,
   compactCartAction = false,
   homeFeed = false,
+  priority = false,
   taobaoStyle = false
 }) {
   const { user } = useContext(AuthContext);
@@ -371,7 +372,7 @@ function ProductCard({
   const freeDeliveryAvailable = Boolean(
     (p?.deliveryAvailable !== false && (p?.user?.freeDeliveryEnabled || p?.shopFreeDeliveryEnabled)) ||
       (p?.deliveryAvailable !== false &&
-        (p?.deliveryFeeEnabled === false || Number(p?.deliveryFee || 0) <= 0))
+        (p?.deliveryFeeEnabled === false || (typeof p?.deliveryFee === 'number' && p.deliveryFee === 0)))
   );
   const discountedPrice = formatPrice(cardPricing.currentPrice);
   const priceDisplay = String(discountedPrice).split(/(FCFA|XAF|XOF)/g).map((part, index) => /^(FCFA|XAF|XOF)$/.test(part) ? <span key={index} className="text-[0.6em] font-bold">{part}</span> : part);
@@ -655,10 +656,8 @@ function ProductCard({
           ? { key: 'certified', label: 'Certifié' }
           : null;
     const homeMetadata = [
-      productCity,
-      salesCount > 0 ? `${formatSalesCount(salesCount)} ${salesCount === 1 ? 'vendu' : 'vendus'}` : '',
-      installmentAvailable ? 'paiement en tranches' : '',
-      wholesaleEnabled ? 'vente en gros' : ''
+      ratingAverage > 0 ? '★ ' + ratingAverage : '',
+      hasRealSalesData ? formatSalesCount(salesCount) + (salesCount === 1 ? ' vendu' : ' vendus') : ''
     ].filter(Boolean).join(' · ');
     const cardRadius = useHomeFeed ? 'rounded-[18px]' : useCommerceMobileCard ? 'rounded-[14px]' : isShopProfileCompact ? 'rounded-2xl' : 'rounded-2xl';
     const imageAspect = isListCard
@@ -752,6 +751,7 @@ function ProductCard({
           >
             {showMultiImageGallery ? (
               <ProductCardGallery
+                priority={priority}
                 images={productImages}
                 title={p.title || 'Produit'}
                 currentIndex={currentImageIndex}
@@ -778,9 +778,9 @@ function ProductCard({
                   className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
                   onLoad={() => setImageLoaded(true)}
                   onError={() => setImageError(true)}
-                  loading="lazy"
+                  loading={priority ? "eager" : "lazy"}
                   decoding="async"
-                  fetchpriority="low"
+                  fetchpriority={priority ? "high" : "auto"}
                   sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
                 />
                 {!imageLoaded && <div className="absolute inset-0 animate-pulse bg-neutral-200 dark:bg-neutral-800" />}
@@ -802,9 +802,10 @@ function ProductCard({
                   ? '-m-[5px] right-[3px] top-[3px] inline-flex h-11 w-11 bg-transparent p-[5px] shadow-none'
                   : `right-1.5 top-1.5 inline-flex shadow-sm sm:right-2 sm:top-2 ${favoriteActive ? 'bg-[#e85d00] text-white shadow-sm' : 'bg-white/94 text-neutral-700 hover:bg-gray-100 hover:text-[#e85d00] dark:bg-neutral-950/90 dark:text-neutral-200'} ${isShopProfileCompact ? 'h-8 w-8' : 'h-11 w-11'}`
               } ${favoritePending ? 'scale-95 opacity-80' : ''}`}
+              aria-pressed={favoriteActive}
               aria-label={favoriteActive ? 'Retirer des favoris' : 'Ajouter aux favoris'}
             >
-              <span className={`${useHomeFeed ? `inline-flex h-[34px] w-[34px] items-center justify-center rounded-full ${favoriteActive ? 'bg-[#e85d00] text-white' : 'bg-white/94 text-[#57534e] dark:bg-neutral-950/90 dark:text-neutral-200'}` : 'contents'}`}>
+              <span className={`${useHomeFeed ? `inline-flex h-[34px] w-[34px] motion-safe:transition-transform motion-safe:active:scale-90 items-center justify-center rounded-full ${favoriteActive ? 'bg-[#e85d00] text-white' : 'bg-white/94 text-[#57534e] dark:bg-neutral-950/90 dark:text-neutral-200'}` : 'contents'}`}>
                 <HeartIcon
                   className={`${useHomeFeed ? 'h-[17px] w-[17px]' : 'h-4 w-4'} transition-transform duration-150 ${favoritePending ? 'scale-90' : favoriteActive ? 'scale-110' : ''}`}
                   fill={favoriteActive ? 'currentColor' : 'none'}
@@ -860,7 +861,7 @@ function ProductCard({
                   handleProductClick?.(p);
                 }}
                 className={useHomeFeed
-                  ? 'hd-home-product-title h-9 overflow-hidden text-[13.5px] font-bold leading-[1.33] text-[#141210] transition hover:text-[#57534e] dark:text-white dark:hover:text-neutral-200'
+                  ? 'hd-home-product-title min-h-10 overflow-hidden text-sm font-bold leading-[1.33] text-[#141210] transition hover:text-[#57534e] dark:text-white dark:hover:text-neutral-200'
                   : 'line-clamp-2 min-h-[2.15rem] text-[13px] font-black leading-[1.15] text-slate-950 transition hover:text-slate-800'}
               >
                 <span>{p.title}</span>
@@ -891,10 +892,12 @@ function ProductCard({
             </div>
 
             {useHomeFeed ? (
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <p className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-[#8a8378] dark:text-neutral-400">
-                  {homeMetadata || conditionLabel}
-                </p>
+              <div className="mt-auto flex min-w-0 items-end justify-between gap-1">
+                <div className="min-w-0 flex-1 break-words text-xs font-medium leading-4 text-stone-600 dark:text-neutral-300">
+                  {homeMetadata && <p>{homeMetadata}</p>}
+                  <p>{productCity || conditionLabel}</p>
+                  {trustLabel && <p className="font-semibold text-emerald-700 dark:text-emerald-300">{trustLabel}</p>}
+                </div>
                 {!isOwner ? (
                   <button
                     type="button"
@@ -907,7 +910,7 @@ function ProductCard({
                     className="-m-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-transparent p-1 transition active:scale-95 disabled:cursor-default"
                     aria-label={inCart ? 'Déjà dans le panier' : 'Ajouter au panier'}
                   >
-                    <span className={`inline-flex h-9 w-9 items-center justify-center rounded-full ${inCart ? 'bg-[#fff5ec] text-[#b3480a]' : 'bg-[#e85d00] text-white'}`}>
+                    <span className={`inline-flex h-9 w-9 items-center justify-center rounded-full motion-safe:transition-all motion-safe:duration-200 ${inCart ? 'bg-orange-100 text-orange-800 motion-safe:scale-105' : 'bg-[#c2410c] text-white'}`}>
                       {adding ? <ArrowPathIcon className="h-[17px] w-[17px] animate-spin" /> : inCart ? <CheckIcon className="h-[17px] w-[17px]" /> : <ShoppingCartIcon className="h-[17px] w-[17px]" />}
                     </span>
                   </button>
@@ -950,7 +953,7 @@ function ProductCard({
             {useCommerceMobileCard && !useHomeFeed ? (
               <div className="flex min-w-0 items-center gap-2 text-[11px] font-semibold text-[#8a8378]">
                 {ratingAverage > 0 ? <span className="inline-flex items-center gap-1"><StarIcon className={`h-3 w-3 fill-current ${useHomeFeed ? 'text-[#ffb300]' : 'text-[#e85d00]'}`} />{ratingAverage}</span> : null}
-                {salesCount > 0 ? <span>{formatSalesCount(salesCount)} vendus</span> : null}
+                {hasRealSalesData ? <span>{formatSalesCount(salesCount)} vendus</span> : null}
                 {productCity ? <span className="truncate">{productCity}</span> : null}
               </div>
             ) : null}

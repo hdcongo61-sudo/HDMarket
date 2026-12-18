@@ -1,3 +1,7 @@
+import RecentlyViewedShelf from '../components/RecentlyViewedShelf';
+import ProductCard from '../components/ProductCard';
+import { useCountry } from '../context/CountryContext';
+import api from '../services/api';
 import ComplementaryProducts from '../components/commerce-ai/ComplementaryProducts';
 import { PLACEHOLDER_IMAGE } from '../utils/placeholderImage';
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -14,6 +18,38 @@ import { useAppSettings } from '../context/AppSettingsContext';
 import { validateSelectedAttributes } from '../utils/productAttributes';
 import { buildCartItemMutationKey } from '../utils/cartPricing';
 import CartDeliveryEstimate from '../components/CartDeliveryEstimate';
+
+function EmptyCartSuggestions() {
+  const { country } = useCountry();
+  const [suggestions, setSuggestions] = useState([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    setSuggestions([]);
+    api.get('/products/public', { params: { limit: 4 }, signal: controller.signal })
+      .then(({ data }) => {
+        const items = Array.isArray(data) ? data : data?.items;
+        if (!controller.signal.aborted && Array.isArray(items)) setSuggestions(items.slice(0, 4));
+      })
+      .catch(() => {
+        // Keep the cart usable if optional recommendations are offline.
+        if (!controller.signal.aborted) setSuggestions([]);
+      });
+    return () => controller.abort();
+  }, [country?.id, country?._id]);
+  return (
+    <div className="mt-4 space-y-5">
+      <RecentlyViewedShelf max={6} />
+      {suggestions.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-lg font-black">À découvrir</h2>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {suggestions.map(product => <ProductCard key={product._id} p={product} homeFeed />)}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
 
 const TrashIcon = ({ className }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={className}>
@@ -366,7 +402,8 @@ export default function Cart() {
           </div>
         </div>
       ) : items.length === 0 ? (
-        <div className="rounded-2xl border border-gray-200 bg-white px-6 py-14 text-center shadow-sm sm:py-16">
+        <section>
+        <div className="rounded-2xl border border-gray-200 bg-white px-5 py-6 text-center shadow-sm sm:py-16">
           <div className="w-24 h-24 bg-gray-100 rounded-2xl flex items-center justify-center mx-auto mb-6 ring-1 ring-gray-200">
             <ShoppingBagIcon className="w-12 h-12 text-[#e85d00]" />
           </div>
@@ -376,12 +413,14 @@ export default function Cart() {
           </p>
           <Link
             to="/products"
-            className="hd-primary-button inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full px-6 py-3.5 font-black"
+            className="bg-[#c2410c] text-white hover:bg-orange-800 inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full px-6 py-3.5 font-black"
           >
             <ShoppingBagIcon className="w-5 h-5" />
             {t('cartPage.discover', 'Découvrir les produits')}
           </Link>
         </div>
+        <EmptyCartSuggestions />
+        </section>
       ) : (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1fr_400px] xl:gap-7">
           {/* Cart Items Enhanced */}

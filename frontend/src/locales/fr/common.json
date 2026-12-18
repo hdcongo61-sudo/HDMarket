@@ -190,6 +190,7 @@
     "tagline": "HDMarket, marketplace sécurisée pour les vendeurs et acheteurs congolais."
   },
   "search": {
+    "shortPlaceholder": "Produit, marque, boutique",
     "title": "Rechercher sur HDMarket",
     "subtitle": "Produits, boutiques et bonnes affaires, au même endroit.",
     "placeholder": "Rechercher un produit, une marque ou une boutique…",
@@ -224,6 +225,8 @@
     "sortPriceDesc": "Prix décroissant",
     "sortDiscount": "Meilleures remises",
     "searching": "Recherche en cours…",
+    "oneResult": "{count} résultat",
+    "manyResults": "{count} résultats",
     "resultsCount": "{count} résultat(s)",
     "removeFilter": "Retirer le filtre",
     "loadError": "Impossible de charger les produits.",

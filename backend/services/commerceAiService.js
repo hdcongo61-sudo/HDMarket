@@ -65,6 +65,12 @@ export async function shoppingAssistant({ actor, input, country, signal }) {
   await AiSearchOutcome.create({ resultCount: products.length, countryId: country.countryId });
   return { summary: products.length ? 'Comparez ces annonces correspondant à vos critères. Confirmez la disponibilité avec le vendeur.' : 'Aucune annonce ne correspond à ces critères. Essayez un autre produit ou élargissez votre budget ou votre ville.', followUp: intent.followUp, products: products.map(productCard), intent };
 }
+// Only send the fields needed to assess fit. Links and images stay in the catalogue.
+export function complementInput(product) {
+  const { id, title, description, price, currency, condition } = productCard(product);
+  return { id, title, description, price, currency, condition };
+}
+
 export function selectComplementResults(result, candidates) {
   if (!Array.isArray(result?.items) || result.items.length > 3) throw aiError('Suggestions invalides.', 502);
   const seen = new Set();
@@ -82,7 +88,7 @@ export async function complementaryProducts({ actor, productId, exclude = [], co
   const ids = [...new Set([productId, ...exclude])].slice(0, 100).map(requireId);
   const candidates = await Product.find(await withVerifiedPublicProductFilter({ $and: [{ user: base.user, status: 'approved', _id: { $nin: ids }, currency: base.currency || 'XAF' }, buildCountryDataFilter(country)] })).select(publicFields).sort({ salesCount: -1 }).limit(30).lean();
   if (!candidates.length) return { summary: 'Aucun complément disponible dans cette boutique.', products: [] };
-  const result = await commerceGenerate({ actor, feature: 'complements', signal, data: { product: productCard(base), candidates: candidates.map(productCard) }, schema: objectSchema({ items: listSchema(objectSchema({ id: textSchema, reason: textSchema })) }), instructions: 'Choisis au plus 3 compléments réellement utiles à ce produit. Évite les substituts. Retourne [] en cas de doute. Ne déclare jamais une compatibilité technique sans preuve explicite dans les descriptions des deux produits. Donne une raison courte et factuelle, sans prix ni remise. Identifiants exclusivement parmi candidates.' });
+  const result = await commerceGenerate({ actor, feature: 'complements', signal, data: { product: complementInput(base), candidates: candidates.map(complementInput) }, schema: objectSchema({ items: listSchema(objectSchema({ id: textSchema, reason: textSchema })) }), instructions: 'Choisis au plus 3 compléments réellement utiles à ce produit. Évite les substituts. Retourne [] en cas de doute. Ne déclare jamais une compatibilité technique sans preuve explicite dans les descriptions des deux produits. Donne une raison courte et factuelle, sans prix ni remise. Identifiants exclusivement parmi candidates.' });
   return { summary: 'Suggestions de la même boutique. Vérifiez les dimensions et la compatibilité avant achat. Aucune remise automatique.', products: selectComplementResults(result, candidates) };
 }
 export const redactPersonalText = text => text.replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[email masqué]').replace(/(?:\+?\d[\s().-]*){7,}/g, '[numéro masqué]');

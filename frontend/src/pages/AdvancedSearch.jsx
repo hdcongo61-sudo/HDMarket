@@ -507,8 +507,8 @@ export default function AdvancedSearch() {
       <div className="mx-auto max-w-7xl px-4"><ShoppingAssistant /></div>
       {/* Header */}
       <div className="border-b border-neutral-200 bg-white">
-        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
-          <div className="mb-5 flex items-center gap-3">
+        <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6 sm:py-8 lg:px-8">
+          <div className="sr-only sm:not-sr-only sm:mb-5 sm:flex sm:items-center sm:gap-3">
             <div className="grid h-11 w-11 place-items-center rounded-xl bg-[#fff0e4] text-[#e85d00]">
               <MagnifyingGlassIcon className="h-5 w-5" />
             </div>
@@ -530,7 +530,8 @@ export default function AdvancedSearch() {
               type="text"
                 value={searchDraft}
                 onChange={(event) => setSearchDraft(event.target.value)}
-                placeholder={t('search.placeholder', 'Rechercher un produit, une marque ou une boutique…')}
+                aria-label={t('search.title', 'Rechercher sur HDMarket')}
+                placeholder={t('search.shortPlaceholder', 'Produit, marque, boutique')}
                 className="h-[52px] w-full rounded-xl border border-neutral-300 bg-white py-3 pl-12 pr-11 text-sm font-semibold text-neutral-950 outline-none transition focus:border-[#e85d00] focus:ring-4 focus:ring-orange-100"
                 autoComplete="off"
                 enterKeyHint="search"
@@ -550,8 +551,8 @@ export default function AdvancedSearch() {
               ) : null}
             </div>
             <button
-              type="submit"
-              className="inline-flex h-[52px] shrink-0 items-center justify-center gap-2 rounded-xl bg-black px-5 text-sm font-black text-white transition hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-neutral-300"
+              type="submit" aria-label={t("search.submit", "Rechercher")}
+              className="inline-flex h-[52px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#c2410c] px-5 text-sm font-black text-white transition hover:bg-[#9a3412] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-neutral-300"
             >
               <MagnifyingGlassIcon className="h-4 w-4" />
               <span className="hidden sm:inline">{t('search.submit', 'Rechercher')}</span>
@@ -560,7 +561,7 @@ export default function AdvancedSearch() {
         </div>
       </div>
 
-      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+      <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6 lg:px-8 lg:py-8">
         <div className="flex flex-col lg:flex-row gap-6">
           {/* Filters Sidebar */}
           <aside className={`lg:w-80 flex-shrink-0 ${showFilters ? 'block' : 'hidden lg:block'}`}>
@@ -881,13 +882,13 @@ export default function AdvancedSearch() {
               </section>
             )}
             {/* Results Header */}
-            <div className="hd-search-panel mb-6 rounded-2xl p-4">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="hd-search-panel mb-3 rounded-2xl p-3 sm:mb-6 sm:p-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4">
                 <div>
                   <h2 className="text-lg font-black text-gray-900">
                     {loading
                       ? t('search.searching', 'Recherche en cours…')
-                      : t('search.resultsCount', '{count} résultat(s)').replace('{count}', String(totalResults))}
+                      : t(totalResults === 1 ? 'search.oneResult' : 'search.manyResults', totalResults === 1 ? '{count} résultat' : '{count} résultats').replace('{count}', String(totalResults))}
                   </h2>
                   {activeFiltersCount > 0 && (
                     <p className="text-sm text-gray-500 mt-1">

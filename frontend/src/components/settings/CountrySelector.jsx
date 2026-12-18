@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import React, { useContext, useEffect, useState } from 'react';
 import { CheckIcon, ChevronDownIcon, GlobeAltIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { useCountry } from '../../context/CountryContext';
@@ -16,6 +17,22 @@ export default function CountrySelector({ compact = false, className = '' }) {
     if (user?.role === 'founder') { setOpen(false); return; }
     if (needsConfirmation && country) setOpen(true);
   }, [country, needsConfirmation, user?.role]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const close = (event) => {
+      if (event.key !== 'Escape' || saving) return;
+      if (pending) setPending(null);
+      else setOpen(false);
+    };
+    document.addEventListener('keydown', close);
+    return () => {
+      document.body.style.overflow = previous;
+      document.removeEventListener('keydown', close);
+    };
+  }, [open, pending, saving]);
 
   const choose = async (next) => {
     if (String(next.id || next._id) === String(country?.id || country?._id)) {
@@ -61,15 +78,15 @@ export default function CountrySelector({ compact = false, className = '' }) {
         <ChevronDownIcon className="text-[#8b8177] h-3.5 w-3.5" />
       </button>
 
-      {open ? (
+      {open && !pending ? createPortal(
         <div className="fixed inset-0 z-[160] flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-5" onMouseDown={(event) => event.target === event.currentTarget && setOpen(false)}>
-          <section className="w-full max-w-md rounded-t-[28px] bg-[#f8f5f0] p-5 shadow-2xl sm:rounded-[28px]" role="dialog" aria-modal="true" aria-label="Choisir un pays">
+          <section className="max-h-[90dvh] overflow-y-auto pb-[max(20px,env(safe-area-inset-bottom))] w-full max-w-md rounded-t-[28px] bg-[#f8f5f0] p-5 shadow-2xl sm:rounded-[28px]" role="dialog" aria-modal="true" aria-label="Choisir un pays">
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <p className="flex items-center gap-2 text-xs font-black uppercase tracking-[0.16em] text-[#e85d00]"><GlobeAltIcon className="h-[15px] w-[15px]" /> Pays</p>
                 <h2 className="mt-1 text-2xl font-black text-[#17130f]">Explorer HDMarket</h2>
               </div>
-              <button type="button" onClick={() => setOpen(false)} className="grid h-10 w-10 place-items-center rounded-full bg-white text-[#6f675f]"><XMarkIcon className="h-[18px] w-[18px]" /></button>
+              <button type="button" autoFocus aria-label="Fermer" onClick={() => setOpen(false)} className="grid h-10 w-10 place-items-center rounded-full bg-white text-[#6f675f]"><XMarkIcon className="h-[18px] w-[18px]" /></button>
             </div>
             <div className="overflow-hidden rounded-2xl border border-[#e8ded2] bg-white">
               {countries.map((item) => {
@@ -86,12 +103,12 @@ export default function CountrySelector({ compact = false, className = '' }) {
                 );
               })}
             </div>
-            {needsConfirmation ? <button type="button" onClick={async () => { await confirmCountry(); setOpen(false); }} className="mt-4 min-h-12 w-full rounded-2xl bg-[#e85d00] font-black text-white">Continuer avec {country?.name}</button> : null}
+            {needsConfirmation ? <button type="button" onClick={async () => { await confirmCountry(); setOpen(false); }} className="mt-4 min-h-[48px] w-full rounded-2xl bg-[#c2410c] font-black text-white">Continuer avec {country?.name}</button> : null}
           </section>
-        </div>
+        </div>, document.body
       ) : null}
 
-      {pending ? (
+      {pending ? createPortal(
         <div className="fixed inset-0 z-[170] grid place-items-center bg-black/50 p-5">
           <section className="w-full max-w-sm rounded-[26px] bg-white p-6 shadow-2xl" role="alertdialog" aria-modal="true">
             <div className="grid h-12 w-12 place-items-center rounded-2xl bg-[#fff1e6] text-[#e85d00]"><GlobeAltIcon className="h-[23px] w-[23px]" /></div>
@@ -102,7 +119,7 @@ export default function CountrySelector({ compact = false, className = '' }) {
               <button type="button" disabled={saving} onClick={confirmChange} className="min-h-12 rounded-2xl bg-[#e85d00] font-bold text-white">Changer</button>
             </div>
           </section>
-        </div>
+        </div>, document.body
       ) : null}
     </>
   );
