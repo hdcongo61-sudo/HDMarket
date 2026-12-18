@@ -8,7 +8,7 @@ import rateLimit from 'express-rate-limit';
 import { requireCountryContext } from '../middlewares/countryMiddleware.js';
 
 const router = express.Router();
-const guestItems = Joi.array().max(50).items(Joi.object({
+export const guestItems = Joi.array().max(50).items(Joi.object({
   productId: Joi.string().hex().length(24).required(),
   quantity: Joi.number().integer().min(1).max(9999).required(),
   selectedAttributes: Joi.array().max(20).items(Joi.object({ name: Joi.string().max(100).required(), value: Joi.string().max(200).required() })).default([])

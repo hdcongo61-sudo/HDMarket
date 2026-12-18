@@ -1,48 +1,10 @@
+import { diagnosticRoute, diagnosticError } from '../utils/errorDiagnostics.js';
 import mongoose from 'mongoose';
 import ErrorLog from '../models/errorLogModel.js';
 import { captureServerError } from '../utils/errorTracking.js';
 
 const isProduction = process.env.NODE_ENV === 'production';
 const ENABLE_DB_ERROR_LOGS = String(process.env.ENABLE_DB_ERROR_LOGS || 'true') !== 'false';
-
-const SENSITIVE_FIELDS = [
-  'password',
-  'token',
-  'authorization',
-  'cookie',
-  'refreshToken',
-  'accessToken',
-  'jwt',
-  'secret',
-  'apiKey',
-  'otp',
-  'verificationCode',
-  'transactionCode',
-  'paymentTransactionCode'
-];
-
-const redactSensitive = (value, depth = 0) => {
-  if (value == null) return value;
-  if (depth > 3) return '[MaxDepth]';
-  if (Array.isArray(value)) {
-    return value.slice(0, 30).map((item) => redactSensitive(item, depth + 1));
-  }
-  if (typeof value === 'object') {
-    return Object.entries(value).reduce((acc, [key, item]) => {
-      const lower = String(key || '').toLowerCase();
-      if (SENSITIVE_FIELDS.some((field) => lower.includes(field.toLowerCase()))) {
-        acc[key] = '[REDACTED]';
-      } else {
-        acc[key] = redactSensitive(item, depth + 1);
-      }
-      return acc;
-    }, {});
-  }
-  if (typeof value === 'string' && value.length > 800) {
-    return `${value.slice(0, 800)}...[truncated]`;
-  }
-  return value;
-};
 
 const firstValidationMessage = (err) => {
   if (!err?.errors) return 'Les données envoyées sont invalides.';
@@ -137,20 +99,13 @@ const persistCriticalError = async ({ requestId, req, mapped, err }) => {
     await ErrorLog.create({
       requestId,
       method: req.method,
-      path: req.originalUrl,
+      path: diagnosticRoute(req),
       status: mapped.status,
-      code: mapped.code,
-      message: String(err?.message || mapped.message || ''),
-      stack: String(err?.stack || ''),
-      ip: req.ip,
-      userAgent: req.get('user-agent') || '',
+      code: err.message,
+      message: err.message,
+      stack: err.stack,
       userId: mongoose.Types.ObjectId.isValid(req?.user?._id) ? req.user._id : null,
-      meta: {
-        params: redactSensitive(req.params || {}),
-        query: redactSensitive(req.query || {}),
-        body: redactSensitive(req.body || {}),
-        details: redactSensitive(err?.details || err?.meta || {})
-      }
+      meta: { frameCount: err.stack.split('\n').length - 1 }
     });
   } catch {
     // ignore persistence failures
@@ -169,16 +124,16 @@ export const globalErrorHandler = (err, req, res, _next) => {
   const requestId = res.locals?.requestId || req.requestId || 'unknown';
   const mapped = toClientError(err || {});
 
-  void persistCriticalError({ requestId, req, mapped, err });
   // Real-time alerting alongside the durable ErrorLog record above — same
   // 500-only threshold, so the two stay in sync. No-op unless SENTRY_DSN is set.
   if (mapped.status >= 500) {
-    captureServerError(err, {
+    const safe = diagnosticError(err, mapped.code);
+    void persistCriticalError({ requestId, req, mapped, err: safe });
+    captureServerError(safe, {
       requestId,
       method: req.method,
-      path: req.originalUrl,
-      code: mapped.code,
-      userId: req?.user?._id ? String(req.user._id) : '',
+      path: diagnosticRoute(req),
+      code: safe.message,
       role: req?.user?.role || ''
     });
   }

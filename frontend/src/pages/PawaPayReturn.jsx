@@ -1,3 +1,4 @@
+import { safeInternalPath } from '../utils/internalPath';
 import React, { useContext, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowPathIcon, CheckCircleIcon, ClockIcon, XCircleIcon } from '@heroicons/react/24/outline';
@@ -15,12 +16,6 @@ import {
 } from '../utils/pawapayCheckoutWindow';
 
 const FAILED_STATUSES = new Set(['FAILED', 'EXPIRED', 'CANCELLED']);
-const safeInternalPath = (value, fallback = '/orders') => {
-  const path = String(value || '').trim();
-  return path.startsWith('/') && !path.startsWith('//') && !path.includes('://')
-    ? path
-    : fallback;
-};
 
 export const getPawaPaySuccessPath = (checkout) => {
   const completion = checkout?.completionResult || {};

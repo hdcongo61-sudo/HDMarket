@@ -8,6 +8,8 @@ import { imageEditPricing } from '../services/paidImageEditService.js';
 import asyncHandler from 'express-async-handler';
 import Payment from '../models/paymentModel.js';
 import PawaPayEvent from '../models/pawapayEventModel.js';
+import GuestCheckout from '../models/guestCheckoutModel.js';
+import { sendSms } from '../utils/twilioMessaging.js';
 import PawaPayCheckout from '../models/pawapayCheckoutModel.js';
 import Refund from '../models/refundModel.js';
 import Product from '../models/productModel.js';
@@ -619,9 +621,11 @@ export const createPawaPayCheckout = asyncHandler(async (req, res) => {
     status: current.status, pending: true, verificationUrl: checkoutVerificationUrl(current) });
   let result;
   try {
+    const returnUrl = new URL(checkoutReturnUrl());
+    if (req.guest) returnUrl.searchParams.set('guestRef', req.guest.reference);
     result = await initiatePawaPayCheckout({
       checkoutId,
-      returnUrl: checkoutReturnUrl(),
+      returnUrl: returnUrl.toString(),
       returnMethod: 'INSTANT',
       defaultLanguage: 'fr',
       countries: [paymentProvider.countryContext.iso3],
@@ -957,7 +961,7 @@ const reconcilePawaPayCheckout = async ({ resourceType, resourceId, status, amou
   return current;
 };
 
-const reconcileCheckoutStatusFromProvider = async (checkout, { force = false } = {}) => {
+export const reconcileCheckoutStatusFromProvider = async (checkout, { force = false } = {}) => {
   if (!checkout) return checkout;
 
   const runAutomaticCompletion = async (current) => {
@@ -1074,7 +1078,9 @@ export const reconcilePendingPawaPayCheckouts = async ({ limit = 50 } = {}) => {
 };
 
 const invokeCompletionController = async ({ handler, checkout, body = {}, params = {} }) => {
-  const actor = await User.findById(checkout.user).lean();
+  const actor = await User.findById(checkout.user).lean() ||
+    (checkout.actionContext?.kind === 'ORDER_CHECKOUT' &&
+      await GuestCheckout.findOne({ _id: checkout.user, checkoutId: checkout.checkoutId }).lean());
   if (!actor) throw new Error('Utilisateur introuvable pendant la finalisation PawaPay.');
 
   let responseStatus = 200;
@@ -1439,6 +1445,16 @@ const autoCompleteCheckoutAction = async (checkout) => {
       message: String(result?.message || '').slice(0, 300)
     };
     await claimed.save();
+    if (action.kind === 'ORDER_CHECKOUT' && claimed.orderSnapshot?.orders?.[0]?.customerModel === 'GuestCheckout') {
+      // SMS delivery must not affect committed payments.
+      void GuestCheckout.findOne({ _id: claimed.user, checkoutId: claimed.checkoutId })
+        .then(guest => {
+          if (!guest) return;
+          const link = new URL('/guest/track', checkoutReturnUrl());
+          link.searchParams.set('ref', guest.reference);
+          return sendSms(guest.phone, 'HDMarket : commande confirmée. Référence ' + guest.reference + '. Suivi : ' + link.href);
+        }).catch(() => console.warn('[guest-checkout] Confirmation SMS unavailable'));
+    }
     await notifyPaymentCompletionToStaff({
       checkout: claimed,
       title,

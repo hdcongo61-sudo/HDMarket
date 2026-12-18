@@ -1,3 +1,4 @@
+import { authReturnPath } from '../utils/internalPath';
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import api from '../services/api';
 import AuthContext from '../context/AuthContext';
@@ -99,15 +100,14 @@ export default function Login() {
   const { authLogoSrc: logoSrc } = useAppBrandLogo();
   const nav = useNavigate();
   const location = useLocation();
-  const from = typeof location.state === 'string'
-    ? location.state
-    : location.state?.from || '/';
+  const from = authReturnPath(location.state);
   const identifierRef = useRef(null);
   const passwordRef = useRef(null);
   const slowNetworkTimerRef = useRef(null);
 
   const [form, setForm] = useState({ phone: '', password: '' });
   const [rememberMe, setRememberMe] = useState(false);
+  const [capsLock, setCapsLock] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [providerLoading, setProviderLoading] = useState('');
@@ -262,7 +262,7 @@ export default function Login() {
       const credentials = identifier.includes('@')
         ? { email: identifier.toLowerCase(), password: form.password, rememberMe }
         : { phone: identifier, password: form.password, countryId: selectedCountry?.id || selectedCountry?._id, rememberMe };
-      const { data } = await api.post('/auth/login', credentials);
+      const { data } = await api.post('/auth/login', credentials, { silentGlobalError: true });
       // Redirect directly — no success interstitial
       await login(data, { rememberMe });
       nav(from, { replace: true });
@@ -416,6 +416,9 @@ export default function Login() {
                       <div className="flex h-14 items-center overflow-hidden rounded-[14px] bg-white px-4 shadow-[inset_0_0_0_1px_#e7dfd5] transition focus-within:shadow-[inset_0_0_0_2px_#e85d00] dark:bg-neutral-900 dark:shadow-[inset_0_0_0_1px_#262626]">
                         <input
                           id="login-identifier"
+                          name="username"
+                          autoCapitalize="none"
+                          spellCheck={false}
                           ref={identifierRef}
                           type="text"
                           autoComplete="username"
@@ -452,6 +455,10 @@ export default function Login() {
                       <div className="flex h-14 items-center overflow-hidden rounded-[14px] bg-white pl-4 pr-1 shadow-[inset_0_0_0_1px_#e7dfd5] transition focus-within:shadow-[inset_0_0_0_2px_#e85d00] dark:bg-neutral-900 dark:shadow-[inset_0_0_0_1px_#262626]">
                         <input
                           id="login-password"
+                          name="password"
+                          onKeyUp={(event) => setCapsLock(event.getModifierState('CapsLock'))}
+                          onBlur={() => setCapsLock(false)}
+                          aria-describedby={capsLock ? 'login-caps' : undefined}
                           ref={passwordRef}
                           type={showPassword ? 'text' : 'password'}
                           autoComplete="current-password"
@@ -475,6 +482,11 @@ export default function Login() {
                           {showPassword ? <EyeSlashIcon className="h-[19px] w-[19px]" /> : <EyeIcon className="h-[19px] w-[19px]" />}
                         </button>
                       </div>
+                      {capsLock && (
+                        <p id="login-caps" role="status" className="mt-1 text-sm font-semibold text-amber-800">
+                          {isFrench ? 'Verrouillage des majuscules activé' : 'Caps Lock is on'}
+                        </p>
+                      )}
                     </div>
 
                     <div className="pt-0.5">
@@ -496,7 +508,7 @@ export default function Login() {
                       type="submit"
                       disabled={loading}
                       whileTap={{ scale: 0.985 }}
-                      className="inline-flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#e85d00] px-5 text-[17px] font-extrabold text-white transition hover:bg-[#f45f00] disabled:cursor-not-allowed disabled:opacity-55"
+                      className="inline-flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#c2410c] px-5 text-[17px] font-extrabold text-white transition hover:bg-[#a83608] disabled:cursor-not-allowed disabled:opacity-55"
                     >
                       {loading ? <ArrowPathIcon className="animate-spin h-[17px] w-[17px]" /> : null}
                       {loading ? copy.submitting : copy.submit}

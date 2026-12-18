@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useId, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { XMarkIcon } from '@heroicons/react/24/outline';
 
@@ -20,6 +20,9 @@ const FOCUSABLE_SELECTOR = [
 ].join(',');
 
 const cx = (...parts) => parts.filter(Boolean).join(' ');
+// Each mounted dialog owns its focus target, but only the top dialog handles keys.
+const dialogs = [];
+let restorePageStyles;
 const MODAL_LOCK_COUNT_ATTR = 'data-hdmarket-modal-lock-count';
 const MODAL_LOCK_SCROLL_Y_ATTR = 'data-hdmarket-modal-scroll-y';
 
@@ -28,7 +31,8 @@ const getFocusableElements = (node) => {
   return Array.from(node.querySelectorAll(FOCUSABLE_SELECTOR)).filter((el) => {
     if (!(el instanceof HTMLElement)) return false;
     const style = window.getComputedStyle(el);
-    return style.display !== 'none' && style.visibility !== 'hidden';
+    return el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[hidden], [inert]') &&
+      el.getClientRects().length > 0 && style.visibility !== 'hidden';
   });
 };
 
@@ -51,7 +55,7 @@ export default function BaseModal({
   role = 'dialog'
 }) {
   const panelRef = useRef(null);
-  const lastFocusedRef = useRef(null);
+  const titleId = useId();
   const onCloseRef = useRef(onClose);
   const closeOnEscRef = useRef(closeOnEsc);
   const [keyboardInset, setKeyboardInset] = useState(0);
@@ -97,22 +101,11 @@ export default function BaseModal({
   useEffect(() => {
     if (!isOpen || typeof document === 'undefined') return undefined;
 
-    lastFocusedRef.current = document.activeElement;
+    const dialog = { panel: panelRef.current, opener: document.activeElement };
+    dialogs.push(dialog);
+    const isTop = () => dialogs[dialogs.length - 1] === dialog;
     const body = document.body;
     const html = document.documentElement;
-    const previousOverflow = body.style.overflow;
-    const previousHtmlOverflow = html.style.overflow;
-    const previousPaddingRight = body.style.paddingRight;
-    const previousTouchAction = body.style.touchAction;
-    const previousHtmlTouchAction = html.style.touchAction;
-    const previousPosition = body.style.position;
-    const previousTop = body.style.top;
-    const previousLeft = body.style.left;
-    const previousRight = body.style.right;
-    const previousWidth = body.style.width;
-    const previousOverscrollBehavior = body.style.overscrollBehavior;
-    const previousHtmlOverscrollBehavior = html.style.overscrollBehavior;
-    const previousWebkitOverflowScrolling = body.style.webkitOverflowScrolling;
     const existingLockCount = Number(body.getAttribute(MODAL_LOCK_COUNT_ATTR) || 0);
     const nextLockCount = existingLockCount + 1;
     const shouldApplyLock = lockScroll && existingLockCount === 0;
@@ -128,11 +121,17 @@ export default function BaseModal({
         window.innerWidth - document.documentElement.clientWidth
       );
       if (shouldApplyLock) {
+        const remember = (element, properties) => {
+          const values = properties.map(key => [key, element.style[key]]);
+          return () => { for (const [key, value] of values) element.style[key] = value; };
+        };
+        const restoreBody = remember(body, ['overflow', 'paddingRight', 'position', 'top', 'left', 'right',
+          'width', 'overscrollBehavior', 'webkitOverflowScrolling']);
+        const restoreHtml = remember(html, ['overflow', 'overscrollBehavior']);
+        restorePageStyles = () => { restoreBody(); restoreHtml(); };
         body.setAttribute(MODAL_LOCK_SCROLL_Y_ATTR, String(scrollY));
         body.style.overflow = 'hidden';
         html.style.overflow = 'hidden';
-        body.style.touchAction = 'none';
-        html.style.touchAction = 'none';
         body.style.overscrollBehavior = 'none';
         html.style.overscrollBehavior = 'none';
         body.style.position = 'fixed';
@@ -146,7 +145,7 @@ export default function BaseModal({
     }
 
     const onKeyDown = (event) => {
-      if (!panelRef.current) return;
+      if (!isTop() || event.defaultPrevented || !panelRef.current) return;
       if (event.key === 'Escape' && closeOnEscRef.current) {
         event.preventDefault();
         onCloseRef.current?.();
@@ -164,7 +163,10 @@ export default function BaseModal({
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
       const active = document.activeElement;
-      if (event.shiftKey && active === first) {
+      if (!panelRef.current.contains(active) || active === panelRef.current) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && active === first) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && active === last) {
@@ -176,11 +178,18 @@ export default function BaseModal({
     document.addEventListener('keydown', onKeyDown);
     const raf = window.requestAnimationFrame(() => {
       const panel = panelRef.current;
-      if (!panel) return;
+      if (!panel || !isTop()) return;
+      if (!panel.hasAttribute('aria-label') && !panel.hasAttribute('aria-labelledby')) {
+        const heading = panel.querySelector('h1, h2, h3');
+        if (heading) {
+          if (!heading.id) heading.id = titleId;
+          panel.setAttribute('aria-labelledby', heading.id);
+        }
+      }
       const autoFocusNode = panel.querySelector(initialFocusSelector);
       const focusables = getFocusableElements(panel);
       const target =
-        (autoFocusNode instanceof HTMLElement && autoFocusNode) ||
+        (focusables.includes(autoFocusNode) && autoFocusNode) ||
         focusables[0] ||
         panel;
       target.focus();
@@ -189,6 +198,11 @@ export default function BaseModal({
     return () => {
       window.cancelAnimationFrame(raf);
       document.removeEventListener('keydown', onKeyDown);
+      const restoreFocus = isTop();
+      dialogs.splice(dialogs.indexOf(dialog), 1);
+      for (const child of dialogs) {
+        if (dialog.panel?.contains(child.opener)) child.opener = dialog.opener;
+      }
       if (lockScroll) {
         const currentLockCount = Number(body.getAttribute(MODAL_LOCK_COUNT_ATTR) || 0);
         const remainingLockCount = Math.max(0, currentLockCount - 1);
@@ -198,31 +212,22 @@ export default function BaseModal({
           body.removeAttribute(MODAL_LOCK_COUNT_ATTR);
           const storedScrollY = Number(body.getAttribute(MODAL_LOCK_SCROLL_Y_ATTR) || 0);
           body.removeAttribute(MODAL_LOCK_SCROLL_Y_ATTR);
-          body.style.overflow = previousOverflow;
-          html.style.overflow = previousHtmlOverflow;
-          body.style.paddingRight = previousPaddingRight;
-          body.style.touchAction = previousTouchAction;
-          html.style.touchAction = previousHtmlTouchAction;
-          body.style.position = previousPosition;
-          body.style.top = previousTop;
-          body.style.left = previousLeft;
-          body.style.right = previousRight;
-          body.style.width = previousWidth;
-          body.style.overscrollBehavior = previousOverscrollBehavior;
-          html.style.overscrollBehavior = previousHtmlOverscrollBehavior;
-          body.style.webkitOverflowScrolling = previousWebkitOverflowScrolling;
+          restorePageStyles?.();
+          restorePageStyles = undefined;
           if (typeof window !== 'undefined') {
             window.requestAnimationFrame(() => {
-              window.scrollTo(0, Number.isFinite(storedScrollY) ? storedScrollY : 0);
+              if (!body.hasAttribute(MODAL_LOCK_COUNT_ATTR)) {
+                window.scrollTo(0, Number.isFinite(storedScrollY) ? storedScrollY : 0);
+              }
             });
           }
         }
       }
-      if (lastFocusedRef.current instanceof HTMLElement) {
-        lastFocusedRef.current.focus();
+      if (restoreFocus && dialog.opener?.isConnected) {
+        dialog.opener.focus({ preventScroll: true });
       }
     };
-  }, [isOpen, lockScroll, initialFocusSelector]);
+  }, [isOpen, lockScroll, initialFocusSelector, titleId]);
 
   const panelStyle = useMemo(
     () =>
@@ -254,7 +259,8 @@ export default function BaseModal({
     >
       <button
         type="button"
-        aria-label="Fermer"
+        tabIndex={-1}
+        aria-hidden="true"
         className={cx(
           'ui-modal-backdrop glass-modal-backdrop absolute inset-0 transition-opacity',
           backdropClassName
@@ -304,7 +310,7 @@ export function ModalHeader({
   return (
     <header
       className={cx(
-        'ui-modal-header flex items-center justify-between gap-3 border-b border-neutral-200 px-4 pb-3 pt-4 sm:px-6 sm:pb-4 sm:pt-5 dark:border-neutral-800',
+        'ui-modal-header flex shrink-0 items-center justify-between gap-3 border-b border-neutral-200 px-4 pb-3 pt-4 sm:px-6 sm:pb-4 sm:pt-5 dark:border-neutral-800',
         className
       )}
     >
@@ -315,7 +321,7 @@ export function ModalHeader({
               {icon}
             </span>
           ) : null}
-          <h2 id={titleId} className="truncate text-base font-semibold sm:text-lg">
+          <h2 id={titleId} className="line-clamp-2 break-words text-base font-bold leading-snug sm:text-lg">
             {title}
           </h2>
         </div>
@@ -346,7 +352,7 @@ export function ModalBody({ className = '', children }) {
   return (
     <div
       className={cx(
-        'ui-modal-body min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5',
+        'ui-modal-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5',
         className
       )}
     >
@@ -359,7 +365,7 @@ export function ModalFooter({ sticky = true, className = '', children }) {
   return (
     <footer
       className={cx(
-        'ui-modal-footer border-t border-neutral-200 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pt-3 sm:px-6 sm:pb-4 dark:border-neutral-800',
+        'ui-modal-footer shrink-0 border-t border-neutral-200 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pt-3 sm:px-6 sm:pb-4 dark:border-neutral-800',
         sticky
           ? 'sticky bottom-0 bg-white/86 dark:bg-neutral-950/86'
           : 'bg-transparent',

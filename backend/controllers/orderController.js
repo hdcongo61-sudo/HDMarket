@@ -6,6 +6,7 @@ import DeliveryLog from '../models/deliveryLogModel.js';
 import OrderMessage from '../models/orderMessageModel.js';
 import Product from '../models/productModel.js';
 import User from '../models/userModel.js';
+import GuestCheckout from '../models/guestCheckoutModel.js';
 import ShopAssistant from '../models/shopAssistantModel.js';
 import AssistantAuditLog from '../models/assistantAuditLogModel.js';
 import City from '../models/cityModel.js';
@@ -624,7 +625,7 @@ const normalizeDeliveryProofFiles = async (files = []) => {
   }));
 };
 
-const hasValidDeliveryEvidence = (order) =>
+export const hasValidDeliveryEvidence = (order) =>
   Array.isArray(order?.deliveryProofImages) &&
   order.deliveryProofImages.length > 0 &&
   Boolean(String(order?.clientSignatureImage || '').trim()) &&
@@ -853,7 +854,7 @@ const resolveCheckoutAddress = async ({ deliveryMode, shippingAddress = {}, cust
 };
 
 // Check if order is within 30-minute cancellation window (returns false if buyer has skipped it)
-const isWithinCancellationWindow = (order) => {
+export const isWithinCancellationWindow = (order) => {
   if (!order || !order.createdAt) return false;
   if (
     [
@@ -1206,7 +1207,8 @@ const buildPawaPayCheckoutOrders = async (req, res) => {
   }
 
   try {
-    const customer = await User.findById(userId).select('name email phone address city commune restrictions');
+    const customer = await User.findById(userId).select('name email phone address city commune restrictions')
+      || await GuestCheckout.findById(userId);
     if (!customer) {
       return res.status(404).json({ message: 'Client introuvable.' });
     }
@@ -1271,6 +1273,11 @@ const buildPawaPayCheckoutOrders = async (req, res) => {
     if (!selectedAttributesValidation.valid) {
       return res.status(400).json({ message: selectedAttributesValidation.message });
     }
+
+    if (customer instanceof GuestCheckout && selectedAttributesValidation.selectedAttributes?.some(selection => {
+      const attribute = product.attributes?.find(entry => entry.name === selection.name);
+      return attribute?.optionOutOfStock?.[String(selection.value).trim().toLowerCase()] === true;
+    })) return res.status(400).json({ message: 'Cette variante est épuisée.' });
 
     const orderItem = buildOrderItemFromProduct(
       product,
@@ -1377,7 +1384,9 @@ const buildPawaPayCheckoutOrders = async (req, res) => {
 
   const finalAmount = totalAmount + deliveryFeeTotalAllSellers;
   const paidAmount = Math.round((finalAmount * paymentPercent) / 100);
-  if (Math.abs(Number(req.pawaPayCheckout.amount || 0) - paidAmount) > 0.01) {
+  const guestEstimate = req.quoteOnly && req.quotePreview && customer instanceof GuestCheckout &&
+    req.pawaPayCheckout.amount === undefined;
+  if (!guestEstimate && Math.abs(Number(req.pawaPayCheckout.amount || 0) - paidAmount) > 0.01) {
     return res.status(400).json({
       message: 'Le montant confirmé par PawaPay ne correspond plus au total de la commande.'
     });
@@ -1400,6 +1409,7 @@ const buildPawaPayCheckoutOrders = async (req, res) => {
     const sellerRemainingAmount = Math.max(0, sellerTotal - sellerPaidAmount);
 
     const orderData = {
+      customerModel: customer instanceof GuestCheckout ? 'GuestCheckout' : 'User',
       customer: userId,
       createdBy: userId,
       countryId: [...countryIds][0],

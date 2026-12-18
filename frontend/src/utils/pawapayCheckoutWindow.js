@@ -1,3 +1,4 @@
+import { safeInternalPath } from './internalPath';
 export const PAWAPAY_CHECKOUT_WINDOW_NAME = 'hdmarket-pawapay-checkout';
 export const PAWAPAY_RESULT_MESSAGE_TYPE = 'hdmarket:pawapay-result';
 
@@ -8,12 +9,6 @@ const TERMINAL_STATUSES = new Set(['completed', 'failed']);
 
 const canUseWindow = () => typeof window !== 'undefined';
 
-const safeInternalPath = (value, fallback = '/orders') => {
-  const path = String(value || '').trim();
-  return path.startsWith('/') && !path.startsWith('//') && !path.includes('://')
-    ? path
-    : fallback;
-};
 
 const createMessageId = () => {
   try {

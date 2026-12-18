@@ -236,7 +236,9 @@ export default function Cart() {
     }
   };
 
+  const updatingCart = loading || Object.values(pending).some(Boolean) || Object.keys(qtyPending).length > 0;
   const handleCheckoutClick = () => {
+    if (updatingCart) return;
     if (incompleteOptionItems.length > 0) {
       const firstItem = incompleteOptionItems[0];
       showToast(
@@ -252,12 +254,12 @@ export default function Cart() {
       setShowDistanceWarning(true);
       return;
     }
-    navigate('/orders/checkout');
+    navigate(user ? '/orders/checkout' : '/guest/checkout');
   };
 
   const handleProceedCheckout = () => {
     setShowDistanceWarning(false);
-    navigate('/orders/checkout');
+    navigate(user ? '/orders/checkout' : '/guest/checkout');
   };
 
   const handleCancelCheckout = () => {
@@ -296,7 +298,10 @@ export default function Cart() {
             </button>
           )}
       </header>
-      {!user && items.length > 0 && <p className="rounded-xl bg-orange-50 p-3 text-sm text-orange-900">Votre panier est sauvegardé sur cet appareil. Connectez-vous au moment de commander.</p>}
+      {!user && <div className="flex flex-wrap justify-between gap-2 rounded-xl bg-orange-50 p-3 text-sm text-orange-900">
+        <span>Commandez sans créer de compte.</span>
+        <Link className="font-bold underline" to="/guest/track">Suivre ma commande</Link>
+      </div>}
 
       {/* Clear Cart Confirmation Modal Enhanced */}
       <BaseModal
@@ -304,6 +309,7 @@ export default function Cart() {
         onClose={() => setShowClearConfirm(false)}
         size="md"
         mobileSheet
+        initialFocusSelector="[data-cancel-clear]"
         ariaLabel={t('cartPage.clearTitle', 'Vider le panier')}
       >
         <ModalHeader
@@ -322,15 +328,16 @@ export default function Cart() {
         <ModalFooter>
           <div className="flex gap-3">
             <button
+              data-cancel-clear
               onClick={() => setShowClearConfirm(false)}
-              className="flex-1 rounded-xl bg-[rgba(120,120,128,0.12)] px-5 py-3 text-sm font-semibold text-[#8E8E93] transition-all hover:bg-[rgba(120,120,128,0.18)]"
+              className="flex-1 rounded-xl bg-stone-100 px-5 py-3 text-sm font-semibold text-stone-800 transition-all hover:bg-[rgba(120,120,128,0.18)]"
             >
               {t('common.cancel', 'Annuler')}
             </button>
             <button
               onClick={handleClear}
               disabled={pending.all}
-              className="flex-1 rounded-xl bg-red-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-red-700 active:scale-95 disabled:opacity-60"
+              className="flex-1 rounded-xl bg-red-700 px-2 py-3 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-red-800 active:scale-95 disabled:opacity-60"
             >
               {pending.all ? t('cartPage.clearing', 'Suppression...') : t('cartPage.clearTitle', 'Vider le panier')}
             </button>
@@ -425,7 +432,6 @@ export default function Cart() {
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1fr_400px] xl:gap-7">
           {/* Cart Items Enhanced */}
           <div className="space-y-3 sm:space-y-4">
-            {items.length > 0 && <ComplementaryProducts key={items.map(item => item.product?._id || item.product).join(',')} productId={items[0]?.product?._id || items[0]?.product} exclude={items.map(item => item.product?._id || item.product).filter(Boolean)} />}
             {/* Undo banner — one-tap restore after a removal */}
             {lastRemoved && (
               <div className="flex items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white px-3.5 py-2.5 shadow-sm">
@@ -485,9 +491,9 @@ export default function Cart() {
                       <CloseIcon className="h-4 w-4" />
                     )}
                   </button>
-                  <div className="flex gap-3 pr-8 sm:gap-5 sm:pr-9">
+                  <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-3 sm:flex sm:gap-5 sm:pr-9">
                     {/* Product Image Enhanced - Much Smaller on Mobile */}
-                    <div className="w-24 shrink-0 sm:w-36 lg:w-40">
+                    <div className="w-full shrink-0 sm:w-36 lg:w-40">
                       <Link
                         to={buildProductPath(product)}
                         {...externalLinkProps}
@@ -508,9 +514,9 @@ export default function Cart() {
                     </div>
 
                     {/* Product Details Enhanced - Much Smaller on Mobile */}
-                    <div className="min-w-0 flex-1 space-y-3">
-                      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                        <div className="space-y-1.5 sm:space-y-3 flex-1 min-w-0">
+                    <div className="contents sm:block sm:min-w-0 sm:flex-1 sm:space-y-3">
+                      <div className="contents sm:flex sm:flex-col sm:gap-3 lg:flex-row lg:items-start lg:justify-between">
+                        <div className="min-w-0 flex-1 space-y-1.5 break-words pr-8 sm:space-y-3 sm:pr-0">
                   <Link
                     to={buildProductPath(product)}
                     {...externalLinkProps}
@@ -518,7 +524,7 @@ export default function Cart() {
                   >
                             {product.title}
                           </Link>
-                          <p className="text-[11px] sm:text-sm text-gray-500 font-semibold">{t('cartPage.category', 'Catégorie')} : <span className="text-gray-800">{product.category}</span></p>
+                          {product.category && <p className="text-[11px] sm:text-sm text-gray-500 font-semibold">{t('cartPage.category', 'Catégorie')} : <span className="text-gray-800">{product.category}</span></p>}
                           <SelectedAttributesList
                             selectedAttributes={item.selectedAttributes}
                             compact
@@ -527,7 +533,7 @@ export default function Cart() {
                           
                           {/* Price Display Enhanced - Much Smaller on Mobile */}
                           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                            <p className={`text-xs font-black ${wholesaleApplied ? 'text-emerald-700' : 'text-[#8a8378]'}`}>
+                            <p className={`text-xs font-black ${wholesaleApplied ? 'text-emerald-700' : 'text-stone-600'}`}>
                               {formatPrice(unitPrice)} / {t('cartPage.unit', 'unité')}
                             </p>
                             {wholesaleApplied && Number(product.price || 0) > Number(unitPrice || 0) ? (
@@ -596,13 +602,13 @@ export default function Cart() {
                           )}
                         </div>
 
-                        <div className="flex flex-row items-center justify-between gap-2 lg:flex-col lg:items-end">
+                        <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-3 sm:border-0 sm:pt-0 lg:flex-col lg:items-end">
                           {/* Stepper compact (style Taobao) : − | qté | + , saisie directe validée au blur */}
                           {(() => {
                             const qtySyncing = qtyPending[cartItemKey] !== undefined;
                             const qtyDisplayed = qtyDrafts[cartItemKey] ?? qtyPending[cartItemKey] ?? quantity;
                             return (
-                              <div className="inline-flex items-center overflow-hidden rounded-full border border-gray-200 bg-white shadow-sm">
+                              <div className="inline-flex shrink-0 items-center overflow-hidden rounded-full border border-gray-200 bg-white shadow-sm">
                                 <button
                                   type="button"
                                   onClick={() => (quantity <= 1 ? handleRemove(item) : changeQuantity(item, quantity - 1))}
@@ -631,7 +637,7 @@ export default function Cart() {
                                     if (e.key === 'Enter') e.currentTarget.blur();
                                   }}
                                   disabled={disableAll || isRemoving}
-                                  className={`h-11 w-12 border-x border-gray-100 bg-transparent text-center text-base font-black outline-none transition focus:bg-[#FFF7F0] disabled:text-gray-400 ${qtySyncing ? 'animate-pulse text-[#e85d00]' : 'text-gray-900'}`}
+                                  className={`!h-11 !min-h-0 !w-12 !min-w-0 !rounded-none !border-y-0 !border-x !border-stone-200 !bg-transparent !p-0 !shadow-none text-center text-base font-black outline-none transition focus:bg-[#FFF7F0] disabled:text-gray-400 ${qtySyncing ? 'animate-pulse text-[#e85d00]' : 'text-gray-900'}`}
                                 />
                                 <button
                                   type="button"
@@ -648,7 +654,7 @@ export default function Cart() {
 
                           {/* Line Total Enhanced - Much Smaller on Mobile */}
                           <div className="text-right">
-                            <div className="text-[17px] font-black text-neutral-950">
+                            <div className="whitespace-nowrap text-base font-black tabular-nums text-neutral-950 sm:text-lg">
                               {formatPrice(lineTotal)}
                             </div>
                           </div>
@@ -664,14 +670,14 @@ export default function Cart() {
 
           {/* Order Summary Enhanced */}
           <div className="space-y-4">
-            <div className="sticky top-6 rounded-2xl border border-[#e2dcd2] bg-white p-5 shadow-sm sm:p-6">
+            <div className="xl:sticky xl:top-32 rounded-2xl border border-[#e2dcd2] bg-white p-5 shadow-sm sm:p-6">
               <h2 className="mb-5 text-xl font-black text-[#231f1b]">{t('cartPage.summary', 'Résumé')}</h2>
               
               <div className="space-y-4">
                 {/* Items Count Enhanced */}
-                <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-[#6b6459]">{t('cartPage.subtotal', 'Sous-total')} ({totals.quantity} {t(totals.quantity > 1 ? 'cartPage.items' : 'cartPage.item', totals.quantity > 1 ? 'articles' : 'article')})</span>
-                  <span className="text-lg font-black text-[#231f1b]">{formatPrice(totals.subtotal)}</span>
+                  <span className="whitespace-nowrap text-base font-black tabular-nums text-[#231f1b] sm:text-lg">{formatPrice(totals.subtotal)}</span>
                 </div>
 
                 {/* Savings Enhanced */}
@@ -720,13 +726,15 @@ export default function Cart() {
                   <button
                     type="button"
                     onClick={handleCheckoutClick}
+                    disabled={updatingCart}
+                    aria-busy={updatingCart}
                     className={`block min-h-[52px] w-full rounded-full py-4 text-center font-black ${
                       incompleteOptionItems.length > 0
                         ? 'bg-black text-white'
                         : 'hd-primary-button'
                     }`}
                   >
-                    {incompleteOptionItems.length > 0
+                    {updatingCart ? t('cartPage.updatingCart', 'Mise à jour…') : incompleteOptionItems.length > 0
                       ? t('cartPage.completeOptions', 'Compléter les options')
                       : t('cartPage.checkout', 'Passer la commande')}
                   </button>
@@ -734,6 +742,9 @@ export default function Cart() {
               </div>
             </div>
 
+          </div>
+          <div className="min-w-0 xl:col-span-2">
+            {items.length > 0 && <ComplementaryProducts key={items.map(item => item.product?._id || item.product).join(',')} productId={items[0]?.product?._id || items[0]?.product} exclude={items.map(item => item.product?._id || item.product).filter(Boolean)} />}
           </div>
         </div>
       )}

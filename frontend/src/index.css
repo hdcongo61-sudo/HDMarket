@@ -1141,13 +1141,41 @@ body.hd-admin-modal-scope .ui-modal-panel .bg-slate-900 {
 .hd-home-product-card {
   border: 0 !important;
   border-radius: 18px !important;
-  box-shadow: inset 0 0 0 1px #e5e7eb !important;
+  box-shadow: inset 0 0 0 1px #ede9e5, 0 4px 12px rgb(66 39 19 / 7%) !important;
+}
+
+.hd-home-product-card:focus-within,
+.hd-home-product-card:hover {
+  box-shadow: inset 0 0 0 1px #fed7aa, 0 6px 16px rgb(66 39 19 / 12%) !important;
+}
+
+.hd-home-product-card .hd-cart-action {
+  min-height: 44px !important;
+  border-radius: 12px;
+}
+
+@media (max-width: 360px) {
+  .hd-home-product-card .hd-delivery-label {
+    font-size: 10px;
+    padding-inline: 3px;
+    gap: 2px;
+  }
 }
 
 .hd-home-product-title {
+  overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+.hd-feed-pricing {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+
+.hd-feed-pricing .hd-product-price {
+  font-size: clamp(16px, 16cqi, 20px);
 }
 
 .hd-home-offer-title {

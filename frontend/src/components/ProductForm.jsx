@@ -3827,6 +3827,30 @@ export default function ProductForm(props) {
           )}
         </div>
 
+        {isMobile && !isEditing && (form.deliveryAvailable || form.pickupAvailable) && (
+          <div className={sectionShellClass}>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold">Options de vente</h3>
+                <p className="text-sm text-gray-600">
+                  {[
+                    form.deliveryAvailable && 'Livraison',
+                    form.pickupAvailable && 'Retrait boutique'
+                  ].filter(Boolean).join(' · ')}
+                </p>
+              </div>
+              <button type="button" className="no-ui-btn pf-secondary"
+                disabled={loading || mediaOptimization.active || isCompressingVideo}
+                onClick={() => goToStep(2)}>Modifier</button>
+            </div>
+            <button type="button" className="no-ui-btn pf-primary mt-3 w-full"
+              disabled={loading || mediaOptimization.active || isCompressingVideo}
+              onClick={() => goToStep(3)}>
+              Vérifier directement l’annonce
+            </button>
+          </div>
+        )}
+
         {canUploadVideo || (isEditing && Boolean(existingVideoUrl)) ? (
           <div className={sectionShellClass}>
             {renderSectionHeader({

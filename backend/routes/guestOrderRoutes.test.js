@@ -1,0 +1,153 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import express from 'express';
+import { globalErrorHandler } from '../middlewares/globalErrorHandler.js';
+import router from './guestOrderRoutes.js';
+import Guest from '../models/guestCheckoutModel.js';
+import User from '../models/userModel.js';
+import Product from '../models/productModel.js';
+import Order from '../models/orderModel.js';
+import Checkout from '../models/pawapayCheckoutModel.js';
+import Blacklist from '../models/phoneBlacklistModel.js';
+import City from '../models/cityModel.js';
+import Commune from '../models/communeModel.js';
+import * as config from '../services/configService.js';
+import * as attribution from '../services/socialCommerce/attributionService.js';
+import * as bundles from '../services/bundleService.js';
+import * as sms from '../utils/twilioMessaging.js';
+import * as completion from '../services/orderCheckoutCompletionService.js';
+import * as notifications from '../utils/notificationService.js';
+import { reconcileCheckoutStatusFromProvider } from '../controllers/pawapayController.js';
+import { quotePawaPayOrder } from '../controllers/orderController.js';
+import * as otp from '../utils/phoneVerification.js';
+import { LEGAL_VERSION } from '../config/legalPolicy.js';
+
+const countryId = 'c'.repeat(24);
+const productId = '1'.repeat(24);
+const token = 'a'.repeat(64);
+const purchase = { items: [{ productId, quantity: 2 }], deliveryMode: 'PICKUP' };
+const guest = new Guest({ countryId, name: 'Guest', reference: '123456789ABC', phone: '+242061234567' });
+vi.mock('../middlewares/countryMiddleware.js', () => ({
+  requireCountryContext(req, res, next) {
+    req.countryContext = { countryId, country: { phoneCode: '+242' } };
+    next();
+  }
+}));
+let server;
+beforeAll(() => {
+  const app = express();
+  app.use(express.json(), router, globalErrorHandler);
+  server = app.listen(0, '127.0.0.1');
+  return new Promise(resolve => server.once('listening', resolve));
+});
+afterAll(() => server.close());
+const post = async (path, body = {}, key = token) => {
+  const result = await fetch('http://127.0.0.1:' + server.address().port + '/' + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-guest-token': key },
+    body: JSON.stringify(body)
+  });
+  return { status: result.status, body: await result.json() };
+};
+
+beforeEach(() => {
+  vi.spyOn(Guest, 'findOne').mockResolvedValue(guest);
+  vi.spyOn(Blacklist, 'exists').mockResolvedValue(null);
+  vi.spyOn(User, 'findOne').mockReturnValue({ select: async () => null });
+  vi.spyOn(User, 'findById').mockReturnValue({ select: async () => null });
+  vi.spyOn(Guest, 'findById').mockResolvedValue(guest);
+  vi.spyOn(config, 'getRuntimeConfig').mockImplementation(async (_, opts) => opts.fallback);
+  vi.spyOn(attribution, 'resolveAttributionForOrder').mockResolvedValue({});
+  vi.spyOn(bundles, 'applyBundleDiscountsForSellers').mockResolvedValue();
+  vi.spyOn(Product, 'find').mockReturnValue({ lean: async () => [{
+    _id: productId, countryId, currency: 'XAF', price: 10000, title: 'Article', status: 'approved',
+    user: 'b'.repeat(24), attributes: [], images: [], pickupAvailable: true
+  }] });
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('Guest checkout', () => {
+  it('excludes account credentials and expired sessions', async () => {
+    expect((await post('status', {}, 'not-a-session')).status).toBe(403);
+    Guest.findOne.mockResolvedValueOnce(null);
+    expect((await post('status')).body.code).toBe('GUEST_EXPIRED');
+    expect(Guest.findOne).toHaveBeenCalledWith(expect.objectContaining({ sessionUntil: { $gt: expect.any(Date) } }));
+  });
+  it('requires phone verification before issuing a checkout session', async () => {
+    vi.spyOn(otp, 'checkPhoneVerificationCode').mockResolvedValue({ status: 'rejected' });
+    expect((await post('verify', { phone: guest.phone, verificationCode: '123456', name: 'Test Guest' })).status).toBe(400);
+    expect(otp.checkPhoneVerificationCode).toHaveBeenCalledWith(guest.phone, '123456', 'guest_checkout');
+  });
+  it('requires a matching phone and reference to recover an order', async () => {
+    vi.spyOn(otp, 'checkPhoneVerificationCode').mockResolvedValue({ status: 'approved' });
+    vi.spyOn(Guest, 'findOneAndUpdate').mockResolvedValue(null);
+    expect((await post('verify', { phone: guest.phone, verificationCode: '123456', reference: guest.reference })).status).toBe(404);
+    expect(Guest.findOneAndUpdate.mock.calls[0][0]).toEqual({ phone: guest.phone, countryId, reference: guest.reference });
+  });
+  it('quotes using server prices without accepting client discounts', async () => {
+    const result = await post('quote', { ...purchase, amount: 10, paymentPercent: 50 });
+    expect(result.body).toEqual({ amount: 20000, currency: 'XAF', delivery: 0 });
+  });
+  it('requires explicit acceptance before starting a payment', async () => {
+    expect((await post('pay', { ...purchase, amount: 20000, legalVersion: LEGAL_VERSION })).status).toBe(400);
+  });
+  it('quotes delivery only for a commune belonging to the chosen city', async () => {
+    const cityId = 'd'.repeat(24), communeId = 'e'.repeat(24);
+    const address = { cityId, communeId, addressLine: 'Adresse de test' };
+    const body = { ...purchase, deliveryMode: 'DELIVERY', shippingAddress: address };
+    vi.spyOn(City, 'findOne').mockReturnValue({ lean: async () => ({ _id: cityId, countryId }) });
+    vi.spyOn(Commune, 'findOne').mockReturnValue({ lean: async () => ({ _id: communeId, cityId, countryId }) });
+    expect((await post('quote', body)).body.amount).toBe(20000);
+    Commune.findOne.mockReturnValue({ lean: async () => ({ _id: communeId, cityId: productId, countryId }) });
+    expect((await post('quote', body)).status).toBe(400);
+  });
+  it('rejects an altered payment amount before reaching the provider', async () => {
+    vi.spyOn(Guest, 'updateOne').mockResolvedValue({});
+    vi.spyOn(Checkout, 'findOne').mockReturnValue({ select: async () => null, session: async () => null });
+    vi.spyOn(Product, 'findById').mockReturnValue({ select: () => ({ lean: async () => ({ countryId }) }) });
+    const result = await post('pay', { ...purchase, amount: 100, legalVersion: LEGAL_VERSION, accepted: true });
+    expect(result.status).toBe(400);
+    expect(JSON.stringify(result.body)).toContain('ORDER_CHECKOUT_INVALID');
+  });
+  it('finalizes a guest payment from the server snapshot and sends only the tracking reference', async () => {
+    const action = { kind: 'ORDER_CHECKOUT', ...purchase, paymentPercent: 100, shippingAddress: { phone: guest.phone } };
+    const snapshot = await quotePawaPayOrder({ userId: guest._id, action, countryId, amount: 20000 });
+    expect(snapshot.orders[0].customerModel).toBe('GuestCheckout');
+    const payment = {
+      _id: 'e'.repeat(24), checkoutId: 'local', user: guest._id, amount: 20000,
+      status: 'COMPLETED', paymentState: 'CONFIRMED', autoValidationState: 'PENDING',
+      actionContext: action, orderSnapshot: snapshot, save: vi.fn()
+    };
+    vi.spyOn(Checkout, 'findOneAndUpdate').mockResolvedValue(payment);
+    vi.spyOn(Checkout, 'findById').mockResolvedValue(payment);
+    User.findById.mockReturnValue({ lean: async () => null });
+    Guest.findOne.mockReturnValueOnce({ lean: async () => guest.toObject() });
+    vi.spyOn(User, 'find').mockReturnValue({ select: () => ({ lean: async () => [] }) });
+    vi.spyOn(notifications, 'createNotification').mockResolvedValue({});
+    vi.spyOn(sms, 'sendSms').mockResolvedValue({});
+    vi.spyOn(completion, 'completeOrderCheckoutOnce').mockImplementation(async ({ createOrders }) =>
+      ({ orders: await createOrders(null), created: true }));
+    vi.spyOn(Order, 'create').mockImplementation(async rows => rows.map(row => new Order(row)));
+    await reconcileCheckoutStatusFromProvider(payment);
+    expect(payment.autoValidationError).toBe('');
+    expect(payment.autoValidationState).toBe('COMPLETED');
+    const row = Order.create.mock.calls[0][0][0];
+    expect(row).toMatchObject({ customer: guest._id, customerModel: 'GuestCheckout', paymentCheckoutId: 'local' });
+    expect(new Order(row).validateSync()).toBeUndefined();
+    expect(sms.sendSms).toHaveBeenCalledWith(guest.phone, expect.stringContaining('/guest/track?ref=' + guest.reference));
+    expect(sms.sendSms.mock.calls[0][1]).not.toContain(token);
+    await reconcileCheckoutStatusFromProvider(payment);
+    expect(Order.create).toHaveBeenCalledTimes(1);
+    expect(sms.sendSms).toHaveBeenCalledTimes(1);
+  });
+  it('rejects blocked numbers', async () => {
+    Blacklist.exists.mockResolvedValueOnce({ _id: productId });
+    expect((await post('quote', purchase)).status).toBe(403);
+  });
+  it.each(['confirm', 'cancel'])('scopes %s to the verified purchase', async path => {
+    Guest.findOne.mockResolvedValueOnce({ _id: guest._id, checkoutId: 'local' });
+    vi.spyOn(Order, 'exists').mockResolvedValue(null);
+    expect((await post(path, { id: productId })).status).toBe(404);
+    expect(Order.exists).toHaveBeenCalledWith(expect.objectContaining({
+      customer: guest._id, customerModel: 'GuestCheckout', paymentCheckoutId: 'local'
+    }));
+  });
+});

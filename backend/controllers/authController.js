@@ -20,7 +20,7 @@ import {
 } from '../utils/firebaseVerification.js';
 import {
   checkPhoneVerificationCode,
-  hasRecentlyVerifiedPhone,
+  consumeRegistrationProof,
   isPhoneOtpConfigured,
   sendPhoneVerificationCode
 } from '../utils/phoneVerification.js';
@@ -305,7 +305,7 @@ export const register = asyncHandler(async (req, res) => {
     email,
     password,
     phone,
-    role,
+    registrationProof,
     city,
     commune,
     cityId,
@@ -389,28 +389,6 @@ export const register = asyncHandler(async (req, res) => {
     });
   }
 
-  const normalizedRole = role === 'admin' ? 'admin' : role === 'manager' ? 'manager' : 'user';
-
-  // Phone verification is mandatory by default, but admins can turn it off
-  // temporarily (e.g. SMS provider down or too costly) via runtime config —
-  // same bypass semantics as the local-dev case: account is created with an
-  // unverified phone rather than blocking registration outright.
-  const smsVerificationRequired = toBoolean(
-    await getRuntimeConfig('registration_sms_verification_required', { fallback: true }),
-    true
-  );
-  const skipPhoneVerification = !smsVerificationRequired || !isPhoneOtpConfigured();
-  const phoneVerified = !skipPhoneVerification;
-  if (!skipPhoneVerification) {
-    const recentlyVerified = await hasRecentlyVerifiedPhone(normalizedPhone, 'registration');
-    if (!recentlyVerified) {
-      return res.status(400).json({
-        message: 'Veuillez vérifier votre numéro de téléphone avec le code reçu par SMS.',
-        code: 'PHONE_NOT_VERIFIED'
-      });
-    }
-  }
-
   const referrer = await resolveReferrerForRegistration({ referralCode, newUserPhone: normalizedPhone });
   const location = (city || cityId) ? await resolveCanonicalLocation({
     cityId,
@@ -422,13 +400,24 @@ export const register = asyncHandler(async (req, res) => {
     requireCommuneWhenConfigured: false
   }) : { cityId: null, communeId: null, cityName: '', communeName: '' };
 
+  const smsRequired = toBoolean(
+    await getRuntimeConfig('registration_sms_verification_required', { fallback: true }), true
+  );
+  const phoneVerified = smsRequired && await consumeRegistrationProof(normalizedPhone, registrationProof);
+  if (smsRequired && !phoneVerified) {
+    return res.status(400).json({
+      code: 'PHONE_NOT_VERIFIED',
+      message: 'Veuillez vérifier votre numéro avec un nouveau code SMS.'
+    });
+  }
+
   const user = await User.create({
     name: normalizedName,
     email: normalizedEmail,
     password,
     phone: normalizedPhone,
     phoneVerified,
-    role: normalizedRole,
+    role: 'user',
     accountType: 'person',
     country: countryContext.country.officialName,
     countryId: countryContext.countryId,
@@ -551,7 +540,7 @@ export const login = asyncHandler(async (req, res) => {
       code: 'ACCOUNT_LOCKED'
     });
   }
-  const token = genToken(user, { rememberMe: req.body?.rememberMe !== false });
+  const token = genToken(user, { rememberMe: req.body?.rememberMe === true });
   res.json(buildAuthResponse(user, token));
 });
 
@@ -688,7 +677,7 @@ export const sendRegisterPhoneCode = asyncHandler(async (req, res) => {
   }
   if (!isPhoneOtpConfigured()) {
     return res.status(503).json({
-      message: 'L’envoi de SMS n’est pas configuré. Définissez TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN et TWILIO_FROM_NUMBER.'
+      message: 'Le service SMS est temporairement indisponible.'
     });
   }
 
@@ -750,7 +739,7 @@ export const verifyRegisterPhoneCode = asyncHandler(async (req, res) => {
   if (result?.status !== 'approved') {
     return res.status(400).json({ message: result?.message || 'Code de vérification invalide.' });
   }
-  res.json({ message: 'Numéro de téléphone vérifié.' });
+  res.json({ message: 'Numéro de téléphone vérifié.', registrationProof: result.registrationProof });
 });
 
 export const sendPasswordResetCode = asyncHandler(async (req, res) => {
@@ -837,7 +826,7 @@ export const sendPasswordResetPhoneCode = asyncHandler(async (req, res) => {
   }
   if (!isPhoneOtpConfigured()) {
     return res.status(503).json({
-      message: 'L’envoi de SMS n’est pas configuré. Définissez TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN et TWILIO_FROM_NUMBER.'
+      message: 'Le service SMS est temporairement indisponible.'
     });
   }
   const normalizedPhone = normalizePhone(phone);

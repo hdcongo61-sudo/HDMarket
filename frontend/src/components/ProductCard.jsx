@@ -1,7 +1,7 @@
 import React, { memo, useContext, useEffect, useMemo, useState, useRef, useCallback } from 'react';
 import { PLACEHOLDER_IMAGE } from '../utils/placeholderImage';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { ArrowPathIcon, ArrowTrendingUpIcon, ArrowsPointingOutIcon, BoltIcon, ChatBubbleLeftIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CubeIcon, EyeIcon, HeartIcon, MapPinIcon, ShieldCheckIcon, ShoppingCartIcon, StarIcon, TrophyIcon } from '@heroicons/react/24/outline';
+import { ArrowPathIcon, ArrowTrendingUpIcon, ArrowsPointingOutIcon, BoltIcon, ChatBubbleLeftIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CubeIcon, EyeIcon, HeartIcon, MapPinIcon, ShieldCheckIcon, ShoppingCartIcon, StarIcon, TrophyIcon, TruckIcon } from '@heroicons/react/24/outline';
 import AuthContext from '../context/AuthContext';
 import CartContext from '../context/CartContext';
 import FavoriteContext from '../context/FavoriteContext';
@@ -803,7 +803,7 @@ function ProductCard({
                   : `right-1.5 top-1.5 inline-flex shadow-sm sm:right-2 sm:top-2 ${favoriteActive ? 'bg-[#e85d00] text-white shadow-sm' : 'bg-white/94 text-neutral-700 hover:bg-gray-100 hover:text-[#e85d00] dark:bg-neutral-950/90 dark:text-neutral-200'} ${isShopProfileCompact ? 'h-8 w-8' : 'h-11 w-11'}`
               } ${favoritePending ? 'scale-95 opacity-80' : ''}`}
               aria-pressed={favoriteActive}
-              aria-label={favoriteActive ? 'Retirer des favoris' : 'Ajouter aux favoris'}
+              aria-label={[favoriteActive ? 'Retirer des favoris' : 'Ajouter aux favoris', p.title].filter(Boolean).join(' — ')}
             >
               <span className={`${useHomeFeed ? `inline-flex h-[34px] w-[34px] motion-safe:transition-transform motion-safe:active:scale-90 items-center justify-center rounded-full ${favoriteActive ? 'bg-[#e85d00] text-white' : 'bg-white/94 text-[#57534e] dark:bg-neutral-950/90 dark:text-neutral-200'}` : 'contents'}`}>
                 <HeartIcon
@@ -882,22 +882,26 @@ function ProductCard({
               </ProductDetailLink>
             )}
 
-            <div className={`flex flex-wrap items-baseline gap-1.5 ${useCommerceMobileCard && !useHomeFeed ? '-mt-0.5' : ''}`}>
+            <div className={`flex flex-wrap items-baseline gap-1.5 ${useHomeFeed ? 'hd-feed-pricing' : useCommerceMobileCard ? '-mt-0.5' : ''}`}>
               <span className={`${useHomeFeed ? 'text-[20px] leading-tight tracking-[-0.02em]' : useCommerceMobileCard ? 'text-[18px] leading-tight' : priceClass} hd-product-price font-black tracking-tight text-[#e85d00] dark:text-orange-400`}>
                 {priceDisplay}
               </span>
               {originalPrice && !isShopProfileCompact && (!useCommerceMobileCard || useHomeFeed) ? (
-                <span className={`${useHomeFeed ? 'text-[11.5px]' : 'text-xs'} font-medium text-[#a8a29e] line-through`}>{originalPrice}</span>
+                <span className="text-xs font-medium text-stone-500 line-through dark:text-neutral-400">{originalPrice}</span>
               ) : null}
             </div>
 
             {useHomeFeed ? (
-              <div className="mt-auto flex min-w-0 items-end justify-between gap-1">
-                <div className="min-w-0 flex-1 break-words text-xs font-medium leading-4 text-stone-600 dark:text-neutral-300">
-                  {homeMetadata && <p>{homeMetadata}</p>}
-                  <p>{productCity || conditionLabel}</p>
-                  {trustLabel && <p className="font-semibold text-emerald-700 dark:text-emerald-300">{trustLabel}</p>}
-                </div>
+              <div className="mt-auto grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 break-words text-xs font-medium leading-4 text-stone-600 dark:text-neutral-300">
+                {homeMetadata && <p className="col-span-2">{homeMetadata}</p>}
+                {trustLabel && <p className="hd-delivery-label col-span-2 mb-1 inline-flex w-fit items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                  {freeDeliveryAvailable ? <TruckIcon className="h-3.5 w-3.5 shrink-0" /> : pickupOnly ? <CubeIcon className="h-3.5 w-3.5 shrink-0" /> : <ShieldCheckIcon className="h-3.5 w-3.5 shrink-0" />}
+                  {trustLabel}
+                </p>}
+                <p className={`flex min-w-0 items-center gap-1 ${!isOwner ? 'col-span-2' : ''}`}>
+                  {productCity && <MapPinIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
+                  <span className="truncate">{productCity || conditionLabel}</span>
+                </p>
                 {!isOwner ? (
                   <button
                     type="button"
@@ -907,11 +911,12 @@ function ProductCard({
                       handleAddToCart();
                     }}
                     disabled={adding || inCart}
-                    className="-m-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-transparent p-1 transition active:scale-95 disabled:cursor-default"
-                    aria-label={inCart ? 'Déjà dans le panier' : 'Ajouter au panier'}
+                    className={`no-ui-btn hd-cart-action col-span-2 mt-2 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-1 text-[13px] font-bold transition active:scale-95 disabled:cursor-default ${inCart ? 'bg-emerald-50 text-emerald-800' : 'bg-gradient-to-r from-[#d34506] to-[#bd3808] text-white shadow-sm hover:brightness-110'}`}
+                    aria-label={[inCart ? 'Déjà dans le panier' : 'Ajouter au panier', p.title].filter(Boolean).join(' — ')}
                   >
-                    <span className={`inline-flex h-9 w-9 items-center justify-center rounded-full motion-safe:transition-all motion-safe:duration-200 ${inCart ? 'bg-orange-100 text-orange-800 motion-safe:scale-105' : 'bg-[#c2410c] text-white'}`}>
+                    <span className="inline-flex items-center gap-1.5">
                       {adding ? <ArrowPathIcon className="h-[17px] w-[17px] animate-spin" /> : inCart ? <CheckIcon className="h-[17px] w-[17px]" /> : <ShoppingCartIcon className="h-[17px] w-[17px]" />}
+                      {adding ? 'Ajout…' : inCart ? 'Au panier' : 'Ajouter'}
                     </span>
                   </button>
                 ) : (
@@ -919,7 +924,7 @@ function ProductCard({
                     disabled={disableProductNavigation}
                     to={resolvedProductLink}
                     {...externalLinkProps}
-                    className="-m-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-transparent p-1 text-white"
+                    className="col-start-2 -m-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-transparent p-1 text-white"
                     aria-label="Voir le produit"
                   >
                     <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#e85d00]">

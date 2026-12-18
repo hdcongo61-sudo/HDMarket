@@ -32,6 +32,7 @@ import onboardingUserRoutes from './routes/onboardingUserRoutes.js';
 import analyticsRoutes from './routes/analyticsRoutes.js';
 import categoryRoutes from './routes/categoryRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
+import guestOrderRoutes from './routes/guestOrderRoutes.js';
 import orderRoutes from './routes/orderRoutes.js';
 import quotationRoutes from './routes/quotationRoutes.js';
 import { expireDueQuotations } from './controllers/quotationController.js';
@@ -284,6 +285,7 @@ const corsOptions = {
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: [
+    'x-guest-token',
     'Content-Type',
     'Authorization',
     'Cache-Control',
@@ -452,6 +454,7 @@ app.use('/api/onboarding', onboardingUserRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/categories', categoryRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/guest-orders', guestOrderRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/quotations', quotationRoutes);
 app.use('/api/conversations', conversationRoutes);

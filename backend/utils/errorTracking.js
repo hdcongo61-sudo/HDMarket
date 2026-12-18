@@ -1,3 +1,4 @@
+import { scrubDiagnosticEvent } from './errorDiagnostics.js';
 import * as Sentry from '@sentry/node';
 
 // Opt-in: does nothing unless SENTRY_DSN is set (no account/DSN required to
@@ -14,58 +15,6 @@ import * as Sentry from '@sentry/node';
 const dsn = process.env.SENTRY_DSN || '';
 export const errorTrackingEnabled = Boolean(dsn);
 
-// Keys whose values must never reach a third party. Kept in sync with
-// SENSITIVE_FIELDS in middlewares/globalErrorHandler.js.
-const SENSITIVE_KEYS = [
-  'password',
-  'token',
-  'authorization',
-  'cookie',
-  'refreshtoken',
-  'accesstoken',
-  'jwt',
-  'secret',
-  'apikey',
-  'otp',
-  'verificationcode',
-  'transactioncode',
-  'paymenttransactioncode'
-];
-
-const isSensitiveKey = (key = '') => {
-  const lower = String(key).toLowerCase();
-  return SENSITIVE_KEYS.some((field) => lower.includes(field));
-};
-
-const redact = (value, depth = 0) => {
-  if (depth > 4 || value === null || typeof value !== 'object') return value;
-  if (Array.isArray(value)) return value.slice(0, 30).map((item) => redact(item, depth + 1));
-  return Object.entries(value).reduce((acc, [key, item]) => {
-    acc[key] = isSensitiveKey(key) ? '[REDACTED]' : redact(item, depth + 1);
-    return acc;
-  }, {});
-};
-
-// Password reset and payment-verification links carry tokens as query params.
-const scrubUrl = (value) => {
-  const raw = String(value || '');
-  if (!raw.includes('?')) return raw;
-  const [base, query] = raw.split('?');
-  try {
-    const params = new URLSearchParams(query);
-    let touched = false;
-    for (const key of [...params.keys()]) {
-      if (isSensitiveKey(key)) {
-        params.set(key, '[REDACTED]');
-        touched = true;
-      }
-    }
-    return touched ? `${base}?${params.toString()}` : raw;
-  } catch {
-    return base;
-  }
-};
-
 export const initErrorTracking = () => {
   if (!errorTrackingEnabled) return;
   Sentry.init({
@@ -77,36 +26,22 @@ export const initErrorTracking = () => {
     // Never attach IPs, cookies, or request bodies automatically — everything
     // sent is passed explicitly through captureServerError and redacted first.
     sendDefaultPii: false,
-    beforeSend(event) {
-      if (event.request?.url) event.request.url = scrubUrl(event.request.url);
-      if (event.request?.headers) {
-        for (const key of Object.keys(event.request.headers)) {
-          if (isSensitiveKey(key)) event.request.headers[key] = '[REDACTED]';
-        }
-      }
-      // Do not forward HTTP bodies or user profiles to the external service.
-      if (event.request) delete event.request.data;
-      delete event.user;
-      return event;
-    }
+    beforeSend: scrubDiagnosticEvent
   });
 };
 
 export const captureServerError = (err, context = {}) => {
   if (!errorTrackingEnabled) return;
-  const { userId, role, requestId, method, path, code, ...rest } = context;
+  const { role, requestId, method, path, code } = context;
   Sentry.captureException(err, {
     tags: {
       ...(code ? { code: String(code) } : {}),
       ...(method ? { method: String(method) } : {}),
       ...(role ? { 'user.role': String(role) } : {})
     },
-    // Id only: name, email, and phone are PII and are not sent.
-    user: userId ? { id: String(userId) } : undefined,
     extra: {
       ...(requestId ? { requestId: String(requestId) } : {}),
-      ...(path ? { path: scrubUrl(path) } : {}),
-      ...redact(rest)
+      ...(path ? { path } : {})
     }
   });
 };

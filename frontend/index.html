@@ -52,18 +52,9 @@
          instead of the static /manifest.webmanifest file. -->
     <link rel="manifest" href="%VITE_API_URL%/settings/manifest.webmanifest" />
     <title>HDMarket</title>
-  </head>
-  <body>
-    <div id="root">
-      <style>
-        html,
-        body {
-          margin: 0;
-          min-height: 100%;
-          background: #fff8f1;
-        }
-
+    <style>
         .hd-boot-shell {
+          box-sizing: border-box;
           min-height: 100vh;
           min-height: 100dvh;
           display: grid;
@@ -103,11 +94,13 @@
 
         .hd-boot-title {
           margin: 0;
+          text-align: center;
+          overflow-wrap: anywhere;
           font-size: 12px;
           font-weight: 800;
           letter-spacing: 0.24em;
           text-transform: uppercase;
-          color: rgba(35, 31, 27, 0.56);
+          color: #63574d;
         }
 
         .hd-boot-loader {
@@ -136,11 +129,45 @@
             transform: translateX(235%);
           }
         }
+
+        .hd-boot-card { max-width: min(100%, 320px); min-width: 0; }
+        .hd-boot-recovery { text-align: center; font-size: 14px; }
+        .hd-boot-recovery button {
+          margin-top: 12px;
+          min-height: 44px;
+          border: 0;
+          border-radius: 12px;
+          padding: 0 22px;
+          background: #231f1b;
+          color: white;
+          font-weight: 700;
+          cursor: pointer;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .hd-boot-loader::before { animation: none; margin: auto; }
+        }
+        @media (prefers-color-scheme: dark) {
+          .hd-boot-shell { background: #181614; color: #fff8f1; }
+          .hd-boot-title { color: #fff8f1; }
+          .hd-boot-recovery button { background: #fff8f1; color: #231f1b; }
+        }
       </style>
-      <div class="hd-boot-shell" role="status" aria-live="polite" aria-busy="true">
+  </head>
+  <body>
+    <div id="root">
+      <style>
+        html,
+        body {
+          margin: 0;
+          min-height: 100%;
+          background: #fff8f1;
+        }
+
+      </style>
+      <div class="hd-boot-shell" aria-label="HDMarket">
         <div class="hd-boot-card">
           <div class="hd-boot-logo">
-            <img src="/favicon.svg" alt="HDMarket" />
+            <img src="/favicon.svg" alt="" />
             <script>
               // Same idea as the favicon swap above, for the boot-screen logo:
               // uses the brand logo cached by src/hooks/useAppBrandLogo.js from
@@ -154,15 +181,34 @@
                   var isMobile = window.innerWidth < 768;
                   var src = isMobile ? cached.mobile || cached.desktop : cached.desktop || cached.mobile;
                   var img = document.currentScript.previousElementSibling;
-                  if (src && img && img.tagName === 'IMG') img.src = src;
+                  if (src && img && img.tagName === 'IMG') {
+                    img.onerror = function () {
+                      img.onerror = null;
+                      img.src = '/favicon.svg';
+                    };
+                    img.src = src;
+                  }
                 } catch (e) {
                   /* ignore — static placeholder stays in place */
                 }
               })();
             </script>
           </div>
-          <p class="hd-boot-title">HDMarket</p>
+          <p class="hd-boot-title" role="status">Chargement de HDMarket</p>
           <div class="hd-boot-loader" aria-hidden="true"></div>
+          <div class="hd-boot-recovery" hidden>
+            <div role="status">Le chargement prend plus de temps que prévu.</div>
+            <button type="button">Réessayer</button>
+          </div>
+          <script>
+            (function () {
+              var recovery = document.currentScript.previousElementSibling;
+              recovery.querySelector('button').onclick = function () { window.location.reload(); };
+              setTimeout(function () {
+                if (recovery.isConnected) recovery.hidden = false;
+              }, 10000);
+            })();
+          </script>
         </div>
       </div>
     </div>

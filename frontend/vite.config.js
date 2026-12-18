@@ -76,7 +76,8 @@ export default defineConfig({
           if (id.includes('firebase')) return 'vendor-firebase';
           // Heavy optional libraries — only loaded when their feature opens.
           if (id.includes('@huggingface') || id.includes('transformers') || id.includes('onnxruntime')) return 'vendor-ml';
-          if (id.includes('heic2any') || id.includes('hls.js') || id.includes('/hls/')) return 'vendor-media';
+          if (id.includes('heic2any')) return 'vendor-heic';
+          if (id.includes('hls.js') || id.includes('/hls/')) return 'vendor-video';
           if (id.includes('react') || id.includes('react-dom') || id.includes('react-router-dom')) {
             return 'vendor-react';
           }

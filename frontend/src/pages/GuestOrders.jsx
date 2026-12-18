@@ -1,0 +1,288 @@
+import React, { useContext, useEffect, useState } from 'react';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { ShieldCheckIcon, ArrowLeftIcon, CheckCircleIcon } from '@heroicons/react/24/outline';
+import AuthContext from '../context/AuthContext';
+import CartContext from '../context/CartContext';
+import { useCountry } from '../context/CountryContext';
+import { useAppSettings } from '../context/AppSettingsContext';
+import { LEGAL_VERSION } from '../config/legalPolicy';
+import { clearGuestCart, guestCartSelections, readGuestCart } from '../utils/guestCart';
+import { formatPriceWithStoredSettings as money } from '../utils/priceFormatter';
+import api from '../services/api';
+
+const storageKey = 'hd-guest-return';
+const input = 'mt-1 block w-full min-w-0 rounded-xl border border-stone-300 bg-white px-3 py-3 text-base text-stone-950 focus:ring-2 focus:ring-orange-600';
+const primary = 'flex w-full items-center justify-center gap-2 rounded-xl bg-orange-700 px-3 py-3.5 font-bold text-white hover:bg-orange-800 disabled:opacity-50';
+const secondary = 'block w-full rounded-xl border border-stone-300 px-3 py-3 text-center font-semibold';
+const panel = 'space-y-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-6';
+const labels = {
+  paid: 'Payée', pending: 'En attente', confirmed: 'Confirmée', ready_for_pickup: 'Prête au retrait',
+  ready_for_delivery: 'Prête à expédier', out_for_delivery: 'En livraison', delivering: 'En livraison',
+  delivered: 'Livrée', delivery_proof_submitted: 'Livraison à confirmer', cancelled: 'Annulée',
+  confirmed_by_client: 'Réception confirmée', completed: 'Terminée', dispute_opened: 'Litige en cours',
+  picked_up_confirmed: 'Retrait confirmé'
+};
+const readSession = () => {
+  try { return JSON.parse(sessionStorage.getItem(storageKey) || 'null'); } catch { return null; }
+};
+function redirectPayment(url) {
+  const target = new URL(url);
+  if (target.protocol !== 'https:') throw new Error('Adresse de paiement invalide.');
+  window.location.assign(target.href);
+}
+
+export default function GuestOrders({ tracking = false }) {
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const { user } = useContext(AuthContext);
+  const { cart, refresh, loading } = useContext(CartContext);
+  const { country } = useCountry();
+  const { cities = [], communes = [], loading: settingsLoading } = useAppSettings();
+  const countryId = String(country?.id || country?._id || '');
+  const [reference, setReference] = useState(() => params.get('ref') || params.get('guestRef') || readSession()?.reference || '');
+  const [session, setSession] = useState(() => {
+    const saved = readSession();
+    return tracking && saved?.reference === reference ? saved : null;
+  });
+  const [previous] = useState(readSession);
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [code, setCode] = useState('');
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [deliveryMode, setMode] = useState('PICKUP');
+  const [address, setAddress] = useState({ cityId: '', communeId: '', addressLine: '' });
+  const [quote, setQuote] = useState(null);
+  const [accepted, setAccepted] = useState(false);
+  const [status, setStatus] = useState(null);
+  const [reload, setReload] = useState(0);
+  const items = cart?.items || [];
+  const selection = {
+    items: guestCartSelections({ items }), deliveryMode,
+    ...(deliveryMode === 'DELIVERY' && { shippingAddress: address })
+  };
+  const cartKey = JSON.stringify(selection);
+  const reviewed = quote?.key === cartKey;
+  const trackPath = '/guest/track?ref=' + encodeURIComponent(reference);
+  const localCommunes = communes.filter(c => String(c.cityId?._id || c.cityId) === address.cityId);
+  const unavailable = !settingsLoading && deliveryMode === 'DELIVERY' && address.cityId && !localCommunes.length;
+  const post = async (path, body = {}) => {
+    const headers = {};
+    if (countryId) headers['x-country-id'] = countryId;
+    if (session?.token) headers['x-guest-token'] = session.token;
+    const { data } = await api.post('/guest-orders/' + path, body, { headers, silentGlobalError: true });
+    return data;
+  };
+  function reset() {
+    try { sessionStorage.removeItem(storageKey); } catch { /* No persistent session. */ }
+    setSession(null);
+    setStatus(null);
+    setSent(false);
+    setCode('');
+    setQuote(null);
+    setAccepted(false);
+    setError('');
+  }
+  function report(e) {
+    if (e.response?.data?.code === 'GUEST_EXPIRED') reset();
+    setError(e.response?.data?.message || 'Connexion interrompue. Vérifiez votre commande avant de réessayer.');
+  }
+  async function run(action) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try { await action(); } catch (e) { report(e); } finally { setBusy(false); }
+  }
+  const verify = async () => {
+    if (!sent) {
+      await post('send-code', { phone });
+      setSent(true);
+      return;
+    }
+    const result = await post('verify', { phone, verificationCode: code, ...(tracking ? { reference } : { name }) });
+    const next = { reference: result.reference, token: result.token, countryId };
+    try { sessionStorage.setItem(storageKey, JSON.stringify(next)); }
+    catch { /* A fresh SMS also allows recovery after redirect. */ }
+    setReference(result.reference);
+    setSession(next);
+    setCode('');
+    if (result.pending && !tracking) navigate('/guest/track', { replace: true });
+  };
+  const pay = async () => {
+    if (!reviewed || !accepted) return;
+    const currentCart = readGuestCart(countryId);
+    if (session.countryId !== countryId ||
+        JSON.stringify(guestCartSelections(currentCart)) !== JSON.stringify(selection.items)) {
+      setQuote(null);
+      await refresh();
+      setError('Votre panier a changé. Vérifiez les articles avant de payer.');
+      return;
+    }
+    const saved = { ...session, mergeId: currentCart.mergeId };
+    try { sessionStorage.setItem(storageKey, JSON.stringify(saved)); }
+    catch { /* Recovery by reference remains available. */ }
+    let result;
+    try {
+      result = await post('pay', { ...selection, accepted, amount: quote.amount, legalVersion: LEGAL_VERSION });
+    } catch (e) {
+      if (e.response?.status === 400) {
+        setQuote(null);
+        setAccepted(false);
+      }
+      throw e;
+    }
+    if (result.redirectUrl) redirectPayment(result.redirectUrl);
+    else navigate(trackPath, { replace: true });
+  };
+
+  useEffect(() => {
+    if (!tracking || !session) return undefined;
+    let active = true;
+    let timer;
+    let attempts = 0;
+    const poll = async () => {
+      try {
+        const next = await post('status');
+        if (!active) return;
+        setError('');
+        setStatus(next);
+        if (next.orders.length) {
+          if (!user && session.mergeId && session.countryId === countryId) {
+            clearGuestCart(countryId, session.mergeId);
+            void refresh();
+          }
+        } else if (!next.needsReview && !['NOT_STARTED', 'EXPIRED', 'FAILED', 'CANCELLED'].includes(next.status) && ++attempts < 24) {
+          timer = setTimeout(poll, 5000);
+        }
+      } catch (e) { if (active) report(e); }
+    };
+    poll();
+    return () => { active = false; clearTimeout(timer); };
+  }, [tracking, session, reload, countryId, user?._id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!tracking && user) return <Navigate to="/orders/checkout" replace />;
+  if (!tracking && !loading && !items.length) return <Navigate to="/cart" replace />;
+
+  const changeOrder = (id, action) => run(async () => {
+    const prompt = action === 'cancel' ? 'Annuler cette commande ?' : 'Avez-vous reçu tous les articles ? Cette confirmation autorise le règlement du vendeur.';
+    if (!window.confirm(prompt)) return;
+    await post(action, { id });
+    setReload(n => n + 1);
+  });
+  const orders = status?.orders || [];
+  return (
+    <main className="mx-auto max-w-lg space-y-4 px-4 pb-32 pt-5 text-sm text-stone-900">
+      <Link to="/cart" className="inline-flex min-h-10 items-center gap-2 font-semibold"><ArrowLeftIcon className="h-4 w-4" /> Panier</Link>
+      <h1 className="text-2xl font-black">{tracking ? 'Suivre ma commande' : 'Commander sans compte'}</h1>
+      {!tracking && !session && <>
+        {previous?.mergeId && previous.mergeId === readGuestCart(countryId).mergeId &&
+          <Link className="block rounded-xl bg-orange-50 p-3 font-bold text-orange-900" to="/guest/track">
+            Vérifier le paiement précédent · {previous.reference}
+          </Link>}
+        <Link className={secondary} to="/login" state={{ from: '/orders/checkout' }}>Se connecter pour commander</Link>
+      </>}
+      {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-red-800">{error}</p>}
+      {!session ? (
+        <form className={panel} onSubmit={e => { e.preventDefault(); run(verify); }}>
+          <p className="flex items-center gap-2 font-bold"><ShieldCheckIcon className="h-6 w-6 text-emerald-700" /> Vérification par SMS</p>
+          {tracking ? <label className="block">Référence de commande
+            <input className={input} required pattern="[A-Fa-f0-9]{12}" maxLength={12} value={reference} onChange={e => setReference(e.target.value.trim().toUpperCase())} />
+          </label> : <label className="block">Nom complet
+            <input className={input} required minLength={2} maxLength={60} autoComplete="name" value={name} onChange={e => setName(e.target.value)} />
+          </label>}
+          <label className="block">Téléphone · {country?.phoneCode}
+            <input className={input} required type="tel" autoComplete="tel" minLength={6} maxLength={30} readOnly={sent} value={phone} onChange={e => setPhone(e.target.value)} />
+          </label>
+          {sent && <label className="block">Code SMS à 6 chiffres
+            <input className={input} autoFocus required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} />
+          </label>}
+          <button className={primary} disabled={busy || !countryId}>{busy ? 'Patientez…' : sent ? 'Vérifier le code' : 'Recevoir le code SMS'}</button>
+          {sent && <button className={secondary} type="button" disabled={busy} onClick={() => { setSent(false); setCode(''); }}>Modifier le numéro ou renvoyer le code</button>}
+          {!tracking && <Link className="block text-center font-semibold text-orange-800" to="/guest/track">Déjà payé ? Suivre ma commande</Link>}
+        </form>
+      ) : !tracking ? (
+        <form className={panel} onSubmit={e => {
+          e.preventDefault();
+          run(async () => {
+            if (reviewed) await pay();
+            else setQuote({ ...await post('quote', selection), key: cartKey });
+          });
+        }}>
+          <p className="flex items-center gap-2 font-semibold text-emerald-800"><CheckCircleIcon className="h-5 w-5" /> Numéro vérifié · {phone}</p>
+          <fieldset className="flex gap-2">
+            <legend className="mb-2 font-bold">Réception</legend>
+            {['PICKUP', 'DELIVERY'].map(mode => (
+              <button key={mode} type="button" aria-pressed={deliveryMode === mode} disabled={busy}
+                className={secondary + (deliveryMode === mode ? ' border-orange-700 bg-orange-50 text-orange-900' : '')}
+                onClick={() => { setMode(mode); setQuote(null); setAccepted(false); }}>
+                {mode === 'PICKUP' ? 'Retrait' : 'Livraison'}
+              </button>
+            ))}
+          </fieldset>
+          {deliveryMode === 'DELIVERY' && <>
+            <label className="block">Ville<select required className={input} value={address.cityId} onChange={e => setAddress({ ...address, cityId: e.target.value, communeId: '' })}>
+              <option value="">Choisir une ville</option>{cities.map(c => <option key={c._id} value={c._id}>{c.name}</option>)}
+            </select></label>
+            {settingsLoading && <p role="status">Chargement des zones de livraison…</p>}
+            {unavailable && <p role="status" className="rounded-xl bg-amber-50 p-3 text-amber-900">Aucune commune desservie dans cette ville. Choisissez une autre ville ou le retrait si disponible.</p>}
+            <label className="block">Commune<select required className={input} disabled={!localCommunes.length} value={address.communeId} onChange={e => setAddress({ ...address, communeId: e.target.value })}>
+              <option value="">Choisir une commune</option>{localCommunes.map(c => <option key={c._id} value={c._id}>{c.name}</option>)}
+            </select></label>
+            <label className="block">Adresse complète<input required className={input} minLength={4} maxLength={300} value={address.addressLine} onChange={e => setAddress({ ...address, addressLine: e.target.value })} /></label>
+          </>}
+          <h2 className="border-t pt-4 font-bold">Votre panier</h2>
+          {items.map((item, i) => <div key={i} className="flex gap-3">
+            <span>{item.quantity} ×</span><div className="min-w-0 flex-1 break-words">{item.product?.title}
+              <p className="text-xs text-stone-600">{item.selectedAttributes?.map(a => a.value).join(' · ')}</p>
+            </div><b>{money(item.lineTotal)}</b>
+          </div>)}
+          {reviewed && <>
+            <p className="flex justify-between">Livraison <b>{money(quote.delivery)}</b></p>
+            <p className="flex justify-between text-lg font-black">Total <span>{money(quote.amount)}</span></p>
+            <p className="rounded-xl bg-orange-50 p-3">Conservez votre référence de suivi <strong>{reference}</strong></p>
+            <label className="flex items-start gap-2"><input type="checkbox" required checked={accepted} onChange={e => setAccepted(e.target.checked)} />
+              <span>J’accepte les <Link className="underline" to="/conditions-vente" target="_blank">conditions de vente</Link>.</span></label>
+          </>}
+          <button className={primary} disabled={busy || loading || !items.length || Boolean(unavailable) || (deliveryMode === 'DELIVERY' && !address.communeId) || (reviewed && !accepted)}>
+            {busy ? 'Patientez…' : reviewed ? 'Payer avec PawaPay' : 'Vérifier le total'}
+          </button>
+          <button type="button" disabled={busy} className={secondary} onClick={reset}>Changer de numéro</button>
+        </form>
+      ) : <>
+        <section className={panel}>
+          <p className="font-bold">Référence · {reference}</p>
+          <p role="status">{orders.length ? 'Paiement confirmé' : status?.needsReview ? 'Paiement en cours de vérification. Ne payez pas à nouveau.' :
+            ['FAILED', 'EXPIRED', 'CANCELLED', 'NOT_STARTED'].includes(status?.status) ? 'Paiement non finalisé. Retournez au panier pour recommencer.' :
+              'En attente de confirmation du paiement…'}</p>
+          {status?.redirectUrl && !orders.length && <button className={primary} onClick={() => redirectPayment(status.redirectUrl)}>Reprendre le paiement</button>}
+          <button className={secondary} onClick={() => setReload(n => n + 1)}>Actualiser</button>
+          <button className={secondary} onClick={() => {
+            reset(); setReference(''); navigate('/guest/track', { replace: true });
+          }}>Quitter le suivi</button>
+        </section>
+        {orders.map(order => <section key={order.id} className={panel}>
+          <h2 className="font-black">{order.seller || 'Commande'} · {money(order.total)}</h2>
+          <p className="font-bold text-orange-800">{labels[order.status] || order.status}</p>
+          {order.refundStatus && order.refundStatus !== 'none' && <p>
+            Remboursement · {{ pending: 'En attente', processed: 'Effectué', rejected: 'Refusé', failed: 'À vérifier' }[order.refundStatus]}
+          </p>}
+          {order.items.map((item, i) => <p key={i}>{item.quantity} × {item.title}</p>)}
+          {order.contact && <a className={secondary} href={'tel:' + order.contact.replace(/[^0-9+]/g, '')}>Appeler le vendeur</a>}
+          {order.canConfirm && <button className={primary} disabled={busy} onClick={() => changeOrder(order.id, 'confirm')}>Confirmer la réception</button>}
+          {order.canCancel && <button className={secondary} disabled={busy} onClick={() => changeOrder(order.id, 'cancel')}>Annuler la commande</button>}
+        </section>)}
+        {orders.length > 0 && <section className={panel}>
+          <h2 className="font-bold">Retrouver cette commande dans mon compte</h2>
+          <p>Utilisez le même numéro vérifié, puis confirmez le rattachement.</p>
+          {user ? <button className={primary} disabled={busy} onClick={() => run(async () => {
+            await post('claim'); reset(); navigate('/orders', { replace: true });
+          })}>Rattacher à mon compte</button> : <>
+            <Link className={primary} to="/register" state={{ from: trackPath }}>Créer un compte</Link>
+            <Link className={secondary} to="/login" state={{ from: trackPath }}>Se connecter</Link>
+          </>}
+        </section>}
+      </>}
+    </main>
+  );
+}

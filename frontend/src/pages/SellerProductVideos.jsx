@@ -36,15 +36,19 @@ const readDuration = (file) =>
   new Promise((resolve, reject) => {
     const element = document.createElement('video');
     const url = URL.createObjectURL(file);
+    const finish = (duration) => {
+      clearTimeout(timeout);
+      element.onloadedmetadata = null;
+      element.onerror = null;
+      element.removeAttribute('src');
+      URL.revokeObjectURL(url);
+      if (Number.isFinite(duration) && duration > 0) resolve(duration);
+      else reject(new Error('Durée de la vidéo illisible.'));
+    };
+    const timeout = window.setTimeout(() => finish(0), 15000);
     element.preload = 'metadata';
-    element.onloadedmetadata = () => {
-      URL.revokeObjectURL(url);
-      resolve(Number(element.duration || 0));
-    };
-    element.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('Vidéo illisible.'));
-    };
+    element.onloadedmetadata = () => finish(element.duration);
+    element.onerror = () => finish(0);
     element.src = url;
   });
 

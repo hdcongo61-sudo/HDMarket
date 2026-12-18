@@ -1,3 +1,4 @@
+import { authReturnPath } from '../utils/internalPath';
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import api from '../services/api';
 import { LEGAL_VERSION } from '../config/legalPolicy';
@@ -65,6 +66,7 @@ const getPasswordChecks = (password = '') => {
   const value = String(password || '');
   return {
     minLength: value.length >= 8,
+    withinLimit: new TextEncoder().encode(value).length <= 72,
     hasUppercase: /[A-Z]/.test(value),
     hasNumber: /\d/.test(value),
     hasSymbol: /[^A-Za-z0-9]/.test(value)
@@ -85,7 +87,7 @@ export default function Register() {
   const { country: selectedCountry, countries: availableCountries, changeCountry } = useCountry();
   const nav = useNavigate();
   const location = useLocation();
-  const from = typeof location.state === 'string' ? location.state : location.state?.from || '/';
+  const from = authReturnPath(location.state);
   const initialProviderAuth = location.state?.providerAuth || null;
   const isFrench = String(language || 'fr')
     .toLowerCase()
@@ -116,10 +118,10 @@ export default function Register() {
     phonePlaceholder: isFrench ? '060000000' : '060000000',
     verificationTitle: isFrench ? 'Vérification du téléphone' : 'Phone verification',
     verificationPlaceholder: isFrench ? 'Entrez le code reçu par SMS' : 'Enter the code you received by SMS',
-    sendCode: isFrench ? 'Recevoir OTP' : 'Receive OTP',
+    sendCode: isFrench ? 'Recevoir le code SMS' : 'Send SMS code',
     sendingCode: isFrench ? 'Envoi...' : 'Sending...',
     resendCode: isFrench ? 'Renvoyer' : 'Resend',
-    verifyCode: isFrench ? 'Vérifier OTP' : 'Verify OTP',
+    verifyCode: isFrench ? 'Vérifier le code' : 'Verify code',
     verifyingCode: isFrench ? 'Vérification...' : 'Verifying...',
     codeSentMessage: isFrench
       ? 'Code envoyé par SMS. Vérifiez vos messages.'
@@ -213,7 +215,9 @@ export default function Register() {
   const [resendIn, setResendIn] = useState(0);
   const [codeSending, setCodeSending] = useState(false);
   const [codeVerifying, setCodeVerifying] = useState(false);
-  const [phoneVerified, setPhoneVerified] = useState(false);
+  const [proof, setProof] = useState(null);
+  const phoneVerified = Boolean(proof && proof.phone === form.phone &&
+    proof.country === (selectedCountry?.id || selectedCountry?._id));
   const [codeMessage, setCodeMessage] = useState('');
   const [codeError, setCodeError] = useState('');
   const [formError, setFormError] = useState('');
@@ -223,7 +227,7 @@ export default function Register() {
   useEffect(() => {
     if (!selectedCountry?.name) return;
     setForm((previous) => ({ ...previous, country: selectedCountry.name }));
-    setPhoneVerified(false);
+    setProof(null);
     setCodeSent(false);
     setVerificationCode('');
   }, [selectedCountry?.id, selectedCountry?._id, selectedCountry?.name]);
@@ -302,6 +306,7 @@ export default function Register() {
         (form.password &&
           form.confirmPassword &&
           form.password === form.confirmPassword &&
+          passwordChecks.withinLimit &&
           passwordChecks.minLength &&
           passwordChecks.hasUppercase &&
           passwordChecks.hasNumber)) &&
@@ -346,7 +351,7 @@ export default function Register() {
       setVerificationCode('');
       setResendIn(30);
       lastOtpAttemptRef.current = '';
-      setPhoneVerified(false);
+      setProof(null);
       setCodeMessage(copy.codeSentMessage);
     } catch (requestError) {
       setCodeError(mapRegisterErrorMessage(requestError, isFrench));
@@ -363,15 +368,16 @@ export default function Register() {
     setCodeError('');
     setCodeMessage('');
     try {
-      await api.post(
+      const { data } = await api.post(
         '/auth/register/phone/verify-code',
         { phone: form.phone, verificationCode, countryId: selectedCountry?.id || selectedCountry?._id },
         { silentGlobalError: true }
       );
-      setPhoneVerified(true);
+      if (!data?.registrationProof) throw new Error('Missing registration proof');
+      setProof({ token: data.registrationProof, phone: form.phone, country: selectedCountry?.id || selectedCountry?._id });
       setCodeMessage(copy.phoneVerifiedMessage);
     } catch (requestError) {
-      setPhoneVerified(false);
+      setProof(null);
       lastOtpAttemptRef.current = '';
       setCodeError(mapRegisterErrorMessage(requestError, isFrench));
     } finally {
@@ -385,7 +391,14 @@ export default function Register() {
   }, [codeSent, phoneVerified, verificationCode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const updateOtpDigit = (index, value) => {
-    const digit = String(value || '').replace(/\D/g, '').slice(-1);
+    const input = String(value || '').replace(/\D/g, '');
+    if (input.length === 6) {
+      setVerificationCode(input);
+      setCodeError('');
+      otpRefs.current[5]?.focus();
+      return;
+    }
+    const digit = input.slice(-1);
     const digits = verificationCode.padEnd(6, ' ').slice(0, 6).split('');
     digits[index] = digit || ' ';
     const nextCode = digits.join('').replace(/\s/g, '').slice(0, 6);
@@ -486,13 +499,14 @@ export default function Register() {
 
   const submit = async (event) => {
     event.preventDefault();
-    if (loading || successPayload || (!providerAuth && !authAvailability.email.registration)) return;
+    if (step !== 2 || loading || successPayload || (!providerAuth && !authAvailability.email.registration)) return;
     setFormError('');
 
     if (!providerAuth && form.password !== form.confirmPassword) {
       setFormError(copy.passwordsMismatch);
       return;
     }
+    if (!providerAuth && !passwordChecks.withinLimit) return;
     if (!providerAuth && (!passwordChecks.minLength || !passwordChecks.hasUppercase || !passwordChecks.hasNumber)) {
       setFormError(copy.passwordRulesError);
       return;
@@ -540,6 +554,7 @@ export default function Register() {
       const payload = new FormData();
       payload.append('name', fullName);
       payload.append('password', form.password);
+      if (phoneVerified) payload.append('registrationProof', proof.token);
       payload.append('phone', form.phone);
       payload.append('accountType', form.accountType || 'person');
       payload.append('country', form.country || 'République du Congo');
@@ -558,7 +573,16 @@ export default function Register() {
       showToast(copy.welcomeToast, { variant: 'success' });
       if (referralCode) storage.remove(REFERRAL_CODE_STORAGE_KEY);
     } catch (requestError) {
-      setFormError(mapRegisterErrorMessage(requestError, isFrench));
+      if (requestError?.response?.data?.code === 'PHONE_NOT_VERIFIED') {
+        setStep(1);
+        setProof(null);
+        setCodeSent(false);
+        setVerificationCode('');
+        setCodeMessage('');
+        setCodeError(isFrench ? 'Demandez un nouveau code SMS pour continuer.' : 'Request a new SMS code to continue.');
+      } else {
+        setFormError(mapRegisterErrorMessage(requestError, isFrench));
+      }
     } finally {
       if (slowNetworkTimerRef.current) clearTimeout(slowNetworkTimerRef.current);
       setLoading(false);
@@ -709,7 +733,7 @@ export default function Register() {
                             <label htmlFor="register-phone" className={labelClass}>{copy.phone}</label>
                             <div className="flex h-14 items-center rounded-[14px] bg-white px-4 shadow-[inset_0_0_0_1px_#e7dfd5] focus-within:shadow-[inset_0_0_0_2px_#e85d00] dark:bg-neutral-900 dark:shadow-[inset_0_0_0_1px_#262626]">
                               <span className="mr-2.5 flex shrink-0 items-center gap-1.5 whitespace-nowrap border-r border-[#ece5db] pr-2.5 text-[14px] font-semibold text-[#57534e] dark:border-neutral-700 dark:text-neutral-300">{selectedCountry?.flagEmoji || '🇨🇬'} {selectedCountry?.phoneCode || '+242'}</span>
-                              <input id="register-phone" ref={phoneRef} type="tel" inputMode="tel" autoComplete="tel" className="hd-auth-autofill !h-full !min-h-0 flex-1 !rounded-none !border-0 !bg-transparent !p-0 !text-base !font-medium !shadow-none outline-none placeholder:!text-[#a8a29e] focus:!bg-transparent focus:!shadow-none dark:!bg-transparent dark:!text-white" placeholder="06 00 00 000" value={form.phone} onChange={(event) => { setForm((previous) => ({ ...previous, phone: event.target.value })); setPhoneVerified(false); setCodeSent(false); setVerificationCode(''); setCodeError(''); setCodeMessage(''); }} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (canGoToStep2) goToStep2(); else if (!codeSent) sendPhoneOtp(); } }} required />
+                              <input id="register-phone" ref={phoneRef} type="tel" inputMode="tel" autoComplete="tel" className="hd-auth-autofill !h-full !min-h-0 flex-1 !rounded-none !border-0 !bg-transparent !p-0 !text-base !font-medium !shadow-none outline-none placeholder:!text-[#a8a29e] focus:!bg-transparent focus:!shadow-none dark:!bg-transparent dark:!text-white" placeholder="06 00 00 000" value={form.phone} onChange={(event) => { setForm((previous) => ({ ...previous, phone: event.target.value })); setProof(null); setCodeSent(false); setVerificationCode(''); setCodeError(''); setCodeMessage(''); }} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (canGoToStep2) goToStep2(); else if (!codeSent) sendPhoneOtp(); } }} required />
                             </div>
                           </div>
 
@@ -730,13 +754,13 @@ export default function Register() {
                               ) : (
                                 <div className="mt-2.5 grid grid-cols-6 gap-2" onPaste={handleOtpPaste}>
                                   {Array.from({ length: 6 }, (_, index) => (
-                                    <input key={index} ref={(node) => { otpRefs.current[index] = node; }} type="text" inputMode="numeric" autoComplete={index === 0 ? 'one-time-code' : 'off'} aria-label={`${isFrench ? 'Chiffre' : 'Digit'} ${index + 1}`} maxLength={1} value={verificationCode[index] || ''} onChange={(event) => updateOtpDigit(index, event.target.value)} onKeyDown={(event) => handleOtpKeyDown(index, event)} disabled={phoneVerified || codeVerifying} className="!h-[52px] !min-h-[52px] !w-full !rounded-xl !border-0 !bg-[#faf7f2] !p-0 !text-center !text-xl !font-extrabold !text-[#141210] !shadow-[inset_0_0_0_1px_#ece5db] outline-none focus:!shadow-[inset_0_0_0_2px_#e85d00] disabled:opacity-70 dark:!bg-neutral-800 dark:!text-white dark:!shadow-[inset_0_0_0_1px_#404040]" />
+                                    <input key={index} ref={(node) => { otpRefs.current[index] = node; }} type="text" inputMode="numeric" autoComplete={index === 0 ? 'one-time-code' : 'off'} aria-label={`${isFrench ? 'Chiffre' : 'Digit'} ${index + 1}`} maxLength={index === 0 ? 6 : 1} value={verificationCode[index] || ''} onChange={(event) => updateOtpDigit(index, event.target.value)} onKeyDown={(event) => handleOtpKeyDown(index, event)} disabled={phoneVerified || codeVerifying} className="!h-[52px] !min-h-[52px] !w-full !rounded-xl !border-0 !bg-[#faf7f2] !p-0 !text-center !text-xl !font-extrabold !text-[#141210] !shadow-[inset_0_0_0_1px_#ece5db] outline-none focus:!shadow-[inset_0_0_0_2px_#e85d00] disabled:opacity-70 dark:!bg-neutral-800 dark:!text-white dark:!shadow-[inset_0_0_0_1px_#404040]" />
                                   ))}
                                 </div>
                               )}
                               {codeVerifying ? <p className="mt-2.5 flex items-center gap-1.5 text-[12.5px] font-medium text-[#78716c]"><ArrowPathIcon className="animate-spin h-3.5 w-3.5" />{copy.verifyingCode}</p> : null}
                               {phoneVerified ? <p className="mt-2.5 flex items-center gap-1.5 text-[12.5px] font-semibold text-[#15803d]"><CheckCircleIcon className="h-3.5 w-3.5" />{isFrench ? 'Numéro vérifié' : 'Number verified'}</p> : null}
-                              {codeError ? <p className="mt-2.5 text-[12.5px] font-medium text-[#b91c1c]">{codeError}</p> : null}
+                              {codeError ? <p role="alert" className="mt-2.5 text-[12.5px] font-medium text-[#b91c1c]">{codeError}</p> : null}
                               {codeMessage && !phoneVerified ? <p className="mt-2.5 text-[12.5px] font-medium text-[#78716c]">{codeMessage}</p> : null}
                             </section>
                           ) : null}
@@ -748,21 +772,37 @@ export default function Register() {
                               <div className="space-y-[7px]">
                                 <label htmlFor="register-password" className={labelClass}>{copy.password}</label>
                                 <div className="relative">
-                                  <input id="register-password" ref={passwordRef} type={showPassword ? 'text' : 'password'} autoComplete="new-password" className={`${fieldClass} !pr-12`} placeholder={copy.passwordPlaceholder} value={form.password} onChange={(event) => setForm((previous) => ({ ...previous, password: event.target.value }))} required />
+                                  <input id="register-password" aria-describedby="password-rules" ref={passwordRef} type={showPassword ? 'text' : 'password'} autoComplete="new-password" className={`${fieldClass} !pr-12`} placeholder={copy.passwordPlaceholder} value={form.password} onChange={(event) => setForm((previous) => ({ ...previous, password: event.target.value }))} required />
                                   <button type="button" onClick={() => setShowPassword((value) => !value)} className="absolute right-1 top-1 flex h-11 w-11 items-center justify-center text-[#78716c] transition hover:text-[#141210]" aria-label={showPassword ? 'Masquer' : 'Afficher'}>{showPassword ? <EyeSlashIcon className="h-[18px] w-[18px]" /> : <EyeIcon className="h-[18px] w-[18px]" />}</button>
                                 </div>
                                 <div className="flex items-center gap-2 pt-0.5">
                                   {[1, 2, 3, 4].map((segment) => <span key={segment} className={`h-[3px] flex-1 rounded-full ${passwordScore >= segment ? 'bg-[#e85d00]' : 'bg-[#e7dfd5] dark:bg-neutral-800'}`} />)}
                                   <span className="text-[12.5px] font-bold text-[#57534e] dark:text-neutral-300">{passwordStrengthLabel}</span>
                                 </div>
-                                <p className="text-[12.5px] font-medium text-[#78716c] dark:text-neutral-400">8 caractères, une majuscule, un chiffre. <span className="text-[#a8a29e]">Ajoutez un symbole pour « Fort ».</span></p>
+                                <div id="password-rules" className="flex flex-wrap gap-1.5 text-xs font-semibold">
+                                  {[
+                                    [passwordChecks.minLength, isFrench ? '8 caractères min.' : '8+ characters'],
+                                    [passwordChecks.hasUppercase, isFrench ? '1 majuscule' : '1 uppercase'],
+                                    [passwordChecks.hasNumber, isFrench ? '1 chiffre' : '1 number']
+                                  ].map(([met, label]) => (
+                                    <span key={label} className={met ? 'rounded-lg bg-emerald-50 px-2 py-1 text-emerald-800' : 'rounded-lg bg-stone-100 px-2 py-1 text-stone-700'}>
+                                      {met ? '✓ ' : '○ '}{label}
+                                    </span>
+                                  ))}
+                                  {!passwordChecks.withinLimit && <p role="alert" className="text-red-700">{isFrench ? 'Mot de passe trop long (72 octets maximum).' : 'Password too long (72 bytes maximum).'}</p>}
+                                </div>
                               </div>
                               <div className="space-y-[7px]">
                                 <label htmlFor="register-confirm-password" className={labelClass}>{isFrench ? 'Confirmer' : 'Confirm'}</label>
                                 <div className="relative">
-                                  <input id="register-confirm-password" ref={confirmRef} type={showConfirmPassword ? 'text' : 'password'} autoComplete="new-password" className={`${fieldClass} !pr-12`} placeholder={copy.confirmPasswordPlaceholder} value={form.confirmPassword} onChange={(event) => setForm((previous) => ({ ...previous, confirmPassword: event.target.value }))} required />
+                                  <input id="register-confirm-password" aria-describedby="password-match" aria-invalid={Boolean(form.confirmPassword && form.password !== form.confirmPassword)} ref={confirmRef} type={showConfirmPassword ? 'text' : 'password'} autoComplete="new-password" className={`${fieldClass} !pr-12`} placeholder={copy.confirmPasswordPlaceholder} value={form.confirmPassword} onChange={(event) => setForm((previous) => ({ ...previous, confirmPassword: event.target.value }))} required />
                                   <button type="button" onClick={() => setShowConfirmPassword((value) => !value)} className="absolute right-1 top-1 flex h-11 w-11 items-center justify-center text-[#78716c] transition hover:text-[#141210]" aria-label={showConfirmPassword ? 'Masquer' : 'Afficher'}>{showConfirmPassword ? <EyeSlashIcon className="h-[18px] w-[18px]" /> : <EyeIcon className="h-[18px] w-[18px]" />}</button>
                                 </div>
+                                <p id="password-match" aria-live="polite" className="text-xs font-semibold">
+                                  {form.confirmPassword && (form.password === form.confirmPassword
+                                    ? <span className="text-emerald-800">{isFrench ? '✓ Mots de passe identiques' : '✓ Passwords match'}</span>
+                                    : <span className="text-red-700">{copy.passwordsMismatch}</span>)}
+                                </p>
                               </div>
                             </>
                           ) : null}
@@ -779,7 +819,7 @@ export default function Register() {
                         </>
                       )}
 
-                      {formError ? <div className="rounded-[14px] bg-[#fef2f2] px-4 py-3 text-sm font-semibold text-[#b91c1c] ring-1 ring-[#fecaca] dark:bg-red-500/10 dark:text-red-100 dark:ring-red-400/20">{formError}</div> : null}
+                      {formError ? <div role="alert" className="rounded-[14px] bg-[#fef2f2] px-4 py-3 text-sm font-semibold text-[#b91c1c] ring-1 ring-[#fecaca] dark:bg-red-500/10 dark:text-red-100 dark:ring-red-400/20">{formError}</div> : null}
                       {slowNetwork && loading ? <p className="text-[12.5px] font-medium text-amber-700 dark:text-amber-200">{copy.slowNetwork}</p> : null}
                     </form>
                   ) : hasRegistration ? (
@@ -796,7 +836,7 @@ export default function Register() {
                     {step === 1 ? (
                       <button type="button" onClick={goToStep2} disabled={!canGoToStep2} className="flex h-14 w-full items-center justify-center rounded-2xl bg-[#e85d00] px-5 text-[17px] font-extrabold text-white transition hover:bg-[#f45f00] disabled:cursor-not-allowed disabled:opacity-55">{copy.continueStep2}</button>
                     ) : (
-                      <button type="submit" form="register-form" disabled={!canSubmit} className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#e85d00] px-5 text-[17px] font-extrabold text-white transition hover:bg-[#f45f00] disabled:cursor-not-allowed disabled:opacity-55">{loading ? <ArrowPathIcon className="animate-spin h-[18px] w-[18px]" /> : null}{loading ? copy.creatingAccount : copy.createAccount}</button>
+                      <button type="submit" form="register-form" disabled={!canSubmit} className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#c2410c] px-5 text-[17px] font-extrabold text-white transition hover:bg-[#f45f00] disabled:cursor-not-allowed disabled:opacity-55">{loading ? <ArrowPathIcon className="animate-spin h-[18px] w-[18px]" /> : null}{loading ? copy.creatingAccount : copy.createAccount}</button>
                     )}
                     <p className="mt-3 text-center text-[13px] font-medium text-[#78716c]">{copy.haveAccount}{' '}<Link to="/login" state={{ from }} className="font-bold text-[#b3480a] hover:text-[#e85d00]">{copy.signIn}</Link></p>
                   </div>

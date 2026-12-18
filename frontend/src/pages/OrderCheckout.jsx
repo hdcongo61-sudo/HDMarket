@@ -107,6 +107,19 @@ function OrderCheckoutContent() {
   const navigate = useNavigate();
   const location = useLocation();
   const groupBuyId = location.state?.groupBuyId || savedDraft.groupBuyId || '';
+  const [step, setStep] = useState(0);
+  const progressRef = React.useRef(null);
+  const steps = [t('checkout.delivery', 'Livraison'), t('checkout.summary', 'Résumé'), t('checkout.title', 'Paiement')];
+
+  const changeStep = (next) => {
+    setError('');
+    setStep(next);
+    requestAnimationFrame(() => {
+      progressRef.current?.focus({ preventScroll: true });
+      progressRef.current?.scrollIntoView({ block: 'start' });
+    });
+  };
+
   const [payments, setPayments] = useState({});
   const [pointsToRedeem, setPointsToRedeem] = useState(0);
   const [paymentPercent, setPaymentPercent] = useState(savedDraft.paymentPercent || 100);
@@ -955,6 +968,7 @@ function OrderCheckoutContent() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (loading) return;
     if (!items.length) {
       setError('Votre panier est vide.');
       return;
@@ -976,6 +990,12 @@ function OrderCheckoutContent() {
         setError('Renseignez le numéro de téléphone pour la livraison.');
         return;
       }
+    }
+    if (step < 2) {
+      changeStep(step + 1);
+      return;
+    }
+    if (deliveryMode === 'DELIVERY') {
       setAddressHistory(saveAddressToHistory({
         cityId: shippingAddress.cityId,
         communeId: shippingAddress.communeId,
@@ -1555,9 +1575,38 @@ function OrderCheckoutContent() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_430px] lg:items-start">
+      <nav ref={progressRef} tabIndex={-1} aria-label={steps[step]}
+        className="flex scroll-mt-24 gap-2 rounded-2xl bg-white p-2 shadow-sm">
+        {steps.map((label, index) => (
+          <button key={index} type="button" disabled={loading || index >= step}
+            aria-current={index === step ? 'step' : undefined}
+            onClick={() => changeStep(index)}
+            className={`flex min-h-12 flex-1 items-center justify-center gap-1 rounded-xl text-xs font-bold sm:gap-2 sm:text-sm ${
+              index === step ? 'bg-orange-50 text-orange-800' : index < step ? 'text-emerald-700 hover:bg-emerald-50' : 'text-slate-500'
+            }`}>
+            <span className="grid h-5 w-5 place-items-center rounded-full border border-current">
+              {index < step ? '✓' : index + 1}
+            </span>
+            {label}
+          </button>
+        ))}
+      </nav>
+      <div className="mx-auto max-w-3xl space-y-4">
+        {step > 0 && (
+          <button type="button" disabled={loading} onClick={() => changeStep(step - 1)}
+            className="inline-flex items-center gap-2 py-2 text-sm font-bold text-slate-700">
+            <ArrowLeftIcon className="h-4 w-4" /> {steps[step - 1]}
+          </button>
+        )}
+        {step === 1 && (
+          <p className="rounded-xl bg-white p-4 text-sm font-semibold text-slate-700">
+            {deliveryMode === 'DELIVERY'
+              ? [selectedCity?.name, shippingAddress.addressLine, shippingAddress.phone].filter(Boolean).join(' · ')
+              : t('checkout.pickupSelected', 'Retrait boutique sélectionné. Aucun frais de livraison ne sera ajouté.')}
+          </p>
+        )}
         {/* Order Summary Enhanced */}
-        <section className="rounded-2xl border border-slate-200 bg-white shadow-sm lg:sticky lg:top-24">
+        <section hidden={step !== 1} className="rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex items-center justify-between gap-3 border-b border-slate-100 p-4 sm:p-5">
             <div className="flex items-center gap-3">
               <div className="grid h-10 w-10 place-items-center rounded-2xl bg-slate-950 text-white shadow-sm">
@@ -1718,13 +1767,13 @@ function OrderCheckoutContent() {
 
         {/* Payment and delivery — compact radio-row pattern from the UX handoff. */}
         <section className="space-y-4">
-          <div className="px-1">
-            <h2 className="text-[17px] font-black text-[#231f1b]">{t('checkout.paymentDelivery', 'Paiement et livraison')}</h2>
-            <p className="mt-0.5 text-xs font-semibold text-[#8a8378]">{t('checkout.completeInformation', 'Complétez les informations nécessaires.')}</p>
-          </div>
+          {step === 2 && (
+            <h2 className="text-[17px] font-black text-[#231f1b]">{t('checkout.title', 'Paiement')}</h2>
+          )}
+
           
           <form id="order-checkout-form" className="space-y-4" onSubmit={handleSubmit}>
-            <div className="space-y-3 rounded-2xl border border-[#eee8e0] bg-white p-4 shadow-sm">
+            <div hidden={step !== 0} className="space-y-3 rounded-2xl border border-[#eee8e0] bg-white p-4 shadow-sm">
               <p className="text-[15px] font-black text-[#231f1b]">{t('checkout.delivery', 'Livraison')}</p>
               <div className="grid grid-cols-2 gap-0 rounded-xl bg-[#f5f2ee] p-1">
                 <button
@@ -1862,6 +1911,7 @@ function OrderCheckoutContent() {
               )}
             </div>
 
+            {step === 2 && <>
             {paymentModeCards.length > 0 && (
               <div className="rounded-2xl border border-[#eee8e0] bg-white p-4 shadow-sm">
                 <h3 className="mb-3 text-[15px] font-black text-[#231f1b]">
@@ -2333,8 +2383,9 @@ function OrderCheckoutContent() {
                 <p className="mt-1 text-[10px] font-black leading-4 text-slate-700">Commande suivie</p>
               </div>
             </div>
+            </>}
             {error && (
-              <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3">
+              <div role="alert" className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3">
                 <ExclamationCircleIcon className="text-red-600 flex-shrink-0 mt-0.5 h-[18px] w-[18px]" />
                 <p className="text-sm text-red-700 font-semibold">{error}</p>
               </div>
@@ -2345,6 +2396,12 @@ function OrderCheckoutContent() {
                 <p className="text-sm font-bold text-emerald-800">{checkoutStatus}</p>
               </div>
             )}
+            {step < 2 ? (
+              <button type="submit" disabled={loading}
+                className="w-full rounded-2xl bg-[#e85d00] px-5 py-4 font-bold text-white hover:bg-orange-700">
+                {step === 0 ? t('checkout.reviewOrder', 'Vérifier la commande') : t('checkout.toPayment', 'Passer au paiement')}
+              </button>
+            ) : <>
             <p className="text-sm leading-6 text-neutral-700">
               Avant de confirmer, consultez les <Link to="/conditions-vente" target="_blank" rel="noopener" className="font-bold text-[#9a3412] underline">conditions de vente</Link> et les <Link to="/retours-remboursements" target="_blank" rel="noopener" className="font-bold text-[#9a3412] underline">conditions de retour et remboursement</Link> (nouvel onglet). Vos droits légaux restent applicables.
             </p>
@@ -2381,9 +2438,11 @@ function OrderCheckoutContent() {
                 </button>
               )}
             </div>
+            </>}
           </form>
         </section>
       </div>
+      {step === 2 && (
       <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e2dcd2] bg-white px-4 pb-4 pt-3 shadow-[0_-10px_30px_rgba(35,31,27,0.10)] lg:hidden safe-area-bottom">
         <div className="mx-auto max-w-7xl">
           <p className="text-[10px] font-black uppercase tracking-[0.18em] text-[#8a8378]">
@@ -2435,6 +2494,7 @@ function OrderCheckoutContent() {
           </div>
         </div>
       </div>
+      )}
       </div>
       <QuotationRequestModal
         isOpen={quotationProducts.length > 0}

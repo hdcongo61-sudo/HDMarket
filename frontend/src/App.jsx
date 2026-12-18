@@ -93,6 +93,7 @@ const ProductDetailsWrapper = () => {
 const ProductPreview = lazy(() => import('./pages/ProductPreview'));
 const SocialRedirect = lazy(() => import('./pages/SocialRedirect'));
 const EditProduct = lazy(() => import('./pages/EditProduct'));
+const GuestOrders = lazy(() => import('./pages/GuestOrders'));
 const Cart = lazy(() => import('./pages/Cart'));
 const Profile = lazy(() => import('./pages/Profile'));
 const MyComplaints = lazy(() => import('./pages/MyComplaints'));
@@ -376,7 +377,7 @@ function AppContent() {
   const { showToast, connectionError, setConnectionError } = useToast();
   const { pathname } = location;
   useEffect(() => setConnectionError(false), [pathname, setConnectionError]);
-  const { user } = useContext(AuthContext);
+  const { user, loading: authLoading } = useContext(AuthContext);
   const {
     isFeatureEnabled,
     getRuntimeValue,
@@ -652,7 +653,7 @@ function AppContent() {
       <PrivacyPreferencesBanner />
       <ScrollToTop />
       {routeHierarchy.showGlobalNav ? (
-        <Navbar home={pathname === "/"} pageSearch={pathname === "/search"} hideMobileTabBar={!routeHierarchy.showGlobalMobileNav} />
+        <Navbar home={pathname === "/"} pageSearch={pathname === "/search" || pathname === "/videos"} hideMobileTabBar={!routeHierarchy.showGlobalMobileNav} />
       ) : null}
       <NetworkStatusBanner />
       <main
@@ -664,7 +665,7 @@ function AppContent() {
           // that padding just left dead scrollable space under a short form.
           ? `app-main-shell min-h-[100dvh] p-0 no-ios-callout${['auth', 'shopping'].includes(routeHierarchy.shell) ? '' : ' main-content'}`
           : 'app-main-shell min-h-[100dvh] no-ios-callout lg:pt-[calc(env(safe-area-inset-top,0px)+7rem)] ' + (
-              pathname === '/search' ? 'pt-[calc(env(safe-area-inset-top,0px)+64px)]'
+              (pathname === '/search' || pathname === '/videos') ? 'pt-[calc(env(safe-area-inset-top,0px)+64px)]'
               : pathname === '/' ? 'pt-[calc(env(safe-area-inset-top,0px)+64px)] md:pt-[calc(env(safe-area-inset-top,0px)+124px)]'
               : 'pt-[calc(env(safe-area-inset-top,0px)+124px)]'
             )}
@@ -714,11 +715,13 @@ function AppContent() {
           <Route
             path="/payment/pawapay/return"
             element={
-              <ProtectedRoute>
-                <PawaPayReturn />
-              </ProtectedRoute>
+              new URLSearchParams(location.search).has('guestRef')
+                ? <GuestOrders key="return" tracking />
+                : <ProtectedRoute><PawaPayReturn /></ProtectedRoute>
             }
           />
+          <Route path="/guest/checkout" element={<GuestOrders key="buy" />} />
+          <Route path="/guest/track" element={<GuestOrders key="track" tracking />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/r/:code" element={<ReferralLanding />} />
@@ -978,9 +981,9 @@ function AppContent() {
           <Route
             path="/orders/checkout"
             element={
-              <ProtectedRoute>
-                <OrderCheckout />
-              </ProtectedRoute>
+              !authLoading && !user
+                ? <Navigate to="/guest/checkout" replace />
+                : <ProtectedRoute><OrderCheckout /></ProtectedRoute>
             }
           />
           <Route

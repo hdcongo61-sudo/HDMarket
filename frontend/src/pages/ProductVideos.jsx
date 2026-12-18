@@ -1,3 +1,4 @@
+import { resolveSelectedAttributesPrice } from '../utils/productAttributes';
 import { startVideoWatch, stopVideoWatch } from '../utils/videoWatchTracker';
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -48,15 +49,13 @@ const getVideoSource = (video, lite = false) => {
   );
 };
 
-// Mirrors the backend rule: an attribute needs a selection when it has no
-// default value and is required (select groups with options always are).
-const requiresAttributeSelection = (product) =>
-  (Array.isArray(product?.attributes) ? product.attributes : []).some(
-    (attribute) =>
-      !attribute?.defaultValue &&
-      (attribute?.required ||
-        (attribute?.type === 'select' && Array.isArray(attribute?.options) && attribute.options.length > 0))
-  );
+const unavailableOption = (attribute, option) =>
+  attribute.optionOutOfStock?.[String(option).trim().toLowerCase()] === true;
+
+const requiresAttributeSelection = product => product?.attributes?.some(attribute =>
+  attribute?.name && (attribute.required || attribute.options?.length));
+
+const formatTime = seconds => Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
 
 function VideoAction({ label, value, active = false, onClick, children }) {
   return (
@@ -85,7 +84,9 @@ function VideoSlide({
   video,
   active,
   covered = false,
-  defaultMuted,
+  muted,
+  onToggleSound,
+  cartSubmitting,
   autoplay,
   formatPrice,
   user,
@@ -98,6 +99,7 @@ function VideoSlide({
   onReport,
   onFollow,
   onAddToCart,
+  onBuy,
   onProductClick,
   onHashtag,
   inCart = false,
@@ -105,12 +107,17 @@ function VideoSlide({
 }) {
   const videoRef = useRef(null);
   const viewedRef = useRef({ startedAt: null, watchedMs: 0, sent: false });
-  const resumeOverlayRef = useRef(false);
+  const [hidden, setHidden] = useState(() => document.hidden);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [holding, setHolding] = useState(false);
+  const [wantsPlay, setWantsPlay] = useState(null);
+  const [duration, setDuration] = useState(0);
+  const tapTimer = useRef(null);
+  const heldRef = useRef(false);
   const stopWatch = () => stopVideoWatch(viewedRef.current, performance.now());
   const longPressRef = useRef(null);
   const pointerStartRef = useRef({ x: 0, y: 0 });
   const lastTapRef = useRef(0);
-  const [muted, setMuted] = useState(defaultMuted);
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -142,106 +149,73 @@ function VideoSlide({
   }, [video._id]);
 
   useEffect(() => {
-    const element = videoRef.current;
-    if (!element) return undefined;
-    if (active) {
-      viewedRef.current = { startedAt: null, watchedMs: 0, sent: false };
-      if (autoplay) {
-        element.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
-      }
-    } else {
-      stopVideoWatch(viewedRef.current, performance.now());
-      element.pause();
-      setPlaying(false);
+    if (!active) {
       recordView();
+      setWantsPlay(null);
+      setShowReplay(false);
+    } else {
+      viewedRef.current = { startedAt: null, watchedMs: 0, sent: false };
     }
-    return undefined;
-  }, [active, autoplay, recordView]);
+    return () => {
+      clearTimeout(longPressRef.current);
+      clearTimeout(tapTimer.current);
+      lastTapRef.current = 0;
+    };
+  }, [active, recordView]);
 
   useEffect(() => () => recordView(), [recordView]);
-
   useEffect(() => {
-    const handleVisibility = () => {
-      const element = videoRef.current;
-      if (!element) return;
-      if (document.hidden) {
-        element.pause();
-        setPlaying(false);
-        recordView();
-      } else if (active && autoplay && !covered) {
-        element.play().then(() => setPlaying(true)).catch(() => {});
-      }
+    const visibility = () => {
+      setHidden(document.hidden);
+      if (document.hidden) recordView();
     };
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => document.removeEventListener('visibilitychange', handleVisibility);
-  }, [active, autoplay, covered, recordView]);
-
-  useEffect(() => {
-    const element = videoRef.current;
-    if (!element) return;
-    if (covered) {
-      resumeOverlayRef.current = !element.paused;
-      stopVideoWatch(viewedRef.current, performance.now());
-      element.pause();
-    } else if (resumeOverlayRef.current && active && !document.hidden) {
-      resumeOverlayRef.current = false;
-      element.play().catch(() => {});
-    }
-  }, [covered, active]);
-
-  // Pause while the navbar's mobile menu covers the feed; resume on close.
-  useEffect(() => {
-    const handleMenuToggle = (event) => {
-      const element = videoRef.current;
-      if (!element) return;
-      if (event.detail?.open) {
-        element.pause();
-        setPlaying(false);
-      } else if (active && autoplay && !covered && !document.hidden) {
-        element.play().then(() => setPlaying(true)).catch(() => {});
-      }
+    const menu = event => setMenuOpen(Boolean(event.detail?.open));
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('hdmarket:mobile-menu', menu);
+    return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('hdmarket:mobile-menu', menu);
     };
-    window.addEventListener('hdmarket:mobile-menu', handleMenuToggle);
-    return () => window.removeEventListener('hdmarket:mobile-menu', handleMenuToggle);
-  }, [active, autoplay, covered]);
+  }, [recordView]);
 
   const togglePlayback = () => {
     const element = videoRef.current;
-    if (!element) return;
-    if (element.paused) {
-      if (element.ended) element.currentTime = 0;
-      element.play().then(() => setPlaying(true)).catch(() => {});
-      setShowReplay(false);
-    } else {
-      element.pause();
-      setPlaying(false);
-    }
+    if (!element || !active || covered || menuOpen || document.hidden) return;
+    if (element.ended) element.currentTime = 0;
+    setShowReplay(false);
+    setWantsPlay(element.paused);
   };
 
-  const handlePointerDown = (event) => {
-    pointerStartRef.current = { x: event.clientX, y: event.clientY };
+  const handlePointerDown = event => {
+    if (event.target.closest('button, a, input, select, textarea') || !event.isPrimary) return;
+    heldRef.current = false;
+    pointerStartRef.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
     longPressRef.current = window.setTimeout(() => {
-      videoRef.current?.pause();
-      setPlaying(false);
+      heldRef.current = true;
+      setHolding(true);
     }, 500);
   };
 
-  const handlePointerUp = (event) => {
-    window.clearTimeout(longPressRef.current);
-    const movement = Math.hypot(
-      event.clientX - pointerStartRef.current.x,
-      event.clientY - pointerStartRef.current.y
-    );
+  const releasePointer = () => {
+    clearTimeout(longPressRef.current);
+    pointerStartRef.current.id = null;
+    setHolding(false);
+  };
+
+  const handlePointerUp = event => {
+    if (pointerStartRef.current.id !== event.pointerId) return;
+    releasePointer();
+    if (heldRef.current || event.target.closest('button, a, input, select, textarea')) return;
+    const movement = Math.hypot(event.clientX - pointerStartRef.current.x, event.clientY - pointerStartRef.current.y);
     if (movement > 12) return;
     const now = Date.now();
     if (now - lastTapRef.current < 280) {
-      onLike();
+      clearTimeout(tapTimer.current);
+      if (!video.viewer?.liked) onLike();
       lastTapRef.current = 0;
     } else {
       lastTapRef.current = now;
-      window.setTimeout(() => {
-        if (lastTapRef.current === now) togglePlayback();
-      }, 290);
+      tapTimer.current = window.setTimeout(togglePlayback, 290);
     }
   };
 
@@ -260,7 +234,7 @@ function VideoSlide({
   // Adaptive bitrate: prefer the HLS stream when available, fall back to MP4.
   const [hlsFailed, setHlsFailed] = useState(false);
   const hlsUrl = useMemo(() => {
-    if (hlsFailed) return '';
+    if (hlsFailed || (liteSource && mp4Source)) return '';
     const sources = Array.isArray(video?.playbackSources) ? video.playbackSources : [];
     const hls = sources.find(
       (item) =>
@@ -268,7 +242,7 @@ function VideoSlide({
         String(item?.url || '').endsWith('.m3u8')
     );
     return hls?.url || '';
-  }, [video, hlsFailed]);
+  }, [video, hlsFailed, liteSource, mp4Source]);
   const nativeHls = useMemo(() => {
     if (typeof document === 'undefined') return false;
     return Boolean(document.createElement('video').canPlayType('application/vnd.apple.mpegurl'));
@@ -283,7 +257,7 @@ function VideoSlide({
 
   useEffect(() => {
     const element = videoRef.current;
-    if (!element || !useHlsJs) return undefined;
+    if (!element || !useHlsJs || !active) return undefined;
     const hls = new Hls({
       capLevelToPlayerSize: false,
       maxBufferLength: 20,
@@ -301,7 +275,32 @@ function VideoSlide({
       }
     });
     return () => hls.destroy();
-  }, [hlsUrl, useHlsJs]);
+  }, [hlsUrl, useHlsJs, active]);
+
+  // Keep the viewer's choice independent of temporary interruptions.
+  const blocked = !active || hidden || menuOpen || covered || holding || failed;
+  useEffect(() => {
+    const element = videoRef.current;
+    if (!element) return;
+    if (blocked || !(wantsPlay ?? autoplay)) {
+      element.pause();
+      return;
+    }
+    let cancelled = false;
+    element.play().catch(() => {
+      if (!cancelled) {
+        setWantsPlay(false);
+        setPlaying(false);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [blocked, wantsPlay, autoplay, source, useHlsJs]);
+
+  useEffect(() => {
+    if (active && !hidden && !covered && !menuOpen) return;
+    releasePointer();
+    clearTimeout(tapTimer.current);
+  }, [active, hidden, covered, menuOpen]);
 
   return (
     <article
@@ -309,7 +308,9 @@ function VideoSlide({
       aria-label={`Vidéo du produit ${product.title || ''}`}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
-      onPointerCancel={() => window.clearTimeout(longPressRef.current)}
+      onPointerCancel={releasePointer}
+      onPointerLeave={releasePointer}
+      inert={!active ? '' : undefined}
     >
       {!failed && (hlsActive || source) ? (
         <video
@@ -321,6 +322,10 @@ function VideoSlide({
           preload={preload}
           loop={false}
           className="h-full w-full object-cover"
+          onDurationChange={event => {
+            const seconds = event.currentTarget.duration;
+            setDuration(Number.isFinite(seconds) ? seconds : 0);
+          }}
           onPlay={() => setPlaying(true)}
           onPlaying={() => { startVideoWatch(viewedRef.current, performance.now()); }}
           onWaiting={stopWatch}
@@ -328,10 +333,11 @@ function VideoSlide({
           onPause={() => { stopWatch(); setPlaying(false); }}
           onTimeUpdate={(event) => {
             const element = event.currentTarget;
-            setProgress(element.duration ? element.currentTime / element.duration : 0);
+            setProgress(Number.isFinite(element.duration) && element.duration > 0 ? Math.min(1, element.currentTime / element.duration) : 0);
           }}
           onEnded={() => {
             setPlaying(false);
+            setWantsPlay(false);
             setShowReplay(true);
             recordView();
           }}
@@ -347,7 +353,7 @@ function VideoSlide({
       )}
 
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/35 via-transparent to-black/85" />
-      <div className="pointer-events-none absolute left-4 top-4 flex flex-col items-start gap-2">
+      <div className="pointer-events-none absolute left-4 top-28 flex flex-col items-start gap-2">
         {video.status === 'pending' ? (
           <span className="rounded-full border border-amber-300/40 bg-amber-500/85 px-3 py-1 text-[11px] font-bold text-white backdrop-blur-md">
             En modération · visible par vous uniquement
@@ -361,7 +367,20 @@ function VideoSlide({
       </div>
 
       <AnimatePresence>
-        {!playing || showReplay ? (
+        {failed || (!hlsActive && !source) ? (
+          <div className="absolute inset-x-4 top-1/3 flex justify-center">
+            <button type="button" className="rounded-full bg-black/75 px-5 py-3 font-semibold text-white"
+              onClick={() => {
+                if (!mp4Source && !hlsFailed) return onProductClick();
+                setFailed(false);
+                setHlsFailed(false);
+                setProgress(0);
+                setWantsPlay(true);
+              }}>
+              {mp4Source || hlsFailed ? 'Réessayer la lecture' : 'Voir le produit'}
+            </button>
+          </div>
+        ) : !playing || showReplay ? (
           <motion.button
             type="button"
             aria-label={showReplay ? 'Rejouer' : 'Lire'}
@@ -379,11 +398,11 @@ function VideoSlide({
         ) : null}
       </AnimatePresence>
 
-      <div className="absolute bottom-16 right-3 z-10 flex flex-col items-center gap-4 sm:right-5">
+      <div className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+3rem)] right-3 z-10 flex max-h-[calc(100%-10rem)] flex-col items-center gap-2 overflow-y-auto overscroll-contain py-1 [scrollbar-width:none] sm:right-5 [@media(min-height:780px)]:gap-4">
         <Link
           to={buildShopPath(seller)}
           onClick={(event) => event.stopPropagation()}
-          className="relative"
+          className="relative shrink-0 mb-2 [@media(max-height:670px)]:hidden"
           aria-label={`Voir la boutique ${seller.shopName || seller.name || ''}`}
         >
           <img
@@ -391,9 +410,11 @@ function VideoSlide({
             alt=""
             className="h-12 w-12 rounded-full border-2 border-white object-cover shadow-xl"
           />
-          <span className="absolute -bottom-2 left-1/2 grid h-5 w-5 -translate-x-1/2 place-items-center rounded-full bg-emerald-500 text-white">
-            <CheckIcon strokeWidth={3} className="h-[13px] w-[13px]" />
-          </span>
+          {seller.shopVerified && (
+            <span className="absolute -bottom-2 left-1/2 grid h-5 w-5 -translate-x-1/2 place-items-center rounded-full bg-emerald-600 text-white">
+              <CheckIcon strokeWidth={3} className="h-[13px] w-[13px]" />
+            </span>
+          )}
         </Link>
         <VideoAction label={video.viewer?.liked ? 'Retirer le J’aime' : 'J’aime'} value={video.counters?.likes} active={video.viewer?.liked} onClick={onLike}>
           <HeartIcon fill={video.viewer?.liked ? 'currentColor' : 'none'} className="h-[22px] w-[22px]" />
@@ -410,7 +431,7 @@ function VideoSlide({
         <VideoAction label="Plus d’options" onClick={onReport}>
           <EllipsisHorizontalIcon className="h-[22px] w-[22px]" />
         </VideoAction>
-        <VideoAction label={muted ? 'Activer le son' : 'Couper le son'} onClick={() => setMuted((value) => !value)}>
+        <VideoAction label={muted ? 'Activer le son' : 'Couper le son'} onClick={onToggleSound}>
           {muted ? <SpeakerXMarkIcon className="h-[22px] w-[22px]" /> : <SpeakerWaveIcon className="h-[22px] w-[22px]" />}
         </VideoAction>
       </div>
@@ -418,9 +439,9 @@ function VideoSlide({
       <div className="absolute inset-x-0 bottom-0 z-[5] pr-20 sm:pr-24">
         {/* The mobile tab bar is hidden on /videos, so only the safe area
             needs clearing — 5.25rem left a dead band under the CTA row. */}
-        <div className="space-y-2 px-4 pb-[calc(env(safe-area-inset-bottom,0px)+1.25rem)] sm:px-6 lg:pb-5">
+        <div className="space-y-2 px-4 pb-[calc(env(safe-area-inset-bottom,0px)+2.5rem)] sm:px-6 lg:pb-10">
           <div className="flex items-center gap-2 text-sm font-bold">
-            <Link to={buildShopPath(seller)} onClick={(event) => event.stopPropagation()} className="hover:underline">
+            <Link to={buildShopPath(seller)} onClick={(event) => event.stopPropagation()} className="min-w-0 truncate hover:underline">
               @{seller.shopName || seller.name || 'HDMarket'}
             </Link>
             {seller.shopVerified ? <VerifiedBadge verified showLabel={false} /> : null}
@@ -499,9 +520,10 @@ function VideoSlide({
             <span>•</span>
             <span>{compactNumber(video.counters?.views)} vues</span>
           </div>
-          <div className="flex gap-2 pt-1">
+          <div className="flex gap-2 pt-1 text-sm">
             <button
               type="button"
+              disabled={cartSubmitting}
               onClick={(event) => {
                 event.stopPropagation();
                 if (inCart) onOpenCart();
@@ -523,45 +545,52 @@ function VideoSlide({
             </button>
             <button
               type="button"
+              disabled={cartSubmitting}
               onClick={(event) => {
                 event.stopPropagation();
-                onProductClick(true);
+                onBuy();
               }}
-              className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-500 font-bold shadow-lg transition active:scale-[0.98]"
+              className="flex h-11 flex-1 items-center justify-center gap-1 rounded-xl bg-orange-700 font-bold shadow-lg transition active:scale-[0.98]"
             >
               <ShoppingBagIcon className="h-[18px] w-[18px]" /> Acheter
             </button>
           </div>
         </div>
       </div>
-      <div className="absolute inset-x-0 bottom-0 z-20 h-1 bg-white/20">
-        <div className="h-full bg-white transition-[width] duration-100" style={{ width: `${progress * 100}%` }} />
-      </div>
+      {!failed && duration > 0 && (
+        <div className="absolute inset-x-4 bottom-[env(safe-area-inset-bottom,0px)] z-20 flex h-10 items-center gap-3 text-xs font-semibold tabular-nums">
+          <span>{formatTime(progress * duration)}</span>
+          <input type="range" aria-label="Position de lecture" min={0} max={duration} step={0.1}
+            value={progress * duration} aria-valuetext={formatTime(progress * duration)}
+            className="no-ui-input h-10 min-w-0 flex-1 cursor-pointer touch-none accent-orange-500"
+            onChange={event => {
+              const seconds = Number(event.target.value);
+              videoRef.current.currentTime = seconds;
+              setProgress(seconds / duration);
+              setShowReplay(false);
+            }} />
+          <span>{formatTime(duration)}</span>
+        </div>
+      )}
     </article>
   );
 }
 
-function CartOptionsSheet({ video, formatPrice, submitting, onClose, onConfirm }) {
+function CartOptionsSheet({ buying, video, formatPrice, submitting, onClose, onConfirm }) {
   const product = video?.product || {};
   const attributes = (Array.isArray(product.attributes) ? product.attributes : []).filter(
     (attribute) => attribute && attribute.name
   );
-  const requiredAttributes = attributes.filter(
-    (attribute) =>
-      !attribute.defaultValue &&
-      (attribute.required ||
-        (attribute.type === 'select' && Array.isArray(attribute.options) && attribute.options.length > 0))
-  );
-  const [selections, setSelections] = useState({});
-  const missing = requiredAttributes.filter((attribute) => !selections[attribute.name]);
-
-  const priceOverride = attributes.reduce((found, attribute) => {
-    if (found !== null) return found;
-    const value = selections[attribute.name];
-    const price = value ? Number(attribute.optionPrices?.[value]) : NaN;
-    return Number.isFinite(price) && price > 0 ? price : found;
-  }, null);
-  const displayPrice = priceOverride ?? product.price;
+  const requiredAttributes = attributes.filter(attribute => attribute.required || attribute.options?.length);
+  const [selections, setSelections] = useState(() => Object.fromEntries(attributes
+    .filter(attribute => attribute.defaultValue && !unavailableOption(attribute, attribute.defaultValue))
+    .map(attribute => [attribute.name, attribute.defaultValue])));
+  const missing = requiredAttributes.filter(attribute => !selections[attribute.name]?.trim());
+  const { unitPrice: displayPrice } = resolveSelectedAttributesPrice({
+    productAttributes: attributes,
+    selectedAttributes: Object.entries(selections).map(([name, value]) => ({ name, value })),
+    basePrice: product.price
+  });
 
   const confirm = () => {
     if (missing.length || submitting) return;
@@ -621,9 +650,12 @@ function CartOptionsSheet({ video, formatPrice, submitting, onClose, onConfirm }
                 <div className="mt-2 flex flex-wrap gap-2">
                   {attribute.options.map((option) => {
                     const selected = selections[attribute.name] === option;
+                    const unavailable = unavailableOption(attribute, option);
                     return (
                       <button
                         key={option}
+                        aria-pressed={selected}
+                        disabled={unavailable}
                         type="button"
                         onClick={() => setSelections((current) => ({ ...current, [attribute.name]: option }))}
                         className={`rounded-full border px-4 py-2 text-sm font-semibold transition ${
@@ -632,7 +664,7 @@ function CartOptionsSheet({ video, formatPrice, submitting, onClose, onConfirm }
                             : 'border-neutral-200 bg-white text-neutral-700 dark:border-white/15 dark:bg-transparent dark:text-neutral-200'
                         }`}
                       >
-                        {option}
+                        {option}{unavailable && " · Épuisé"}
                       </button>
                     );
                   })}
@@ -660,7 +692,7 @@ function CartOptionsSheet({ video, formatPrice, submitting, onClose, onConfirm }
             ? 'Ajout en cours…'
             : missing.length
               ? `Sélectionnez ${missing[0].name}`
-              : `Ajouter au panier · ${formatPrice(displayPrice)}`}
+              : `${buying ? 'Continuer' : 'Ajouter au panier'} · ${formatPrice(displayPrice)}`}
         </button>
       </motion.div>
     </>
@@ -797,6 +829,7 @@ export default function ProductVideos() {
   const [submittedSearch, setSubmittedSearch] = useState('');
   const [commentsVideo, setCommentsVideo] = useState(null);
   const [cartSheetVideo, setCartSheetVideo] = useState(null);
+  const [buying, setBuying] = useState(false);
   const [cartSubmitting, setCartSubmitting] = useState(false);
   const [reportVideo, setReportVideo] = useState(null);
   const [reportReason, setReportReason] = useState('');
@@ -817,7 +850,8 @@ export default function ProductVideos() {
     1,
     Number(capabilities?.preloadCount ?? getRuntimeValue('product_video_preload_count', 1)) || 1
   );
-  const effectivePreloadCount = liteSource ? Math.min(preloadCount, 1) : preloadCount;
+  const effectivePreloadCount = liteSource ? 0 : preloadCount;
+  const [soundMuted, setSoundMuted] = useState(null);
 
   const requireLogin = useCallback(() => {
     if (user) return true;
@@ -1011,36 +1045,41 @@ export default function ProductVideos() {
     navigate(buildProductPath(video.product));
   };
 
-  const addToCart = async (video) => {
-    // Products with mandatory options (size, color…) open an in-page option
-    // sheet so the viewer never leaves the feed.
-    if (requiresAttributeSelection(video.product)) {
-      setCartSheetVideo(video);
-      return;
-    }
-    try {
-      await addItem(video.product?._id, 1);
-      recordAction(video, 'add_to_cart');
-      showToast('Produit ajouté au panier.', { variant: 'success' });
-    } catch {
-      showToast('Impossible d’ajouter ce produit.', { variant: 'error' });
-    }
+  const continuePurchase = video => {
+    // Review other items before continuing to a checkout that includes the whole cart.
+    const otherItems = cart?.items?.some(item => String(item.product?._id || item.product) !== String(video.product?._id));
+    navigate(otherItems || cart?.items?.length > 1 ? '/cart' : '/orders/checkout');
   };
 
-  const confirmAddToCart = async (selectedAttributes) => {
-    const video = cartSheetVideo;
+  const submitCart = async (video, selectedAttributes, buy) => {
     if (!video || cartSubmitting) return;
     setCartSubmitting(true);
     try {
-      await addItem(video.product?._id, 1, selectedAttributes);
+      await addItem(video.product._id, 1, selectedAttributes);
       recordAction(video, 'add_to_cart');
-      showToast('Produit ajouté au panier.', { variant: 'success' });
       setCartSheetVideo(null);
-    } catch {
-      showToast('Impossible d’ajouter ce produit.', { variant: 'error' });
+      if (buy) continuePurchase(video);
+      else showToast('Produit ajouté au panier.', { variant: 'success' });
+    } catch (error) {
+      showToast(error.response?.data?.message || 'Impossible d’ajouter ce produit.', { variant: 'error' });
     } finally {
       setCartSubmitting(false);
     }
+  };
+
+  const addToCart = (video, buy = false) => {
+    if (cartSubmitting) return;
+    if (buy && cartProductIds.has(String(video.product?._id))) {
+      if (requiresAttributeSelection(video.product)) navigate('/cart');
+      else continuePurchase(video);
+      return;
+    }
+    if (requiresAttributeSelection(video.product)) {
+      setBuying(buy);
+      setCartSheetVideo(video);
+      return;
+    }
+    void submitCart(video, [], buy);
   };
 
   const follow = async (video) => {
@@ -1074,7 +1113,7 @@ export default function ProductVideos() {
 
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target?.tagName)) return;
+      if (cartSheetVideo || commentsVideo || reportVideo || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target?.tagName)) return;
       if (event.key === 'ArrowDown' || event.key === 'PageDown') {
         event.preventDefault();
         scrollTo(currentIndex + 1);
@@ -1085,18 +1124,18 @@ export default function ProductVideos() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentIndex, scrollTo]);
+  }, [currentIndex, scrollTo, cartSheetVideo, commentsVideo, reportVideo]);
 
   if (loading && !items.length) {
     return (
-      <div className="grid h-[calc(100dvh-124px)] place-items-center bg-neutral-950 text-white lg:h-[calc(100dvh-7rem)]">
+      <div className="grid h-[calc(100dvh-64px)] place-items-center bg-neutral-950 text-white lg:h-[calc(100dvh-7rem)]">
         <div className="text-center"><ArrowPathIcon className="mx-auto mb-3 animate-spin" /><p className="text-sm text-white/70">Préparation de votre flux…</p></div>
       </div>
     );
   }
 
   return (
-    <div className="relative mx-auto h-[calc(100dvh-124px-env(safe-area-inset-top,0px))] w-full overflow-hidden bg-neutral-950 lg:h-[calc(100dvh-7rem-env(safe-area-inset-top,0px))] lg:max-w-[520px] lg:rounded-t-3xl lg:shadow-2xl">
+    <div className="relative mx-auto h-[calc(100dvh-64px-env(safe-area-inset-top,0px))] w-full overflow-hidden bg-neutral-950 lg:h-[calc(100dvh-7rem-env(safe-area-inset-top,0px))] lg:max-w-[520px] lg:rounded-t-3xl lg:shadow-2xl">
       {/* z-30 keeps the header under the navbar's mobile menu overlay (z-40). */}
       <header className="pointer-events-none absolute inset-x-0 top-0 z-30 bg-gradient-to-b from-black/60 via-black/25 to-transparent pb-8 pt-3">
         <form
@@ -1112,7 +1151,8 @@ export default function ProductVideos() {
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Produits, boutiques, #tags"
             enterKeyHint="search"
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-white/50"
+            aria-label="Rechercher dans les vidéos"
+            className="min-w-0 flex-1 !border-0 !bg-transparent !p-0 text-sm !text-white !shadow-none outline-none placeholder:!text-white/75"
           />
           {search ? (
             <button
@@ -1192,11 +1232,13 @@ export default function ProductVideos() {
                   video={video}
                   active={index === currentIndex}
                   covered={Boolean(commentsVideo || reportVideo || cartSheetVideo)}
-                  defaultMuted={defaultMuted}
+                  muted={soundMuted ?? defaultMuted}
+                  onToggleSound={() => setSoundMuted(value => !(value ?? defaultMuted))}
+                  cartSubmitting={cartSubmitting}
                   autoplay={autoplay}
                   formatPrice={formatPrice}
                   user={user}
-                  preload={index <= currentIndex + effectivePreloadCount && index >= currentIndex ? 'auto' : 'metadata'}
+                  preload={index === currentIndex ? 'auto' : 'metadata'}
                   liteSource={liteSource}
                   onLike={() => toggle(video, 'liked')}
                   onSave={() => toggle(video, 'saved')}
@@ -1205,6 +1247,7 @@ export default function ProductVideos() {
                   onReport={() => requireLogin() && setReportVideo(video)}
                   onFollow={() => follow(video)}
                   onAddToCart={() => addToCart(video)}
+                  onBuy={() => addToCart(video, true)}
                   onProductClick={() => productClick(video)}
                   onHashtag={openHashtag}
                   inCart={cartProductIds.has(String(video.product?._id || ''))}
@@ -1239,8 +1282,9 @@ export default function ProductVideos() {
             video={cartSheetVideo}
             formatPrice={formatPrice}
             submitting={cartSubmitting}
-            onClose={() => setCartSheetVideo(null)}
-            onConfirm={confirmAddToCart}
+            onClose={() => { if (!cartSubmitting) setCartSheetVideo(null); }}
+            buying={buying}
+            onConfirm={attributes => submitCart(cartSheetVideo, attributes, buying)}
           />
         ) : null}
       </AnimatePresence>

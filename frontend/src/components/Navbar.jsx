@@ -3335,6 +3335,9 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
               {/* Compte utilisateur */}
               {!user ? (
                 <div className="flex items-center gap-2">
+                  <NavLink to="/guest/track" className="hidden px-2 py-2 text-sm font-semibold text-orange-800 xl:block">
+                    Suivre ma commande
+                  </NavLink>
                   <NavLink
                     to="/login"
                     className="px-3 py-2 rounded-full border border-[#0A0A0A] text-[#0A0A0A] font-medium hover:bg-[rgba(10,10,10,0.06)] tap-feedback transition-all duration-200"
@@ -4154,6 +4157,10 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                 </Link>
               )}
 
+              {!user && <Link to="/guest/track" onClick={() => setIsMenuOpen(false)}
+                className="flex min-h-11 items-center rounded-xl px-4 font-semibold text-orange-800">
+                Suivre ma commande
+              </Link>}
               {/* Navigation principale mobile */}
               <NavLink
                 to="/"

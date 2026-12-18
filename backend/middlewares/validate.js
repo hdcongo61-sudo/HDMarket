@@ -167,17 +167,24 @@ const selectedAttributeSchema = Joi.object({
   value: Joi.alternatives().try(Joi.string().max(120), Joi.number()).required()
 });
 
+const authCountry = {
+  countryId: Joi.string().hex().length(24).allow('', null),
+  countryCode: Joi.string().trim().uppercase().length(2)
+};
+
 export const schemas = {
   register: Joi.object({
     name: Joi.string().min(2).max(60).required(),
     // Phone-first registration: email is optional, added later from the profile.
     email: Joi.string().email().allow('', null),
-    password: Joi.string().min(6).max(100).required(),
+    ...authCountry,
+    password: Joi.string().min(8).max(72, 'utf8').pattern(/[A-Z]/).pattern(/[0-9]/).required().messages({
+      'string.pattern.base': 'Ajoutez une majuscule et un chiffre au mot de passe.',
+      'string.max': 'Le mot de passe ne doit pas dépasser 72 octets.'
+    }),
     phone: Joi.string().min(5).max(30).required(),
-    // Legacy field name, still accepted but unused now that phone
-    // verification is proven server-side via hasRecentlyVerifiedPhone.
-    verificationCode: Joi.string().min(0).max(10).optional(),
-    role: Joi.string().valid('user', 'admin', 'manager').optional(),
+    registrationProof: Joi.string().hex().length(64),
+    role: Joi.string().valid('user'),
     accountType: Joi.string().valid('person').default('person'),
     address: Joi.string().min(4).max(200).allow('', null).optional(),
     city: Joi.string().trim().min(2).max(80).allow('', null).optional(),
@@ -200,22 +207,27 @@ export const schemas = {
     phone: Joi.string().min(5).max(30)
   }).or('email', 'phone'),
   registerPhoneSendCode: Joi.object({
+    ...authCountry,
     phone: Joi.string().min(5).max(30).required()
   }),
   registerPhoneVerifyCode: Joi.object({
+    ...authCountry,
     phone: Joi.string().min(5).max(30).required(),
     verificationCode: Joi.string().min(3).max(10).required()
   }),
   login: Joi.object({
+    ...authCountry,
     email: Joi.string().trim().email(),
     phone: Joi.string().trim().min(5).max(30),
     identifier: Joi.string().trim().min(3).max(120),
+    rememberMe: Joi.boolean().default(false),
     password: Joi.string().min(6).required(),
   }).or('email', 'phone', 'identifier'),
   googleProviderLogin: Joi.object({
     idToken: Joi.string().min(100).required()
   }),
   googleProviderRegister: Joi.object({
+    ...authCountry,
     idToken: Joi.string().min(100).required(),
     name: Joi.string().min(2).max(60).required(),
     phone: Joi.string().min(5).max(30).required(),
@@ -233,6 +245,7 @@ export const schemas = {
     idToken: Joi.string().min(100).required()
   }),
   appleProviderRegister: Joi.object({
+    ...authCountry,
     idToken: Joi.string().min(100).required(),
     name: Joi.string().min(2).max(60).required(),
     phone: Joi.string().min(5).max(30).required(),

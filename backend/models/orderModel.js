@@ -176,7 +176,8 @@ const orderSchema = new mongoose.Schema(
       },
       required: true
     },
-    customer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    customer: { type: mongoose.Schema.Types.ObjectId, ref: function () { return this.customerModel || 'User'; }, required: true },
+    customerModel: { type: String, enum: ['User', 'GuestCheckout'], default: 'User' },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     countryId: { type: mongoose.Schema.Types.ObjectId, ref: 'Country', default: null, index: true },
     currency: { type: String, trim: true, uppercase: true, default: 'XAF', index: true },

@@ -1493,7 +1493,8 @@ export default function ProductDetails() {
   // 🛒 GESTION PANIER
   const handleAddToCart = async () => {
     if (!product) return;
-    const safeQty = Math.min(9999, Math.max(1, Math.trunc(Number(selectedQuantity || 1))));
+    if (addingToCart || isPurchaseOutOfStock) return;
+    const safeQty = normalizedQuantity;
     const selectedCombinations = requireSelectedProductOptionCombinations();
     if (!selectedCombinations) return;
 
@@ -1532,14 +1533,10 @@ export default function ProductDetails() {
 
   const handleBuyNow = async () => {
     if (!product) return;
-    const safeQty = Math.min(9999, Math.max(1, Math.trunc(Number(selectedQuantity || 1))));
+    if (addingToCart || isPurchaseOutOfStock) return;
+    const safeQty = normalizedQuantity;
     const selectedCombinations = requireSelectedProductOptionCombinations();
     if (!selectedCombinations) return;
-    const liveStock = Number(product?.stock ?? product?.quantity ?? product?.availableStock ?? Number.NaN);
-    if (Number.isFinite(liveStock) && liveStock <= 0) {
-      setCartFeedback('❌ Produit en rupture de stock');
-      return;
-    }
 
     if (inCart) {
       navigate('/orders/checkout');
@@ -1646,22 +1643,30 @@ export default function ProductDetails() {
     setExpandedSections((prev) => ({ ...prev, [section]: !prev[section] }));
   }, []);
 
+  const rawStockValue = Number(
+    product?.stock ?? product?.quantity ?? product?.availableStock ?? Number.NaN
+  );
+  const quantityLimit = Number.isFinite(rawStockValue)
+    ? Math.max(1, Math.min(9999, Math.floor(rawStockValue)))
+    : 9999;
+  const normalizedQuantity = Math.min(quantityLimit, selectedQuantity);
+
   const updateSelectedQuantity = useCallback((nextValue) => {
     const parsed = Number(nextValue);
     if (!Number.isFinite(parsed)) {
       setSelectedQuantity(1);
       return;
     }
-    setSelectedQuantity(Math.min(9999, Math.max(1, Math.trunc(parsed))));
-  }, []);
+    setSelectedQuantity(Math.min(quantityLimit, Math.max(1, Math.trunc(parsed))));
+  }, [quantityLimit]);
 
   const increaseQuantity = useCallback(() => {
-    setSelectedQuantity((prev) => Math.min(9999, Number(prev || 1) + 1));
-  }, []);
+    setSelectedQuantity((prev) => Math.min(quantityLimit, Number(prev || 1) + 1));
+  }, [quantityLimit]);
 
   const decreaseQuantity = useCallback(() => {
-    setSelectedQuantity((prev) => Math.max(1, Number(prev || 1) - 1));
-  }, []);
+    setSelectedQuantity((prev) => Math.max(1, Math.min(prev, quantityLimit) - 1));
+  }, [quantityLimit]);
 
   // 🎨 CALCULS ET FORMATAGES
   const hasDiscount = Number(product?.discount || 0) > 0;
@@ -1680,7 +1685,7 @@ export default function ProductDetails() {
   const variantPricing = pricingSummary.variantPricing;
   const originalPrice = pricingSummary.originalPrice;
   const finalPrice = pricingSummary.currentPrice;
-  const normalizedQuantity = Math.min(9999, Math.max(1, Math.trunc(Number(selectedQuantity || 1))));
+
   const discountPercentage = product?.discount || 0;
   // Taobao-style variant strip + "Tout" sheet: driven by the first select
   // attribute whose options are mapped to product photos.
@@ -1841,9 +1846,9 @@ export default function ProductDetails() {
   const formattedTotalOrdersQty = totalOrdersQty.toLocaleString('fr-FR');
   const formattedTodayViews = todayViews.toLocaleString('fr-FR');
   const formattedUniqueViewers = uniqueViewers.toLocaleString('fr-FR');
-  const rawStockValue = Number(
-    product?.stock ?? product?.quantity ?? product?.availableStock ?? Number.NaN
-  );
+
+
+
   const stockStatus = Number.isFinite(rawStockValue)
     ? rawStockValue <= 0
       ? { label: 'Rupture', className: 'bg-red-50 text-red-700 border border-red-200' }
@@ -1857,6 +1862,9 @@ export default function ProductDetails() {
     : 'bg-neutral-700';
   const isOutOfStock = Number.isFinite(rawStockValue) && rawStockValue <= 0;
   const isPurchaseOutOfStock = isOutOfStock || hasSelectedOutOfStockOption;
+  const quantityLocked = isPurchaseOutOfStock || addingToCart;
+  const cannotIncrease = quantityLocked || normalizedQuantity >= quantityLimit;
+  const cannotDecrease = quantityLocked || normalizedQuantity <= 1;
   const productSku = String(product?.sku || product?.confirmationNumber || '').trim();
   const productUpdatedAt = product?.updatedAt ? new Date(product.updatedAt) : null;
   const productUpdatedAtLabel =
@@ -2010,9 +2018,9 @@ export default function ProductDetails() {
         ? selectedAttributeCombinations
         : [normalizedSelectedAttributes];
       const requestedLines = quotationMode === 'group' && selections.length > 1 ? selections : [selections[0] || []];
-      return requestedLines.map((attributes) => ({ ...product, quantity: selectedQuantity, selectedAttributes: attributes }));
+      return requestedLines.map((attributes) => ({ ...product, quantity: normalizedQuantity, selectedAttributes: attributes }));
     },
-    [normalizedSelectedAttributes, product, quotationMode, selectedAttributeCombinations, selectedQuantity]
+    [normalizedSelectedAttributes, product, quotationMode, selectedAttributeCombinations, normalizedQuantity]
   );
   const quotationAvailableProducts = useMemo(() => {
     const seen = new Set();
@@ -2222,6 +2230,36 @@ export default function ProductDetails() {
     swiper.slideTo(selectedImage, 0);
   }, [selectedImage, isImageModalOpen]);
 
+  const renderQuantityControls = () => (
+      <div className="inline-flex shrink-0 items-center rounded-lg border border-gray-200">
+        <button type="button" onClick={decreaseQuantity} disabled={cannotDecrease}
+          className="h-11 w-11 disabled:opacity-40 text-sm font-black text-gray-600" aria-label="Réduire la quantité">−</button>
+        <span className="min-w-[36px] border-x border-gray-200 px-2 py-1.5 text-center text-sm font-black">
+          {normalizedQuantity}
+        </span>
+        <button type="button" onClick={increaseQuantity} disabled={cannotIncrease}
+          className="h-11 w-11 disabled:opacity-40 text-sm font-black text-gray-600" aria-label="Augmenter la quantité">+</button>
+      </div>
+  );
+
+  const renderRetailQuantity = () => {
+    if (isOwnProduct || isPurchaseOutOfStock || quantityLimit <= 1) return null;
+    if (inCart) return <p className="text-sm font-semibold text-emerald-700">Quantité modifiable dans le panier</p>;
+    return (
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-3">
+        <div>
+          <p className="text-sm font-bold text-gray-800">Quantité</p>
+          {!isOptionSelectionBlocked && !matchingCartLines?.length && (
+            <p aria-live="polite" className="text-sm font-bold text-orange-700">
+              Total · {formatPriceWithStoredSettings(displayUnitPrice * normalizedQuantity)}
+            </p>
+          )}
+        </div>
+        {renderQuantityControls()}
+      </div>
+    );
+  };
+
   const renderWholesaleSection = ({ compact = false } = {}) => {
     if (!wholesaleEnabled) return null;
     return (
@@ -2234,7 +2272,8 @@ export default function ProductDetails() {
           <button
             type="button"
             onClick={decreaseQuantity}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-neutral-300 bg-white text-neutral-700 transition-transform active:scale-95"
+            disabled={cannotDecrease}
+            className="inline-flex h-10 w-10 disabled:opacity-40 disabled:cursor-not-allowed items-center justify-center rounded-full border border-neutral-300 bg-white text-neutral-700 transition-transform active:scale-95"
             aria-label="Diminuer la quantité"
           >
             -
@@ -2244,7 +2283,10 @@ export default function ProductDetails() {
             <input
               type="number"
               min="1"
-              value={selectedQuantity}
+              max={quantityLimit}
+              disabled={quantityLocked}
+              aria-label="Quantité"
+              value={normalizedQuantity}
               onChange={(event) => updateSelectedQuantity(event.target.value)}
               className={`w-16 border-0 bg-transparent p-0 text-center font-semibold text-neutral-900 focus:outline-none focus:ring-0 ${compact ? 'text-sm' : 'text-base'}`}
             />
@@ -2252,7 +2294,8 @@ export default function ProductDetails() {
           <button
             type="button"
             onClick={increaseQuantity}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-neutral-300 bg-white text-neutral-700 transition-transform active:scale-95"
+            disabled={cannotIncrease}
+            className="inline-flex h-10 w-10 disabled:opacity-40 disabled:cursor-not-allowed items-center justify-center rounded-full border border-neutral-300 bg-white text-neutral-700 transition-transform active:scale-95"
             aria-label="Augmenter la quantité"
           >
             +
@@ -2657,7 +2700,7 @@ export default function ProductDetails() {
             <ChevronRightIcon className="h-6 w-6 shrink-0 text-[#a8a29e]" />
           </button>
         ) : null}
-        {wholesaleEnabled && <div className="mt-2">{renderWholesaleSection({ compact: true })}</div>}
+        {wholesaleEnabled ? <div className="mt-2">{renderWholesaleSection({ compact: true })}</div> : renderRetailQuantity()}
       </section>
 
           {quotationAvailable ? (
@@ -3364,8 +3407,11 @@ export default function ProductDetails() {
                 {isPurchaseOutOfStock ? <BellIcon className="h-4 w-4 shrink-0" /> : <BoltIcon className="h-4 w-4 shrink-0" />}
                 <span className="flex min-w-0 flex-col items-center leading-tight">
                   <span>{isPurchaseOutOfStock ? (isInFavorites ? 'Suivi' : 'Me prévenir') : addingToCart ? 'Ajout...' : isOptionSelectionBlocked ? 'Choisir les options' : inCart ? 'Commander' : 'Acheter maintenant'}</span>
-                  {!isPurchaseOutOfStock && !isOptionSelectionBlocked ? (
-                    <span className="text-[10px] font-bold text-white/80">{formatPriceWithStoredSettings(displayUnitPrice)}</span>
+                  {!isPurchaseOutOfStock && !isOptionSelectionBlocked && !matchingCartLines?.length ? (
+                    <span className="text-xs font-bold text-white" aria-live="polite">
+                      {normalizedQuantity > 1 && 'Total · '}
+                      {formatPriceWithStoredSettings(displayUnitPrice * normalizedQuantity)}
+                    </span>
                   ) : null}
                 </span>
               </button>
@@ -3430,15 +3476,11 @@ export default function ProductDetails() {
                 <p className={`mt-1 text-xs font-semibold ${hasSelectedOutOfStockOption ? 'text-red-600' : 'text-gray-500'}`}>
                   {selectedOptionStockMessage || stockStatus.label}
                 </p>
-                <div className="mt-2 inline-flex items-center rounded-lg border border-gray-200">
-                  <button type="button" onClick={decreaseQuantity} disabled={normalizedQuantity <= 1}
-                    className="px-3 py-1.5 text-sm font-black text-gray-600 disabled:text-gray-300" aria-label="Réduire la quantité">−</button>
-                  <span className="min-w-[36px] border-x border-gray-200 px-2 py-1.5 text-center text-sm font-black">
-                    {normalizedQuantity}
-                  </span>
-                  <button type="button" onClick={increaseQuantity}
-                    className="px-3 py-1.5 text-sm font-black text-gray-600" aria-label="Augmenter la quantité">+</button>
-                </div>
+                {inCart ? (
+                  <p className="mt-2 text-xs font-bold text-emerald-700">Quantité modifiable dans le panier</p>
+                ) : (
+                  <div className="mt-2">{renderQuantityControls()}</div>
+                )}
               </div>
             </div>
             {/* Toutes les options */}
@@ -3516,7 +3558,7 @@ export default function ProductDetails() {
                   className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-3 text-sm font-black transition active:scale-[0.97] disabled:active:scale-100 ${isPurchaseOutOfStock || isOptionSelectionBlocked
                     ? 'bg-gray-200 text-gray-400'
                     : 'bg-[#FF5000] text-white shadow-sm'}`}>
-                  {isPurchaseOutOfStock ? 'Rupture' : addingToCart ? '...' : 'Acheter'}
+                  {isPurchaseOutOfStock ? 'Rupture' : addingToCart ? '...' : inCart ? 'Commander' : 'Acheter'}
                 </button>
               </div>
             )}
@@ -3946,7 +3988,7 @@ className="text-white drop-shadow-md h-5 w-5"
                   <ChevronRightIcon className="h-7 w-7 shrink-0 text-[#a8a29e]" />
                 </button>
               ) : null}
-              {wholesaleEnabled && renderWholesaleSection()}
+              {wholesaleEnabled ? renderWholesaleSection() : renderRetailQuantity()}
 
               {product.confirmationNumber && (
                 <p className="text-xs text-gray-500">

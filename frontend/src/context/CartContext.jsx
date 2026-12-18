@@ -85,6 +85,11 @@ export const CartProvider = ({ children }) => {
     const operation = guestQueue.current.catch(() => {}).then(async () => {
       const current = readGuestCart(countryId);
       const next = await mutation(current);
+      const latest = readGuestCart(countryId);
+      if (latest.mergeId !== current.mergeId) {
+        if (scopeRef.current === scope) handleResponse(latest);
+        throw new Error('Le panier a changé dans un autre onglet. Vérifiez-le avant de réessayer.');
+      }
       const saved = writeGuestCart(countryId, { ...next, countryId, currency: country?.currency?.code || 'XAF' });
       if (scopeRef.current === scope) handleResponse(saved);
       return saved;
@@ -153,9 +158,9 @@ export const CartProvider = ({ children }) => {
           });
           captureMonitoring('cart_item_added', { quantity: Number(quantity) || 1 });
         } catch (e) {
-          setError(e.response?.data?.message || e.message);
+          if (scopeRef.current === scope) setError(e.response?.data?.message || e.message);
           throw e;
-        } finally { setLoading(false); }
+        } finally { if (scopeRef.current === scope) setLoading(false); }
         return;
       }
       setLoading(true);
@@ -169,12 +174,12 @@ export const CartProvider = ({ children }) => {
         });
         if (scopeRef.current === scope) handleResponse(data);
         captureMonitoring('cart_item_added', { quantity: Number(quantity) || 1 });
-        setError('');
+        if (scopeRef.current === scope) setError('');
       } catch (e) {
-        setError(e.response?.data?.message || e.message || 'Impossible d’ajouter l’article au panier.');
+        if (scopeRef.current === scope) setError(e.response?.data?.message || e.message || 'Impossible d’ajouter l’article au panier.');
         throw e;
       } finally {
-        setLoading(false);
+        if (scopeRef.current === scope) setLoading(false);
       }
     },
     [countryId, ensureGuestMerged, handleResponse, mutateGuest, scope, user]
