@@ -1,3 +1,4 @@
+import { LoadingRows } from '../../components/RoutePageSkeleton';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeftIcon, ArrowPathIcon, CameraIcon, ChevronDownIcon, ChevronUpIcon, CubeIcon, MapPinIcon, PhoneIcon, PhotoIcon, ShieldCheckIcon } from '@heroicons/react/24/outline';
@@ -482,7 +483,7 @@ export default function ParcelJobs() {
         <DeliveryLiveTrackingCard tracking={liveTracking} assignment={activeTrackedJob} onOpenAssignment={() => {}} />
 
         {loading ? (
-          <p className="py-10 text-center text-sm text-gray-400 dark:text-gray-500">Chargement…</p>
+          <LoadingRows />
         ) : loadError ? (
           <div className="rounded-2xl border border-rose-100 bg-white p-5 text-center dark:border-rose-900 dark:bg-neutral-950">
             <p className="text-sm font-semibold text-rose-700 dark:text-rose-300">{loadError}</p>

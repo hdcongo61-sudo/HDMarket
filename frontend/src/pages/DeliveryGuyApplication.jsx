@@ -1,3 +1,4 @@
+import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowPathIcon, BoltIcon, CameraIcon, CheckBadgeIcon, CheckCircleIcon, ClockIcon, DocumentCheckIcon, ShieldCheckIcon, ShoppingBagIcon, UserCircleIcon } from '@heroicons/react/24/outline';
@@ -182,13 +183,7 @@ export default function DeliveryGuyApplication() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="grid min-h-[60vh] place-items-center bg-[#f7f6f3]">
-        <ArrowPathIcon className="h-8 w-8 animate-spin text-[#e85d00]" />
-      </div>
-    );
-  }
+  if (loading) return <RoutePageSkeleton />;
 
   const meta = statusMeta[applicationStatus];
   const StatusIcon = meta?.icon;

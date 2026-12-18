@@ -1,3 +1,5 @@
+import { discoverProducts } from '../utils/storeDiscovery';
+import { buildCategoryPreferences, loadRecentProductViews } from '../utils/recentViews';
 import SearchMediaControls from '../components/search/SearchMediaControls';
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -42,7 +44,7 @@ const seededShuffle = (list, seed) => {
   let state = seed || 1;
   const nextRandom = () => {
     state = (state * 1103515245 + 12345) & 0x7fffffff;
-    return state / 0x7fffffff;
+    return state / 0x80000000;
   };
   const result = [...list];
   for (let i = result.length - 1; i > 0; i -= 1) {
@@ -201,7 +203,7 @@ const PourVousSection = ({ user, t, formatPrice, buildProductLink, externalLinkP
       <div className="mb-2 flex min-h-11 items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 id="pour-vous-title" className="text-[17px] font-black tracking-[-0.01em] text-[#231f1b]">
-            {t('home.pourVous', 'Pour vous')}
+            {t('home.suggestionsTitle', 'Vos suggestions')}
           </h2>
           <p className="mt-0.5 truncate text-[11px] font-medium text-[#8a8378]">
             {t('home.pourVousSubtitle', 'Recommandations basées sur vos goûts')}
@@ -321,15 +323,7 @@ export default function Home() {
   const installmentsEnabled = isFeatureEnabled('enable_installments', { defaultValue: true });
   // === ÉTATS PRINCIPAUX ===
   const [items, setItems] = useState([]);
-  // Keep the discovery sample stable through unrelated renders.
-  const forYouProducts = useMemo(() => {
-    const shuffled = [...items];
-    for (let index = shuffled.length - 1; index > 0; index -= 1) {
-      const randomIndex = Math.floor(Math.random() * (index + 1));
-      [shuffled[index], shuffled[randomIndex]] = [shuffled[randomIndex], shuffled[index]];
-    }
-    return shuffled.slice(0, 6);
-  }, [items]);
+
   const [offlineSnapshotActive, setOfflineSnapshotActive] = useState(false);
   const [category, setCategory] = useState("");
   const [sort, setSort] = useState("new");
@@ -406,6 +400,16 @@ export default function Home() {
   // Stable per-mount seed so "Sélection du jour" shows a random set of photos
   // on each page load/refresh, without reshuffling on every unrelated re-render.
   const heroShuffleSeedRef = useRef(Math.floor(Math.random() * 2 ** 31) || 1);
+  const discoveryUser = user?._id || user?.id || null;
+  // Snapshot interests when the feed loads so opening a preview never moves the card.
+  const discovery = useMemo(() => {
+    const views = loadRecentProductViews(discoveryUser).filter(view => view?.id && typeof view.category === 'string');
+    return discoverProducts(seededShuffle(items, heroShuffleSeedRef.current), views, buildCategoryPreferences(views));
+  }, [items, discoveryUser]);
+  const forYouProducts = discovery.items.slice(0, 6);
+  const discoveryHint = discovery.personalized
+    ? t('home.recentInterests', 'Inspiré de vos visites récentes')
+    : t('home.freshDiscovery', 'Une sélection à découvrir');
 const {
   rapid3GActive,
   compactProductsPageSize,
@@ -1647,7 +1651,7 @@ const loadDiscountProducts = async () => {
               <div className="min-w-0">
                 <h2 className="text-[19px] font-black tracking-[-0.02em] text-[#141210]">{t('home.forYou', 'Pour vous')}</h2>
                 <p className="mt-0.5 truncate text-[12.5px] font-medium text-[#8a8378]">
-                  <span className="tabular-nums">{formatCount(totalProducts)}</span> {t('home.listings', 'annonces')}{hasUserCity ? ' · près de vous' : ''}
+                  {discoveryHint}
                 </p>
               </div>
             <Link
@@ -2926,12 +2930,12 @@ const loadDiscountProducts = async () => {
 
         <section aria-labelledby="desktop-discovery-title" className="rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950">
           <div className="mb-5 flex items-end justify-between gap-4">
-            <div><p className="mb-1 text-xs font-bold uppercase tracking-widest text-orange-700 dark:text-orange-300">À découvrir</p><h2 id="desktop-discovery-title" className="text-2xl font-bold tracking-tight">Pour vous</h2><p className="mt-1 text-sm text-neutral-500">Une sélection à explorer, renouvelée à chaque visite.</p></div>
+            <div><p className="mb-1 text-xs font-bold uppercase tracking-widest text-orange-700 dark:text-orange-300">À découvrir</p><h2 id="desktop-discovery-title" className="text-2xl font-bold tracking-tight">Pour vous</h2><p className="mt-1 text-sm text-neutral-500">{discoveryHint}</p></div>
             <Link to="/products" className="inline-flex min-h-11 items-center gap-1 text-sm font-bold text-orange-700 dark:text-orange-300">Tout voir <ChevronRightIcon className="h-4 w-4" /></Link>
           </div>
           {productsError ? <NetworkFallbackCard title="Impossible de charger les produits" message={productsError} onRetry={loadProducts} retryLabel="Réessayer" refreshLabel="Actualiser la page" />
             : loading && !items.length ? <ProductCardSkeleton count={12} homeFeed className="grid grid-cols-4 gap-4 xl:grid-cols-6" />
-            : items.length ? <div className="grid grid-cols-4 gap-4 xl:grid-cols-6">{seededShuffle(items, heroShuffleSeedRef.current).slice(0, 12).map(product => <ProductCard key={product._id} p={product} productLink={buildHomeProductLink(product)} homeFeed />)}</div>
+            : items.length ? <div className="grid grid-cols-4 gap-4 xl:grid-cols-6">{discovery.items.map(product => <ProductCard key={product._id} p={product} productLink={buildHomeProductLink(product)} homeFeed />)}</div>
             : <div className="rounded-xl bg-neutral-50 p-8 text-center text-sm text-neutral-500 dark:bg-neutral-900">Aucun produit disponible pour le moment. <Link to="/products" className="font-semibold text-orange-700">Explorer le catalogue</Link></div>}
         </section>
         {greeting ? (

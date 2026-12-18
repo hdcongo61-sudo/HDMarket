@@ -1,3 +1,4 @@
+import { LoadingRows } from '../components/RoutePageSkeleton';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeftIcon, ArrowTrendingUpIcon, ClockIcon, CreditCardIcon, DevicePhoneMobileIcon, SparklesIcon } from '@heroicons/react/24/outline';
@@ -124,7 +125,7 @@ export default function SellerBoosts() {
             </span>
           </div>
           {loading ? (
-            <p className="text-sm text-gray-500">Chargement...</p>
+            <LoadingRows image />
           ) : error ? (
             <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-600">{error}</p>
           ) : !requests.length ? (

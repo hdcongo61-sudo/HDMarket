@@ -1,3 +1,4 @@
+import { LoadingRows } from '../components/RoutePageSkeleton';
 import React, { useContext, useEffect, useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { ChevronRightIcon, CubeIcon, PlusIcon } from '@heroicons/react/24/outline';
@@ -55,7 +56,7 @@ export default function MyParcelRequests() {
 
       <div className="mx-auto max-w-lg space-y-2.5 px-4 py-4">
         {loading ? (
-          <p className="py-10 text-center text-sm text-gray-400">Chargement…</p>
+          <LoadingRows />
         ) : items.length === 0 ? (
           <div className="rounded-2xl border border-gray-100 bg-white p-6 text-center shadow-sm">
             <CubeIcon className="mx-auto h-8 w-8 text-gray-300" />

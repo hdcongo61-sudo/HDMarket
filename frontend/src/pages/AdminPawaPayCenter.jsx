@@ -1,3 +1,4 @@
+import { LoadingRows } from '../components/RoutePageSkeleton';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeftIcon, ArrowPathIcon, ArrowTopRightOnSquareIcon, ArrowUturnLeftIcon, CheckCircleIcon, ClockIcon, ExclamationTriangleIcon, ShieldExclamationIcon, WalletIcon } from '@heroicons/react/24/outline';
@@ -319,7 +320,7 @@ export default function AdminPawaPayCenter() {
         <section className="rounded-2xl border border-gray-100 bg-white p-4">
           <p className="mb-3 text-xs font-bold uppercase text-gray-400">Mouvements récents</p>
           {loading ? (
-            <p className="py-10 text-center text-sm text-gray-500">Chargement…</p>
+            <LoadingRows />
           ) : (overview?.recentCheckouts?.length || 0) === 0 ? (
             <p className="py-10 text-center text-sm text-gray-500">Aucun mouvement récent.</p>
           ) : (

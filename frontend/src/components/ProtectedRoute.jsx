@@ -1,3 +1,4 @@
+import RoutePageSkeleton from './RoutePageSkeleton';
 import React, { useContext, useEffect, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import AuthContext from '../context/AuthContext';
@@ -17,13 +18,7 @@ export default function ProtectedRoute({ children, role, roles, permissions, all
     return () => clearTimeout(timer);
   }, [loading]);
 
-  if (loading && !loadingTimedOut) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-sm font-semibold text-gray-500">Chargement...</div>
-      </div>
-    );
-  }
+  if (loading && !loadingTimedOut) return <RoutePageSkeleton />;
   if (loading && loadingTimedOut) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">

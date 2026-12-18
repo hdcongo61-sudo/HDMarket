@@ -1,6 +1,7 @@
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { mergeShopProducts, nextCatalogPage } from '../utils/shopCatalog';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowTrendingUpIcon, BuildingStorefrontIcon, CalendarIcon, ChatBubbleLeftIcon, ClockIcon, CubeIcon, PaperAirplaneIcon, ShieldCheckIcon, StarIcon, UsersIcon } from '@heroicons/react/24/outline';
 import api, { getApiErrorMessage, isApiPossiblyCommittedError } from '../services/api';
 import AuthContext from '../context/AuthContext';
@@ -127,7 +128,7 @@ export default function ShopProfile() {
     staleTime: 30 * 1000,
     gcTime: 10 * 60 * 1000,
     queryFn: async () => {
-      const pageLimit = rapid3GActive ? Math.max(12, Number(compactProductsPageSize || 8) * 2) : 36;
+      const pageLimit = rapid3GActive ? Math.min(50, Math.max(12, Number(compactProductsPageSize || 8) * 2)) : 36;
       const maxPagesToLoad = rapid3GActive ? 1 : 2;
       const cachedShopId = isGeneratedTimestampSlug(slug) ? readShopSnapshot(slug)?.shop?._id : null;
       const shopRequestId = cachedShopId || slug;
@@ -183,10 +184,28 @@ export default function ShopProfile() {
   const shop = shopQuery.data?.shop || null;
   const shopColor = SHOP_THEME_COLOR;
   const shopColorContrast = SHOP_THEME_CONTRAST;
-  const products = useMemo(
-    () => (Array.isArray(shopQuery.data?.products) ? shopQuery.data.products : []),
-    [shopQuery.data?.products]
-  );
+  const pagination = shopQuery.data?.pagination;
+  const firstExtraPage = nextCatalogPage({ pagination });
+  const moreProducts = useInfiniteQuery({
+    queryKey: ['shop-more-products', shop?._id, slug, pagination?.limit, firstExtraPage, pagination?.total],
+    enabled: false,
+    initialPageParam: firstExtraPage,
+    getNextPageParam: nextCatalogPage,
+    retry: 1,
+    gcTime: 0,
+    queryFn: async ({ pageParam, signal }) => {
+      const { data } = await api.get('/shops/' + encodeURIComponent(shop._id), {
+        params: { page: pageParam, limit: pagination.limit }, signal, skipCache: true
+      });
+      if (Number(data?.pagination?.page) !== pageParam || !Array.isArray(data.products)) {
+        throw new Error('Page de produits indisponible');
+      }
+      return { products: data.products, pagination: data.pagination };
+    }
+  });
+  const products = useMemo(() => mergeShopProducts(
+    shopQuery.data?.products || [], moreProducts.data?.pages
+  ), [shopQuery.data?.products, moreProducts.data?.pages]);
   const recentReviews = useMemo(
     () => (Array.isArray(shopQuery.data?.recentReviews) ? shopQuery.data.recentReviews : []),
     [shopQuery.data?.recentReviews]
@@ -350,7 +369,7 @@ export default function ShopProfile() {
 
   const featuredProducts = useMemo(
     () =>
-      filteredProducts.filter((product) =>
+      products.filter((product) =>
         Boolean(
           product?.isFeatured ||
             product?.featured ||
@@ -358,16 +377,16 @@ export default function ShopProfile() {
             product?.isBoosted ||
             product?.boostActive
         )
-      ).slice(0, secondaryDisplayLimit || filteredProducts.length),
-    [filteredProducts, secondaryDisplayLimit]
+      ).slice(0, secondaryDisplayLimit || products.length),
+    [products, secondaryDisplayLimit]
   );
 
   const latestProducts = useMemo(
     () =>
-      [...filteredProducts]
+      [...products]
         .sort((a, b) => new Date(b?.createdAt || 0).getTime() - new Date(a?.createdAt || 0).getTime())
         .slice(0, rapid3GActive ? Math.max(secondaryDisplayLimit || 4, 8) : 24),
-    [filteredProducts, rapid3GActive, secondaryDisplayLimit]
+    [products, rapid3GActive, secondaryDisplayLimit]
   );
 
   const hasPromoProducts = useMemo(
@@ -380,21 +399,18 @@ export default function ShopProfile() {
     if (productFeed === 'featured') list = featuredProducts;
     else if (productFeed === 'latest') list = latestProducts;
     else if (productFeed === 'popular') list = topSellingProducts;
-    else if (!rapid3GActive) list = filteredProducts;
-    else list = filteredProducts.slice(0, Math.max(Number(compactProductsPageSize || 8) * 2, 12));
+    else list = filteredProducts;
     const query = String(productSearch || '').trim().toLowerCase();
     if (!query) return list;
     return list.filter((product) =>
       String(product?.title || product?.name || '').toLowerCase().includes(query)
     );
   }, [
-    compactProductsPageSize,
     featuredProducts,
     filteredProducts,
     latestProducts,
     productFeed,
     productSearch,
-    rapid3GActive,
     topSellingProducts
   ]);
 
@@ -1014,7 +1030,7 @@ export default function ShopProfile() {
           </div>
         )}
         <AppLoader
-          visible
+          visible={shopLoaderTimedOut || Boolean(shopQuery.isError)}
           label="HDMarket"
           timedOut={shopLoaderTimedOut || isNetworkErrorWithoutResponse || Boolean(shopQuery.isError)}
           onRetry={() => {
@@ -1100,6 +1116,10 @@ export default function ShopProfile() {
                 latestProducts={latestProducts}
                 topSellingProducts={topSellingProducts}
                 loading={shopQuery.isLoading}
+                hasMore={Boolean(firstExtraPage && (!moreProducts.data || moreProducts.hasNextPage))}
+                loadingMore={moreProducts.isFetching}
+                moreError={moreProducts.isError}
+                onLoadMore={() => moreProducts.fetchNextPage({ cancelRefetch: false })}
                 useCompactCards={isMobile}
                 productSearch={productSearch}
                 onClearProductSearch={() => setProductSearch('')}

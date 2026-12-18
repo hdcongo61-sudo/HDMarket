@@ -73,7 +73,7 @@ export default function ShopHero({
   if (location) proofParts.push(location);
 
   return (
-    <section className="sm:rounded-3xl">
+    <section className="hd-shop-hero sm:rounded-3xl">
       {/* ── En-tête orange façon Taobao ─────────────────────────────── */}
       <div className="relative overflow-hidden sm:rounded-t-3xl">
         <div
@@ -136,7 +136,7 @@ className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-n
           </div>
 
           {/* Identité de la boutique */}
-          <div className="mt-4 flex items-center gap-3 sm:mt-5 sm:gap-4">
+          <div className="hd-shop-identity mt-4 flex items-center gap-3 sm:mt-5 sm:gap-4">
             <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-2xl border-2 border-white/80 bg-white shadow-md sm:h-20 sm:w-20 dark:bg-neutral-900">
               {shop?.shopLogo ? (
                 <img
@@ -173,8 +173,9 @@ className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-n
               <button
                 type="button"
                 onClick={onFollowToggle}
+                aria-pressed={isFollowing}
                 disabled={followDisabled || followPending}
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white px-4 text-xs font-black text-[#FF3D00] shadow-md transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-white px-4 text-xs font-black text-[#FF3D00] shadow-md transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {followPending ? (
                   <ArrowPathIcon className="animate-spin h-3.5 w-3.5" />

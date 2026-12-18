@@ -1,3 +1,4 @@
+import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import React, { useContext, useEffect, useState } from 'react';
 import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { ArrowPathIcon, ArrowUpTrayIcon, PhoneIcon, PhotoIcon, ShieldCheckIcon, WalletIcon, XMarkIcon } from '@heroicons/react/24/outline';
@@ -211,9 +212,7 @@ export default function ParcelRequestDetail() {
   if (!user) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
-  if (loading) {
-    return <p className="py-10 text-center text-sm text-gray-400">Chargement…</p>;
-  }
+  if (loading) return <RoutePageSkeleton />;
   if (!parcelRequest) {
     return <p className="py-10 text-center text-sm text-gray-400">Course introuvable.</p>;
   }

@@ -1,3 +1,4 @@
+import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import React, { useContext, useEffect, useState } from 'react';
 import { ArrowLeftIcon, ArrowPathIcon, CubeIcon, PencilSquareIcon } from '@heroicons/react/24/outline';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -53,16 +54,7 @@ export default function EditProduct() {
     return () => { active = false; };
   }, [slug, user?._id, user?.id, user?.role]);
 
-  if (loading) {
-    return (
-      <div className="flex min-h-[70vh] items-center justify-center bg-[#f5f2ee] px-4">
-        <div className="rounded-2xl border border-[#e2dcd2] bg-white px-8 py-10 text-center shadow-sm">
-          <ArrowPathIcon className="mx-auto h-8 w-8 animate-spin text-[#e85d00]" />
-          <p className="mt-3 text-sm font-bold text-stone-600">Chargement de toutes les options…</p>
-        </div>
-      </div>
-    );
-  }
+  if (loading) return <RoutePageSkeleton />;
 
   if (error || !product) {
     return (

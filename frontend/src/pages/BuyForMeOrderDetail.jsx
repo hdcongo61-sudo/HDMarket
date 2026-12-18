@@ -1,3 +1,4 @@
+import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import React, { useContext, useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { ArrowPathIcon, CheckCircleIcon, ExclamationCircleIcon, MapPinIcon, ReceiptPercentIcon, ShoppingBagIcon, TruckIcon, XCircleIcon } from '@heroicons/react/24/outline';
@@ -55,7 +56,7 @@ export default function BuyForMeOrderDetail() {
   };
 
   if (!user) return <Navigate to="/login" state={{ from: location }} replace />;
-  if (loading) return <p className="py-12 text-center text-sm text-gray-400">Chargement…</p>;
+  if (loading) return <RoutePageSkeleton />;
   if (!order) return <div role="alert" className="shop-error">Impossible de charger cette demande. <button onClick={load} className="underline">Réessayer</button><Link to="/buy-for-me/orders" className="shop-link ml-4">Mes achats</Link></div>;
   const needsAdditionalPayment = !order.disputeOpen && order.status === 'WAITING_CUSTOMER_APPROVAL' && order.additionalPayment?.status === 'REQUIRED';
   const canCancel = !order.disputeOpen && ['SEARCHING_DRIVER', 'DRIVER_ASSIGNED'].includes(order.status);

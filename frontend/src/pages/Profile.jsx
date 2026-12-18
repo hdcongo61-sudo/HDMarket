@@ -1,3 +1,4 @@
+import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import React, { lazy, Suspense, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -2857,7 +2858,7 @@ export default function Profile() {
         )}
 
         {activeTab === 'stats' && (
-          <Suspense fallback={<p role="status" className="p-6">Chargement des statistiques…</p>}>
+          <Suspense fallback={<RoutePageSkeleton />}>
             <EmbeddedUserStats embedded />
           </Suspense>
         )}

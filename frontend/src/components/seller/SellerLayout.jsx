@@ -1,3 +1,4 @@
+import RoutePageSkeleton from '../RoutePageSkeleton';
 import React, { useMemo } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { ArrowLeftIcon, BuildingStorefrontIcon, ChartBarIcon, CubeIcon, DocumentTextIcon, FilmIcon, MegaphoneIcon, RocketLaunchIcon, ShareIcon, ShoppingBagIcon, TagIcon, UserGroupIcon, WalletIcon } from '@heroicons/react/24/outline';
@@ -135,7 +136,7 @@ export default function SellerLayout() {
             {mobileItems.map((item) => renderMobileLink(item))}
           </nav>
         </header>
-        <div className="min-w-0"><Outlet /></div>
+        <div className="min-w-0"><React.Suspense fallback={<RoutePageSkeleton />}><Outlet /></React.Suspense></div>
       </div>
     </div>
   );

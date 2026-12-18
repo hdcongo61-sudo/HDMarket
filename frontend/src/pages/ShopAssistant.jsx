@@ -1,3 +1,4 @@
+import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { AdjustmentsHorizontalIcon, ArrowLeftIcon, ArrowLeftOnRectangleIcon, ArrowPathIcon, BellIcon, BuildingStorefrontIcon, ChartBarIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, ChevronRightIcon, ClockIcon, CubeIcon, EnvelopeIcon, ExclamationCircleIcon, EyeIcon, HashtagIcon, MagnifyingGlassIcon, PencilSquareIcon, PhoneIcon, ShieldCheckIcon, ShoppingBagIcon, TrashIcon, TruckIcon, UserGroupIcon, UserIcon, UserMinusIcon, UserPlusIcon, XCircleIcon } from '@heroicons/react/24/outline';
@@ -878,13 +879,7 @@ function OwnerView({ shopId }) {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <ArrowPathIcon className="animate-spin text-[#e85d00] h-8 w-8" />
-      </div>
-    );
-  }
+  if (loading) return <RoutePageSkeleton />;
 
   return (
     <div className="space-y-6">
@@ -1166,13 +1161,7 @@ function AssistantView() {
     ].filter(Boolean);
   }, [assignment]);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <ArrowPathIcon className="animate-spin text-[#e85d00] h-8 w-8" />
-      </div>
-    );
-  }
+  if (loading) return <RoutePageSkeleton />;
 
   return (
     <div className="space-y-6">

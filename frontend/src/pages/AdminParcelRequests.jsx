@@ -1,3 +1,4 @@
+import { LoadingRows } from '../components/RoutePageSkeleton';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeftIcon, ArrowPathIcon, BanknotesIcon, CheckCircleIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, CubeIcon, MagnifyingGlassIcon, NoSymbolIcon, PhoneIcon, PhotoIcon, ShieldCheckIcon, TruckIcon, XMarkIcon } from '@heroicons/react/24/outline';
@@ -366,7 +367,7 @@ export default function AdminParcelRequests() {
 
       <div className="mx-auto max-w-3xl space-y-2.5 p-4">
         {loading ? (
-          <p className="py-10 text-center text-sm text-neutral-400">Chargement…</p>
+          <LoadingRows />
         ) : items.length === 0 ? (
           <div className="rounded-2xl border border-neutral-200 bg-white p-6 text-center">
             <CubeIcon className="mx-auto h-8 w-8 text-neutral-300" />

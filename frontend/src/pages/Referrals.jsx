@@ -1,3 +1,4 @@
+import { LoadingRows } from '../components/RoutePageSkeleton';
 import React, { useContext, useEffect, useState } from 'react';
 import { DocumentDuplicateIcon, GiftIcon, ShareIcon, UsersIcon } from '@heroicons/react/24/outline';
 import api from '../services/api';
@@ -51,7 +52,7 @@ export default function Referrals() {
 
       <div className="mx-auto max-w-lg space-y-4 px-4 py-5">
         {loading ? (
-          <p className="text-center text-sm text-gray-400">Chargement…</p>
+          <LoadingRows avatar />
         ) : !summary?.enabled ? (
           <div className="rounded-2xl border border-gray-100 bg-white p-6 text-center shadow-sm">
             <GiftIcon className="mx-auto h-8 w-8 text-gray-300" />

@@ -1,3 +1,4 @@
+import RoutePageSkeleton from '../RoutePageSkeleton';
 import React from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { ArrowLeftIcon, BookmarkSquareIcon, HomeIcon, ShoppingBagIcon, TruckIcon } from '@heroicons/react/24/outline';
@@ -21,6 +22,6 @@ export default function ShoppingLayout() {
       </div>
     </header>
     {!creating ? <nav aria-label="Navigation Acheter pour moi" className="shopping-nav"><div>{links.map(([to, label, Icon, end]) => <NavLink key={to} to={to} end={end} className={({ isActive }) => isActive ? 'is-active' : ''}><Icon /><span>{label}</span></NavLink>)}</div></nav> : null}
-    <div className="shopping-content"><Outlet /></div>
+    <div className="shopping-content"><React.Suspense fallback={<RoutePageSkeleton />}><Outlet /></React.Suspense></div>
   </div>;
 }

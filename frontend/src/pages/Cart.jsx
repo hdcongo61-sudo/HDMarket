@@ -1,3 +1,4 @@
+import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import RecentlyViewedShelf from '../components/RecentlyViewedShelf';
 import ProductCard from '../components/ProductCard';
 import { useCountry } from '../context/CountryContext';
@@ -402,12 +403,7 @@ export default function Cart() {
       )}
 
       {loading && items.length === 0 ? (
-        <div className="flex items-center justify-center rounded-2xl border border-gray-200 bg-white py-16 shadow-sm">
-          <div className="flex items-center gap-3 text-gray-600">
-            <div className="w-6 h-6 border-2 border-[#e85d00] border-t-transparent rounded-full animate-spin" />
-            <span className="font-medium">{t('cartPage.loading', 'Chargement du panier...')}</span>
-          </div>
-        </div>
+        <RoutePageSkeleton />
       ) : items.length === 0 ? (
         <section>
         <div className="rounded-2xl border border-gray-200 bg-white px-5 py-6 text-center shadow-sm sm:py-16">

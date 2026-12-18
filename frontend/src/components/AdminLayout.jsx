@@ -1,3 +1,4 @@
+import RoutePageSkeleton from './RoutePageSkeleton';
 import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import FounderToolsReminder from './FounderToolsReminder';
@@ -492,7 +493,7 @@ className={`h-3.5 w-3.5 transition-transform ${sectionCollapsed ? '-rotate-90' :
           </div>
         )}
         <FounderToolsReminder />
-        <Outlet />
+        <React.Suspense fallback={<RoutePageSkeleton />}><Outlet /></React.Suspense>
       </div>
     </div>
   );

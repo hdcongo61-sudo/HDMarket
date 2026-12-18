@@ -1,3 +1,4 @@
+import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowPathIcon, ArrowUpTrayIcon, BuildingStorefrontIcon, ChartBarIcon, CheckCircleIcon, CheckIcon, ClockIcon, CursorArrowRaysIcon, EyeIcon, HeartIcon, PlayIcon, PlusIcon, ShoppingCartIcon, TrashIcon, WifiIcon, XCircleIcon } from '@heroicons/react/24/outline';
@@ -532,9 +533,7 @@ export default function SellerProductVideos() {
     );
   }
 
-  if (loading) {
-    return <div className="grid min-h-[60vh] place-items-center"><ArrowPathIcon className="animate-spin text-emerald-500" /></div>;
-  }
+  if (loading) return <RoutePageSkeleton />;
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">

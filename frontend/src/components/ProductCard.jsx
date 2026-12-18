@@ -1,3 +1,5 @@
+import QuickPreview from './product-card/QuickPreview';
+import { animateCartAddition } from '../utils/cartMotion';
 import React, { memo, useContext, useEffect, useMemo, useState, useRef, useCallback } from 'react';
 import { PLACEHOLDER_IMAGE } from '../utils/placeholderImage';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
@@ -70,6 +72,7 @@ function ProductCard({
   const navigate = useNavigate();
   const location = useLocation();
   const [adding, setAdding] = useState(false);
+  const [previewId, setPreviewId] = useState(null);
   const [feedback, setFeedback] = useState('');
   const [addError, setAddError] = useState('');
   const [imageLoaded, setImageLoaded] = useState(false);
@@ -95,7 +98,9 @@ function ProductCard({
   const useLiteImageMode = Boolean(rapid3GActive);
   const isListCard = viewMode === 'list';
   
-  const inCart = Boolean(user && cart?.items?.some((item) => item.product?._id === p._id));
+  const inCart = Boolean(p._id && cart?.items?.some(item =>
+    String(item.product?._id || item.productId || item.product) === String(p._id)
+  ));
   const { toggleFavorite, isFavorite } = useContext(FavoriteContext);
   const isInFavorites = isFavorite(p._id);
   const [whatsappClicks, setWhatsappClicks] = useState(p.whatsappClicks || 0);
@@ -410,7 +415,8 @@ function ProductCard({
   }, [p.createdAt]);
 
   const ownerId = p?.user?._id || p?.user;
-  const isOwner = Boolean(user && ownerId && String(ownerId) === user.id);
+  const isOwner = Boolean(user && ownerId && String(ownerId) === String(user._id || user.id));
+  const hasOptions = Array.isArray(p.attributes) && p.attributes.length > 0;
 
   useEffect(() => {
     if (!p?.activeBoostRequestId) return;
@@ -505,6 +511,14 @@ function ProductCard({
   }, [p?._id, p?.slug, p?.title, p?.user, resolvedProductLink]);
 
   // === GESTION DES INTERACTIONS ===
+  const animateFavorite = element => {
+    if (!element?.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    element.animate(
+      [{ scale: 1 }, { scale: 1.35, rotate: '-10deg' }, { scale: 0.92 }, { scale: 1 }],
+      { duration: 360, easing: 'ease-out' }
+    );
+  };
+
   const handleFavoriteToggle = async (event) => {
     if (event) {
       event.preventDefault();
@@ -518,6 +532,7 @@ function ProductCard({
     }
     if (favoritePending) return;
     const nextFavoriteState = !favoriteActive;
+    if (nextFavoriteState) animateFavorite(event?.currentTarget?.querySelector('svg'));
     setFavoritePending(true);
     setFavoriteOverride(nextFavoriteState);
     setFavoriteCount((prev) =>
@@ -543,8 +558,9 @@ function ProductCard({
     }
   };
 
-  const handleAddToCart = async () => {
-    if (Array.isArray(p?.attributes) && p.attributes.length > 0) {
+  const handleAddToCart = async (button, image) => {
+    const thumbnail = image || button?.closest('article')?.querySelector('img')?.currentSrc || productImages[0];
+    if (hasOptions) {
       trackCardInteraction('cart_options_required');
       navigate(resolvedProductLink, {
         state: {
@@ -559,6 +575,7 @@ function ProductCard({
     setAddError('');
     try {
       await addItem(p._id, 1);
+      animateCartAddition(button, thumbnail);
       lightTap(); // no await needed — sync call
       setFeedback('Ajouté au panier !');
     } catch (e) {
@@ -850,38 +867,54 @@ function ProductCard({
           </ProductDetailLink>
 
           <div className={`flex flex-1 flex-col ${useHomeFeed ? 'gap-1.5' : 'gap-2'} ${bodyPadding}`}>
-            {useCommerceMobileCard ? (
-              <ProductDetailLink
-                disabled={disableProductNavigation}
-                to={resolvedProductLink}
-                {...externalLinkProps}
-                onClick={() => {
-                  trackBoostClick();
-                  trackCardInteraction('title_open');
-                  handleProductClick?.(p);
-                }}
-                className={useHomeFeed
-                  ? 'hd-home-product-title min-h-10 overflow-hidden text-sm font-bold leading-[1.33] text-[#141210] transition hover:text-[#57534e] dark:text-white dark:hover:text-neutral-200'
-                  : 'line-clamp-2 min-h-[2.15rem] text-[13px] font-black leading-[1.15] text-slate-950 transition hover:text-slate-800'}
-              >
-                <span>{p.title}</span>
-              </ProductDetailLink>
-            ) : (
-              <ProductDetailLink
-                disabled={disableProductNavigation}
-                to={resolvedProductLink}
-                {...externalLinkProps}
-                onClick={() => {
-                  trackBoostClick();
-                  trackCardInteraction('title_open');
-                  handleProductClick?.(p);
-                }}
-                className={`font-semibold leading-tight text-neutral-950 transition hover:text-neutral-700 dark:text-neutral-50 ${titleClass}`}
-              >
-                {p.title}
-              </ProductDetailLink>
-            )}
-
+            <div className="flex items-start gap-1">
+              <div className="min-w-0 flex-1">
+                {useCommerceMobileCard ? (
+                  <ProductDetailLink
+                    disabled={disableProductNavigation}
+                    to={resolvedProductLink}
+                    {...externalLinkProps}
+                    onClick={() => {
+                      trackBoostClick();
+                      trackCardInteraction('title_open');
+                      handleProductClick?.(p);
+                    }}
+                    className={useHomeFeed
+                      ? 'hd-home-product-title min-h-10 overflow-hidden text-sm font-bold leading-[1.33] text-[#141210] transition hover:text-[#57534e] dark:text-white dark:hover:text-neutral-200'
+                      : 'line-clamp-2 min-h-[2.15rem] text-[13px] font-black leading-[1.15] text-slate-950 transition hover:text-slate-800'}
+                  >
+                    <span>{p.title}</span>
+                  </ProductDetailLink>
+                ) : (
+                  <ProductDetailLink
+                    disabled={disableProductNavigation}
+                    to={resolvedProductLink}
+                    {...externalLinkProps}
+                    onClick={() => {
+                      trackBoostClick();
+                      trackCardInteraction('title_open');
+                      handleProductClick?.(p);
+                    }}
+                    className={`font-semibold leading-tight text-neutral-950 transition hover:text-neutral-700 dark:text-neutral-50 ${titleClass}`}
+                  >
+                    {p.title}
+                  </ProductDetailLink>
+                )}
+              </div>
+              {!disableProductNavigation && p._id && (
+                <button type="button" aria-haspopup="dialog" aria-label={'Aperçu rapide · ' + p.title}
+                  title="Aperçu rapide"
+                  className="no-ui-btn -mr-1 grid h-10 w-10 shrink-0 place-items-center rounded-full bg-stone-100 text-stone-700 hover:bg-orange-50 hover:text-orange-800 motion-safe:transition motion-safe:active:scale-90 dark:bg-neutral-800 dark:text-neutral-200"
+                  onClick={event => {
+                    event.stopPropagation();
+                    setAddError('');
+                    setPreviewId(p._id);
+                    recordProductView(p);
+                  }}>
+                  <EyeIcon className="h-5 w-5" />
+                </button>
+              )}
+            </div>
             <div className={`flex flex-wrap items-baseline gap-1.5 ${useHomeFeed ? 'hd-feed-pricing' : useCommerceMobileCard ? '-mt-0.5' : ''}`}>
               <span className={`${useHomeFeed ? 'text-[20px] leading-tight tracking-[-0.02em]' : useCommerceMobileCard ? 'text-[18px] leading-tight' : priceClass} hd-product-price font-black tracking-tight text-[#e85d00] dark:text-orange-400`}>
                 {priceDisplay}
@@ -908,7 +941,7 @@ function ProductCard({
                     onClick={(event) => {
                       event.preventDefault();
                       event.stopPropagation();
-                      handleAddToCart();
+                      handleAddToCart(event.currentTarget);
                     }}
                     disabled={adding || inCart}
                     className={`no-ui-btn hd-cart-action col-span-2 mt-2 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-1 text-[13px] font-bold transition active:scale-95 disabled:cursor-default ${inCart ? 'bg-emerald-50 text-emerald-800' : 'bg-gradient-to-r from-[#d34506] to-[#bd3808] text-white shadow-sm hover:brightness-110'}`}
@@ -1010,7 +1043,7 @@ function ProductCard({
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    handleAddToCart();
+                    handleAddToCart(e.currentTarget);
                   }}
                   disabled={adding || inCart}
                   className={`inline-flex w-full items-center justify-center rounded-full bg-neutral-950 font-extrabold text-white transition active:scale-[0.98] disabled:bg-neutral-100 disabled:text-neutral-500 dark:bg-white dark:text-neutral-950 dark:disabled:bg-neutral-800 dark:disabled:text-neutral-400 ${
@@ -1036,10 +1069,15 @@ function ProductCard({
             </div> : null}
 
             {addError ? <p className="text-[10px] font-semibold text-red-600">{addError}</p> : null}
-            {feedback ? <p className="text-[10px] font-semibold text-emerald-700">{feedback}</p> : null}
+            <span role="status" className="sr-only">{feedback}</span>
           </div>
         </article>
 
+        {previewId && previewId === p._id && (
+          <QuickPreview product={p} images={productImages} price={discountedPrice} originalPrice={originalPrice}
+            city={productCity} owner={isOwner} inCart={inCart} adding={adding} error={addError}
+            onAdd={handleAddToCart} onClose={() => setPreviewId(null)} to={resolvedProductLink} />
+        )}
         <ImagePreviewModal
           isOpen={isPreviewModalOpen}
           onClose={() => setIsPreviewModalOpen(false)}
@@ -1365,6 +1403,7 @@ function ProductCard({
           <button
             type="button"
             onClick={(event) => handleFavoriteToggle(event)}
+            aria-pressed={favoriteActive}
             disabled={favoritePending}
             className={`absolute top-1.5 sm:top-2 right-1.5 sm:right-2 z-30 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full p-2 shadow-sm transition-all duration-150 tap-feedback sm:min-h-0 sm:min-w-0 sm:p-1.5 ${
               favoriteActive
@@ -1555,7 +1594,7 @@ function ProductCard({
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                handleAddToCart();
+                handleAddToCart(e.currentTarget);
               }}
               disabled={adding || inCart}
               className={`w-full inline-flex items-center justify-center ${
@@ -1583,9 +1622,7 @@ function ProductCard({
         )}
 
         {/* Messages de feedback */}
-        {feedback && !isShopProfileCompact && (
-          <p className="text-[10px] text-neutral-700 dark:text-neutral-200 font-semibold">{feedback}</p>
-        )}
+        <span role="status" className="sr-only">{feedback}</span>
         {addError && !isShopProfileCompact && (
           <p className="text-[10px] text-neutral-950 dark:text-white">{addError}</p>
         )}

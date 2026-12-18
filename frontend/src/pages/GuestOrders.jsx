@@ -1,3 +1,4 @@
+import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import React, { useContext, useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { ShieldCheckIcon, ArrowLeftIcon, CheckCircleIcon } from '@heroicons/react/24/outline';
@@ -163,6 +164,7 @@ export default function GuestOrders({ tracking = false }) {
   }, [tracking, session, reload, countryId, user?._id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!tracking && user) return <Navigate to="/orders/checkout" replace />;
+  if (!tracking && loading && !items.length) return <RoutePageSkeleton />;
   if (!tracking && !loading && !items.length) return <Navigate to="/cart" replace />;
 
   const changeOrder = (id, action) => run(async () => {

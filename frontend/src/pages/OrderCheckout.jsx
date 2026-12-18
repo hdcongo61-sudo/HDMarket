@@ -1,3 +1,4 @@
+import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import { paymentPreview } from '../utils/paymentPreview';
 import FormSteps from '../components/FormSteps';
 import { PLACEHOLDER_IMAGE } from '../utils/placeholderImage';
@@ -84,7 +85,8 @@ const extractFirstOrderId = (payload) => {
 export default function OrderCheckout() {
   const { country, loading, error } = useCountry();
   const { user } = useContext(AuthContext);
-  if (loading || !country) return <div role="status" className="px-6 py-12 text-center">{error || 'Chargement de votre pays…'}</div>;
+  if (loading && !error) return <RoutePageSkeleton />;
+  if (!country || loading) return <div role="status" className="px-6 py-12 text-center">{error || 'Chargement de votre pays…'}</div>;
   return <OrderCheckoutContent key={`${user?._id || user?.id}:${country.id || country._id}`} />;
 }
 
@@ -1538,9 +1540,7 @@ function OrderCheckoutContent() {
     };
   }, [user, items.length, sellerGroups, payments, loading, orderConfirmed, isInstallmentPayment]);
 
-  if (cartLoading) {
-    return <div role="status" className="px-6 py-12 text-center">Vérification de votre panier…</div>;
-  }
+  if (cartLoading) return <RoutePageSkeleton />;
   if (cartError && !items.length) {
     return <div role="alert" className="px-6 py-12 text-center"><p>{cartError}</p><button type="button" onClick={refreshCart} className="hd-primary-button mt-4 rounded-xl px-5 py-3">Réessayer</button></div>;
   }

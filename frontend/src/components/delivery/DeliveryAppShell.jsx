@@ -1,3 +1,4 @@
+import RoutePageSkeleton from '../RoutePageSkeleton';
 import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { BoltIcon, ClipboardDocumentListIcon, ClockIcon, CubeIcon, ShoppingBagIcon, UserCircleIcon } from '@heroicons/react/24/outline';
@@ -105,7 +106,7 @@ export default function DeliveryAppShell() {
       </aside>
 
       <div className="min-w-0 lg:pl-64">
-        <Outlet />
+        <React.Suspense fallback={<RoutePageSkeleton />}><Outlet /></React.Suspense>
       </div>
 
       <nav

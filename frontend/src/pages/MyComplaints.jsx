@@ -1,3 +1,4 @@
+import { LoadingRows } from '../components/RoutePageSkeleton';
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { formatPriceWithStoredSettings } from "../utils/priceFormatter";
@@ -436,7 +437,7 @@ export default function MyComplaints() {
             <h2 className="mt-1 text-xl font-black text-gray-900">Historique des réclamations</h2>
           </div>
           {loading ? (
-            <p className="rounded-2xl bg-gray-100/50 p-4 text-sm font-bold text-gray-500">Chargement…</p>
+            <LoadingRows />
           ) : listError ? (
             <p className="rounded-2xl bg-red-50 p-4 text-sm font-bold text-red-700 ring-1 ring-red-100">{listError}</p>
           ) : disputes.length === 0 ? (

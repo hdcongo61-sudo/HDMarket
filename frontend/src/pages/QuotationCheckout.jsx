@@ -1,3 +1,4 @@
+import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import React, { useEffect, useState } from 'react';
 import { ArrowLeftIcon, CheckBadgeIcon, CubeIcon, LockClosedIcon, MapPinIcon, TagIcon } from '@heroicons/react/24/outline';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -39,7 +40,7 @@ export default function QuotationCheckout() {
     }
   };
 
-  if (loading) return <main className="min-h-screen bg-[#f6f3ee] p-4"><div className="mx-auto h-96 max-w-3xl animate-pulse rounded-3xl bg-white" /></main>;
+  if (loading) return <RoutePageSkeleton />;
   if (!quotation) return <main className="min-h-screen bg-[#f6f3ee] p-6"><div className="mx-auto max-w-xl rounded-3xl bg-white p-8 text-center"><p className="font-bold text-red-700">{error}</p><Link to="/my-quotations" className="mt-5 inline-flex rounded-xl bg-[#231f1b] px-5 py-3 font-black text-white">Retour aux prix à débattre</Link></div></main>;
   const allowed = quotation.status === 'ACCEPTED';
   return (

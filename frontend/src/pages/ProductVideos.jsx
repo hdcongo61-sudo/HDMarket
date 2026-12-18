@@ -1,3 +1,4 @@
+import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import { resolveSelectedAttributesPrice } from '../utils/productAttributes';
 import { startVideoWatch, stopVideoWatch } from '../utils/videoWatchTracker';
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -1126,13 +1127,7 @@ export default function ProductVideos() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [currentIndex, scrollTo, cartSheetVideo, commentsVideo, reportVideo]);
 
-  if (loading && !items.length) {
-    return (
-      <div className="grid h-[calc(100dvh-64px)] place-items-center bg-neutral-950 text-white lg:h-[calc(100dvh-7rem)]">
-        <div className="text-center"><ArrowPathIcon className="mx-auto mb-3 animate-spin" /><p className="text-sm text-white/70">Préparation de votre flux…</p></div>
-      </div>
-    );
-  }
+  if (loading && !items.length) return <RoutePageSkeleton />;
 
   return (
     <div className="relative mx-auto h-[calc(100dvh-64px-env(safe-area-inset-top,0px))] w-full overflow-hidden bg-neutral-950 lg:h-[calc(100dvh-7rem-env(safe-area-inset-top,0px))] lg:max-w-[520px] lg:rounded-t-3xl lg:shadow-2xl">

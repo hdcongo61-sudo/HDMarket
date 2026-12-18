@@ -1,3 +1,4 @@
+import { LoadingRows } from '../components/RoutePageSkeleton';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AdjustmentsHorizontalIcon, ArrowLeftIcon, ArrowPathIcon, BoltIcon, BuildingLibraryIcon, ClockIcon, CubeIcon, MapPinIcon, PlusIcon, QuestionMarkCircleIcon, ScaleIcon, ServerIcon, TagIcon, TrashIcon, TruckIcon } from '@heroicons/react/24/outline';
@@ -239,7 +240,7 @@ export default function AdminDeliveryPricing() {
         {activeTab === 'promotions' && <PromotionsPanel />}
 
         {activeTab === 'general' && loading ? (
-          <p className="py-10 text-center text-sm text-gray-500">Chargement…</p>
+          <LoadingRows />
         ) : activeTab === 'general' ? (
           <>
             <section className="rounded-2xl border border-gray-100 bg-white p-4">
@@ -280,7 +281,7 @@ export default function AdminDeliveryPricing() {
         ) : null}
 
         {activeTab === 'communes' && (loading ? (
-          <p className="py-10 text-center text-sm text-gray-500">Chargement…</p>
+          <LoadingRows />
         ) : (
           <>
             <section className="rounded-2xl border border-gray-100 bg-white p-4">

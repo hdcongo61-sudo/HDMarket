@@ -1,3 +1,4 @@
+import { animateCartAddition } from '../utils/cartMotion';
 import ComplementaryProducts from '../components/commerce-ai/ComplementaryProducts';
 import { getProductDeliveryFee } from '../utils/productDeliveryFee';
 import { PLACEHOLDER_IMAGE } from '../utils/placeholderImage';
@@ -1491,7 +1492,8 @@ export default function ProductDetails() {
   };
 
   // 🛒 GESTION PANIER
-  const handleAddToCart = async () => {
+  const handleAddToCart = async (event) => {
+    const button = event?.currentTarget;
     if (!product) return;
     if (addingToCart || isPurchaseOutOfStock) return;
     const safeQty = normalizedQuantity;
@@ -1514,6 +1516,7 @@ export default function ProductDetails() {
       for (const attributes of combinationsToAdd) {
         await addItem(product._id, safeQty, attributes);
       }
+      if (combinationsToAdd.length) animateCartAddition(button, product.images?.[selectedImage] || product.images?.[0]);
       setCartFeedback(
         combinationsToAdd.length > 1
           ? `✅ ${combinationsToAdd.length} options ajoutées au panier !`

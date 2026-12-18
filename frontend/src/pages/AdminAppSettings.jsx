@@ -1,3 +1,4 @@
+import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeftIcon, ArrowRightOnRectangleIcon, ArrowUpTrayIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, CheckIcon, ClockIcon, ComputerDesktopIcon, CubeIcon, DevicePhoneMobileIcon, FlagIcon, GlobeAltIcon, MagnifyingGlassIcon, PencilIcon, PhotoIcon, PlusIcon, ShieldCheckIcon, SparklesIcon, Squares2X2Icon, TrashIcon, UserIcon, WindowIcon, XCircleIcon, XMarkIcon } from '@heroicons/react/24/outline';
@@ -1018,18 +1019,7 @@ export default function AdminAppSettings() {
     [showToast]
   );
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-[#f5f5f5]">
-        <div className="max-w-4xl mx-auto px-4 py-8 sm:px-6 lg:px-8">
-          <div className="flex flex-col items-center justify-center py-24">
-            <div className="h-10 w-10 animate-spin rounded-full border-4 border-gray-200 border-t-[#e85d00]" />
-            <p className="mt-4 text-sm font-medium text-gray-600">Chargement des paramètres…</p>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  if (loading) return <RoutePageSkeleton />;
 
   return (
     <div className="min-h-screen bg-[#f5f5f5]">

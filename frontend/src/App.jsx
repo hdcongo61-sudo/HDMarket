@@ -5,7 +5,6 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import api, { abortPendingRequests } from './services/api';
 import Navbar from './components/Navbar';
 import SplashScreen from './components/SplashScreen';
-import AppLoader from './components/AppLoader';
 import RoutePageSkeleton from './components/RoutePageSkeleton';
 import NetworkStatusBanner from './components/NetworkStatusBanner';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -24,7 +23,6 @@ import { hasAnyPermission } from './utils/permissions';
 import { applyAppBranding } from './utils/appIcon';
 import { fetchAppLogo } from './utils/appLogoStore';
 import { queryClient } from './lib/queryClient';
-import useAppBrandLogo from './hooks/useAppBrandLogo';
 import pwaInstallService from './services/pwaInstallService';
 import { subscribeToSettingsRefresh } from './utils/settingsRefresh';
 import { useToast } from './context/ToastContext';
@@ -385,12 +383,9 @@ function AppContent() {
     loading: appSettingsLoading
   } = useAppSettings();
   const shopLoad = useShopProfileLoad();
-  const { logoSrc: appBrandLogo } = useAppBrandLogo();
   const [splashConfig, setSplashConfig] = useState(null);
   const [splashDismissed, setSplashDismissed] = useState(false);
-  const [loaderTimedOut, setLoaderTimedOut] = useState(false);
   const isShopRoute = isShopProfileRoute(pathname);
-  const showShopProfileLoader = isShopRoute && shopLoad?.isShopProfileLoading;
 
   useEffect(() => {
     const notice = location.state?.pawaPayNotice;
@@ -474,7 +469,6 @@ function AppContent() {
     !splashDismissed;
 
   // Only actual pending work may block browsing; never wait for a brand animation.
-  const showLoader = !showSplash && showShopProfileLoader;
   const chatEnabled = isFeatureEnabled('enable_chat', { defaultValue: true });
   const buyForMeFeatureEnabled = isFeatureEnabled('enable_buy_for_me', { defaultValue: true });
   const boostEnabled = isFeatureEnabled('enable_boost', { defaultValue: true });
@@ -598,14 +592,6 @@ function AppContent() {
     }
   }, [pathname, isShopRoute, shopLoad]);
 
-  useEffect(() => {
-    if (!showLoader) {
-      setLoaderTimedOut(false);
-      return undefined;
-    }
-    const timer = setTimeout(() => setLoaderTimedOut(true), 8000);
-    return () => clearTimeout(timer);
-  }, [showLoader]);
 
   if (showSplash) {
     return (
@@ -633,16 +619,6 @@ function AppContent() {
 
   return (
     <>
-        <AppLoader
-          visible={showLoader}
-          logoSrc={showShopProfileLoader ? shopLoad?.shopLogo : appBrandLogo}
-          label={showShopProfileLoader && shopLoad?.shopName ? shopLoad.shopName : 'HDMarket'}
-          timedOut={loaderTimedOut}
-          onRetry={() => {
-            setLoaderTimedOut(false);
-            if (typeof window !== 'undefined') window.location.reload();
-          }}
-        />
       <a href="#main-content" className="skip-to-content">Aller au contenu</a>
       <PendingActionHandler />
       <Suspense fallback={null}>

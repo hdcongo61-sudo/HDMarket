@@ -1128,6 +1128,49 @@ body.hd-admin-modal-scope .ui-modal-panel .bg-slate-900 {
   color: var(--hd-orange);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .hd-quick-preview {
+    animation: hd-shop-arrive 220ms ease-out;
+  }
+  .hd-preview-photo {
+    animation: hd-shop-cover 260ms ease-out;
+  }
+}
+
+@keyframes hd-shop-arrive {
+  from { opacity: .55; translate: 0 10px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@keyframes hd-shop-cover {
+  from { transform: scale(1.04); }
+  to { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hd-shop-hero img.absolute.object-cover {
+    animation: hd-shop-cover .8s ease-out;
+  }
+  .hd-shop-identity {
+    animation: hd-shop-arrive .38s ease-out;
+  }
+}
+
+.hd-shop-identity button[aria-pressed="true"] {
+  color: #047857;
+  background-color: #ecfdf5;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .hd-home-product-card {
+      animation: hd-shop-arrive linear;
+      animation-timeline: view();
+      animation-range: entry 0% entry 14%;
+    }
+  }
+}
+
 .hd-product-card {
   border-color: rgba(229, 231, 235, 0.92);
   background: #ffffff;
