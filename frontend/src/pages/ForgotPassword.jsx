@@ -1,3 +1,4 @@
+import FormSteps from '../components/FormSteps';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeftIcon, ArrowPathIcon, EnvelopeIcon, EyeIcon, EyeSlashIcon, LockClosedIcon, PhoneIcon, ShieldCheckIcon } from '@heroicons/react/24/outline';
@@ -75,8 +76,8 @@ export default function ForgotPassword() {
       : 'Receive a code by SMS, then set a new secure password.',
     channelPhone: isFrench ? 'Téléphone' : 'PhoneIcon',
     channelEmail: 'Email',
-    stepCode: isFrench ? 'Étape 1 : Code' : 'Step 1: Code',
-    stepReset: isFrench ? 'Étape 2 : Réinitialiser' : 'Step 2: Reset',
+    stepCode: isFrench ? 'Code' : 'Code',
+    stepReset: isFrench ? 'Réinitialiser' : 'Reset',
     email: isFrench ? 'Adresse email' : 'Email address',
     emailPlaceholder: isFrench ? 'nom@email.com' : 'name@email.com',
     phone: isFrench ? 'Numéro de téléphone' : 'PhoneIcon number',
@@ -359,30 +360,7 @@ export default function ForgotPassword() {
                   </button>
                 </div> : null}
 
-                {!tokenMode ? <div className="mb-5 grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setStep(1)}
-                    className={`rounded-xl px-3 py-2 text-left text-xs font-semibold transition ${
-                      step === 1
-                        ? 'soft-card soft-card-purple text-purple-900 dark:text-purple-100'
-                        : 'glass-card text-slate-500 dark:text-slate-300'
-                    }`}
-                  >
-                    {copy.stepCode}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStep(2)}
-                    className={`rounded-xl px-3 py-2 text-left text-xs font-semibold transition ${
-                      step === 2
-                        ? 'soft-card soft-card-purple text-purple-900 dark:text-purple-100'
-                        : 'glass-card text-slate-500 dark:text-slate-300'
-                    }`}
-                  >
-                    {copy.stepReset}
-                  </button>
-                </div> : null}
+                {!tokenMode ? <div className="mb-5"><FormSteps labels={[copy.stepCode, copy.stepReset]} current={step - 1} onChange={index => setStep(index + 1)} allowForward disabled={loading} label={isFrench ? "Mot de passe" : "Password"} /></div> : null}
 
                 <form onSubmit={submit} className="space-y-4">
                   {error ? (

@@ -1,3 +1,4 @@
+import FormSteps from '../components/FormSteps';
 import { authReturnPath } from '../utils/internalPath';
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import api from '../services/api';
@@ -107,8 +108,8 @@ export default function Register() {
     subtitle: isFrench
       ? 'Inscrivez-vous pour acheter, vendre et suivre vos commandes facilement.'
       : 'Join HDMarket to buy, sell and manage your orders easily.',
-    step1: isFrench ? 'Étape 1 : Profil' : 'Step 1: Profile',
-    step2: isFrench ? 'Étape 2 : Sécurité' : 'Step 2: Security',
+    step1: isFrench ? 'Profil' : 'Profile',
+    step2: isFrench ? 'Sécurité' : 'Security',
     firstName: isFrench ? 'Prénom' : 'First name',
     firstNamePlaceholder: isFrench ? 'Votre prénom' : 'Your first name',
     lastName: isFrench ? 'Nom' : 'Last name',
@@ -239,6 +240,7 @@ export default function Register() {
   }, []);
   const [successPayload, setSuccessPayload] = useState(null);
   const [finalizing, setFinalizing] = useState(false);
+  const [sessionFailed, setSessionFailed] = useState(false);
 
   const nameRef = useRef(null);
   const lastNameRef = useRef(null);
@@ -320,6 +322,9 @@ export default function Register() {
     try {
       await login(successPayload);
       nav(target, { replace: true });
+    } catch {
+      clearTimeout(successRedirectTimerRef.current);
+      setSessionFailed(true);
     } finally {
       setFinalizing(false);
     }
@@ -633,16 +638,7 @@ export default function Register() {
                 >
                   <ArrowLeftIcon className="h-[22px] w-[22px]" />
                 </button>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[12.5px] font-bold text-[#78716c] dark:text-neutral-400">
-                    {step === 1
-                      ? (isFrench ? 'Étape 1 sur 2 · Profil' : 'Step 1 of 2 · Profile')
-                      : (isFrench ? 'Étape 2 sur 2 · Sécurité' : 'Step 2 of 2 · Security')}
-                  </p>
-                  <div className="mt-1.5 h-[3px] overflow-hidden rounded-full bg-[#e7dfd5] dark:bg-neutral-800">
-                    <div className="h-full rounded-full bg-[#e85d00] transition-all" style={{ width: step === 1 ? '50%' : '100%' }} />
-                  </div>
-                </div>
+                <FormSteps labels={[copy.step1, copy.step2]} current={step - 1} onChange={index => setStep(index + 1)} disabled={loading} label={isFrench ? "Inscription" : "Registration"} />
               </header>
 
               <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-5 pt-6 lg:px-12">
@@ -845,7 +841,9 @@ export default function Register() {
             </>
           ) : (
             <div className="flex min-h-[100dvh] items-center justify-center p-6 lg:min-h-[700px]">
-              <AuthSuccessCard variant="register" loading={loading || finalizing} title={copy.successTitle} description={copy.successDescription} statusText={copy.successStatus} actions={[{ key: 'go-dashboard', label: copy.goDashboard, primary: true, disabled: finalizing, onClick: () => completeRegistration(from) }, { key: 'complete-profile', label: copy.completeProfile, primary: false, disabled: finalizing, onClick: () => completeRegistration('/profile') }]} />
+              <AuthSuccessCard variant="register" loading={loading || finalizing} title={copy.successTitle} description={copy.successDescription} statusText={sessionFailed
+                ? (isFrench ? 'Compte créé. Autorisez le stockage sur cet appareil puis réessayez.' : 'Account created. Allow storage on this device and try again.')
+                : copy.successStatus} actions={[{ key: 'go-dashboard', label: copy.goDashboard, primary: true, disabled: finalizing, onClick: () => completeRegistration(from) }, { key: 'complete-profile', label: copy.completeProfile, primary: false, disabled: finalizing, onClick: () => completeRegistration('/profile') }]} />
             </div>
           )}
         </section>

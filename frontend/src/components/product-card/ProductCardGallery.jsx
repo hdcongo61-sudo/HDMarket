@@ -410,7 +410,7 @@ function ProductCardGallery({
             src={failed ? PLACEHOLDER_IMAGE : image.src}
             srcSet={failed ? undefined : image.srcSet}
             alt={`${title} — photo ${index + 1} sur ${imageCount}`}
-            className={`h-full w-full select-none object-cover motion-safe:transition-[opacity,transform] duration-200 group-hover:scale-[1.02] ${loaded || failed ? 'blur-0 opacity-100' : 'opacity-0'} ${imageClassName}`}
+            className={`h-full w-full select-none object-contain bg-white motion-safe:transition-[opacity,transform] duration-200  ${loaded || failed ? 'blur-0 opacity-100' : 'opacity-0'} ${imageClassName}`}
             onLoad={() => setImageStatus((previous) => ({ ...previous, [index]: 'loaded' }))}
             onError={() => setImageStatus((previous) => ({ ...previous, [index]: 'error' }))}
             loading={index === currentIndex ? 'eager' : 'lazy'}
@@ -567,7 +567,7 @@ function ProductCardGallery({
               aria-label={`Voir la photo ${index + 1}`}
               aria-current={currentIndex === index ? 'true' : undefined}
             >
-              <img src={image.thumbnail} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" />
+              <img src={image.thumbnail} alt="" className="h-full w-full object-contain bg-white" loading="lazy" decoding="async" />
             </button>
           ))}
           <button

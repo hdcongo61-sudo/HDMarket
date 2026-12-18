@@ -269,6 +269,22 @@ export const buildPhoneCandidates = (phone, phoneCode = '+242') => {
   return Array.from(new Set(candidates.filter(Boolean)));
 };
 
+// Registration and password login must recognize both historical CG storage
+// formats. Keep SMS delivery and password recovery destinations unchanged.
+export const accountPhoneCandidates = (phone, phoneCode = '+242') => {
+  const candidates = buildPhoneCandidates(phone, phoneCode);
+  const normalized = normalizePhone(phone, phoneCode);
+  const match = /^\+2420?([1-9]\d{7})$/.exec(normalized);
+  if (!match) return candidates;
+  const local = match[1];
+  const variants = [normalized, ...candidates, '+2420' + local, '+242' + local,
+    '2420' + local, '242' + local];
+  if (String(phoneCode || '+242').replace(/\D/g, '') === '242') {
+    variants.push('0' + local, local);
+  }
+  return [...new Set(variants)];
+};
+
 export const isCongoBrazzavillePhone = (phone) => {
   const normalized = normalizePhone(phone);
   if (!normalized) return false;

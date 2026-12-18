@@ -248,6 +248,44 @@ const restoreSuspendedProducts = async (userId) => {
   }
 };
 
+// Calendar days in UTC. Compare orders by creation date, including today's partial day.
+export const getCommerceOverview = asyncHandler(async (req, res) => {
+  const requested = String(req.query.countryId || '').trim();
+  if (requested && !mongoose.isObjectIdOrHexString(requested)) {
+    return res.status(400).json({ message: 'Pays invalide.' });
+  }
+  const scope = getAdminCountryFilter(req.user, { countryId: requested });
+  const allowed = scope?.countryId;
+  const ids = allowed ? (allowed.$in || [allowed]) : [];
+  if (requested && allowed && !ids.some(id => String(id) === requested)) {
+    return res.status(403).json({ message: 'Pays non autorisé.' });
+  }
+  const markets = requested ? [requested] : ids;
+  const now = new Date();
+  const start = new Date(now);
+  start.setUTCHours(0, 0, 0, 0);
+  start.setUTCDate(start.getUTCDate() - 59);
+  const rows = await Order.aggregate([
+    { $match: {
+      createdAt: { $gte: start, $lte: now },
+      ...(markets.length ? { countryId: { $in: markets.map(id => new mongoose.Types.ObjectId(id)) } } : {})
+    } },
+    { $group: {
+      _id: {
+        day: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'UTC' } },
+        currency: { $ifNull: ['$currency', { $ifNull: ['$pricingSnapshot.currency', 'XAF'] }] },
+        status: '$status'
+      },
+      count: { $sum: 1 },
+      value: { $sum: '$totalAmount' },
+      paid: { $sum: '$paidAmount' }
+    } },
+    { $project: { _id: 0, day: '$_id.day', currency: '$_id.currency', status: '$_id.status', count: 1, value: 1, paid: 1 } }
+  ]);
+  res.set('Cache-Control', 'private, no-store');
+  res.json({ generatedAt: now, rows });
+});
+
 export const getDashboardStats = asyncHandler(async (req, res) => {
   const now = new Date();
   const thirtyDaysAgo = new Date(now);

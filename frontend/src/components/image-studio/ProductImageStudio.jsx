@@ -110,25 +110,36 @@ const drawWatermark = (ctx, state, width, height) => {
   ctx.restore();
 };
 
+const frameRatio = (image, state) => {
+  const preset = ASPECT_RATIOS.find((item) => item.id === state.aspectRatio)?.value;
+  if (preset || !image?.naturalWidth) return preset || 1;
+  const ratio = image.naturalWidth / image.naturalHeight;
+  return Math.abs(state.rotation % 180) === 90 ? 1 / ratio : ratio;
+};
+
 const renderToCanvas = ({ canvas, image, state, preview = false, backgroundImage = null }) => {
   if (!canvas || !image?.naturalWidth) return;
-  const aspect = ASPECT_RATIOS.find((item) => item.id === state.aspectRatio)?.value || (image.naturalWidth / image.naturalHeight);
+  const quarterTurn = Math.abs(state.rotation % 180) === 90;
+  const aspect = frameRatio(image, state);
   const requestedWidth = preview
     ? Math.min(1200, Math.max(640, (canvas.parentElement?.clientWidth || canvas.clientWidth || 320) * (window.devicePixelRatio || 1)))
     : Number(state.output.width || 1600);
   const width = Math.max(320, Math.round(requestedWidth));
-  const height = Math.max(320, Math.round(width / aspect));
+  const height = Math.max(1, Math.round(width / aspect));
   if (canvas.width !== width) canvas.width = width;
   if (canvas.height !== height) canvas.height = height;
   const ctx = canvas.getContext('2d', { alpha: true });
   ctx.clearRect(0, 0, width, height);
+  if (state.fit === 'contain' && state.background?.id === 'original') {
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, width, height);
+  }
   drawBackground(ctx, width, height, state.background, backgroundImage);
   drawShadow(ctx, state, width, height);
-  const quarterTurn = Math.abs(state.rotation % 180) === 90;
   const naturalWidth = quarterTurn ? image.naturalHeight : image.naturalWidth;
   const naturalHeight = quarterTurn ? image.naturalWidth : image.naturalHeight;
-  const cover = Math.max(width / naturalWidth, height / naturalHeight);
-  const scale = cover * Number(state.zoom || 1);
+  const fitScale = state.fit === 'contain' ? Math.min : Math.max;
+  const scale = fitScale(width / naturalWidth, height / naturalHeight) * Number(state.zoom || 1);
   ctx.save();
   ctx.translate(width / 2 + Number(state.pan?.x || 0) * width / 100, height / 2 + Number(state.pan?.y || 0) * height / 100);
   ctx.rotate(Number(state.rotation || 0) * Math.PI / 180);
@@ -163,7 +174,7 @@ export default function ProductImageStudio({ isOpen, image, images = [], initial
   const [applyScope, setApplyScope] = useState('selected');
   const [draftRestored, setDraftRestored] = useState(false);
   const [capabilities, setCapabilities] = useState(null);
-  const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
+  const [mobilePanelOpen, setMobilePanelOpen] = useState(true);
   const canvasRef = useRef(null);
   const originalCanvasRef = useRef(null);
   const dragRef = useRef(null);
@@ -418,7 +429,7 @@ export default function ProductImageStudio({ isOpen, image, images = [], initial
       return;
     }
     if (operation === 'smart-crop') {
-      change((prev) => ({ ...prev, aspectRatio: '1:1', zoom: Math.max(1.08, prev.zoom), pan: { x: 0, y: 0 }, aiOperations: [...new Set([...(prev.aiOperations || []), operation])] }));
+      change((prev) => ({ ...prev, aspectRatio: '1:1', fit: 'contain', zoom: 1, pan: { x: 0, y: 0 }, aiOperations: [...new Set([...(prev.aiOperations || []), operation])] }));
       return;
     }
     if (operation === 'shadow') {
@@ -544,12 +555,13 @@ export default function ProductImageStudio({ isOpen, image, images = [], initial
   };
 
   if (!isOpen) return null;
+  const previewRatio = frameRatio(workingImage, state);
 
   const renderPanel = () => {
     if (activeTool === 'crop') return <div className="space-y-5">
       <PanelTitle title="Recadrage & cadrage" subtitle="Glissez pour déplacer, pincez avec deux doigts pour zoomer." />
-      <StudioButton className="w-full" icon={ArrowsPointingOutIcon} active={state.aspectRatio === 'free' && state.zoom === 1} onClick={() => change((prev) => ({ ...prev, aspectRatio: 'free', zoom: 1, pan: { x: 0, y: 0 } }))}>Adapter toute la photo</StudioButton>
-      <div className="grid grid-cols-3 gap-2">{ASPECT_RATIOS.map((ratio) => <StudioButton key={ratio.id} active={state.aspectRatio === ratio.id} onClick={() => change((prev) => ({ ...prev, aspectRatio: ratio.id }))}>{ratio.label}</StudioButton>)}</div>
+      {renderFitControls()}
+      <div className="grid grid-cols-3 gap-2">{ASPECT_RATIOS.map((ratio) => <StudioButton key={ratio.id} active={state.aspectRatio === ratio.id} onClick={() => change((prev) => ({ ...prev, aspectRatio: ratio.id, zoom: 1, pan: { x: 0, y: 0 } }))}>{ratio.label}</StudioButton>)}</div>
       <div className="grid grid-cols-3 gap-2">
         <StudioButton icon={ArrowUturnRightIcon} onClick={() => change((prev) => ({ ...prev, rotation: (prev.rotation + 90) % 360 }))}>Tourner</StudioButton>
         <StudioButton icon={ArrowsRightLeftIcon} active={state.flipX} onClick={() => change((prev) => ({ ...prev, flipX: !prev.flipX }))}>Miroir H</StudioButton>
@@ -567,14 +579,25 @@ export default function ProductImageStudio({ isOpen, image, images = [], initial
   };
 
   // Simplified task-based panels for the mobile rail (desktop keeps renderPanel).
+  const renderFitControls = () => (
+      <div className="grid grid-cols-2 gap-2">
+        {['contain', 'cover'].map((fit) => (
+          <StudioButton key={fit} active={state.fit === fit && state.zoom === 1 && !state.pan.x && !state.pan.y}
+            onClick={() => change((prev) => ({ ...prev, fit, zoom: 1, pan: { x: 0, y: 0 } }))}>
+            {fit === 'contain' ? 'Photo entière' : 'Remplir le cadre'}
+          </StudioButton>
+        ))}
+      </div>
+  );
+
   const renderMobilePanel = () => {
     if (activeTool === 'crop') return <div className="space-y-4">
+      {renderFitControls()}
       <div>
         <p className="mb-2 text-xs font-black text-stone-500">Format — <span className="text-[#b94700]">Carré 1:1 recommandé pour la boutique</span></p>
-        <div className="flex flex-wrap gap-2">{ASPECT_RATIOS.map((ratio) => <StudioButton key={ratio.id} active={state.aspectRatio === ratio.id} onClick={() => change((prev) => ({ ...prev, aspectRatio: ratio.id }))}>{ratio.label}{ratio.id === '1:1' ? ' ★' : ''}</StudioButton>)}</div>
+        <div className="flex gap-2 overflow-x-auto [&>button]:shrink-0">{ASPECT_RATIOS.map((ratio) => <StudioButton key={ratio.id} active={state.aspectRatio === ratio.id} onClick={() => change((prev) => ({ ...prev, aspectRatio: ratio.id, zoom: 1, pan: { x: 0, y: 0 } }))}>{ratio.label}{ratio.id === '1:1' ? ' ★' : ''}</StudioButton>)}</div>
       </div>
-      <div className="grid grid-cols-4 gap-2">
-        <StudioButton icon={ArrowsPointingOutIcon} onClick={() => change((prev) => ({ ...prev, aspectRatio: 'free', zoom: 1, pan: { x: 0, y: 0 } }))}>Adapter</StudioButton>
+      <div className="grid grid-cols-3 gap-2">
         <StudioButton icon={ArrowUturnRightIcon} onClick={() => change((prev) => ({ ...prev, rotation: (prev.rotation + 90) % 360 }))}>Tourner</StudioButton>
         <StudioButton icon={ArrowsRightLeftIcon} active={state.flipX} onClick={() => change((prev) => ({ ...prev, flipX: !prev.flipX }))}>Miroir H</StudioButton>
         <StudioButton icon={ArrowsUpDownIcon} active={state.flipY} onClick={() => change((prev) => ({ ...prev, flipY: !prev.flipY }))}>Miroir V</StudioButton>
@@ -623,19 +646,19 @@ export default function ProductImageStudio({ isOpen, image, images = [], initial
       <div className="relative flex min-w-0 flex-1 flex-col bg-[#302d2a]">
         <div className="absolute left-3 top-3 z-10 flex items-center gap-2"><button type="button" onClick={() => setCompare((value) => !value)} className={`min-h-9 rounded-full px-3 text-[11px] font-black shadow ${compare ? 'bg-[#e85d00] text-white' : 'bg-black/55 text-white lg:bg-white/90 lg:text-[#231f1b]'}`}>Avant / Après</button>{draftRestored ? <span className="hidden rounded-full bg-white/90 px-3 py-2 text-[11px] font-bold sm:inline"><CloudIcon className="mr-1 inline h-3.5 w-3.5 text-emerald-600" />Brouillon restauré</span> : null}</div>
         {quality.score > 0 && quality.score < 60 && quality.suggestions?.length ? <button type="button" onClick={() => { setActiveTool('adjust'); setMobilePanelOpen(true); }} className="absolute left-3 top-16 z-10 flex max-w-[80vw] items-center gap-1.5 rounded-full bg-amber-500 px-3 py-2 text-left text-[11px] font-black text-white shadow lg:hidden"><AdjustmentsHorizontalIcon className="h-4 w-4 shrink-0" />{quality.suggestions[0]}</button> : null}
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3 sm:p-8">
-          <div className="relative max-h-full max-w-full overflow-hidden rounded-md bg-[repeating-conic-gradient(#ddd_0_25%,#fff_0_50%)] bg-[length:20px_20px] shadow-sm touch-none" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd}>
-            {compare ? <canvas ref={originalCanvasRef} className="block max-h-full max-w-full lg:max-h-[62vh]" /> : null}<canvas ref={canvasRef} className={`block max-h-full max-w-full lg:max-h-[62vh] ${compare ? 'absolute inset-0 [clip-path:inset(0_0_0_50%)]' : ''}`} />
+        <div style={{ containerType: 'size' }} className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3 sm:p-8">
+          <div style={{ aspectRatio: previewRatio, width: `min(100%, calc(100cqh * ${previewRatio}))` }} className="relative flex max-h-full max-w-full items-center justify-center overflow-hidden rounded-md bg-[repeating-conic-gradient(#ddd_0_25%,#fff_0_50%)] bg-[length:20px_20px] shadow-sm touch-none" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd}>
+            {compare ? <canvas ref={originalCanvasRef} className="block h-full w-full object-contain" /> : null}<canvas ref={canvasRef} className={`block h-full w-full object-contain ${compare ? 'absolute inset-0 [clip-path:inset(0_0_0_50%)]' : ''}`} />
             {compare ? <div className="pointer-events-none absolute inset-y-0 left-1/2 w-0.5 bg-white shadow"><span className="absolute left-1/2 top-1/2 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white shadow"><ViewColumnsIcon className="h-4 w-4" /></span></div> : null}
           </div>
         </div>
-        <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/60 p-1.5 text-white"><button type="button" onClick={() => change((prev) => ({ ...prev, zoom: Math.max(.3, prev.zoom - .1) }))} className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/10"><MagnifyingGlassMinusIcon className="h-4 w-4" /></button><span className="w-12 text-center text-xs font-black">{Math.round(state.zoom * 100)}%</span><button type="button" onClick={() => change((prev) => ({ ...prev, zoom: Math.min(3, prev.zoom + .1) }))} className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/10"><MagnifyingGlassPlusIcon className="h-4 w-4" /></button></div>
-        {images.length > 1 ? <div className="flex gap-2 overflow-x-auto px-3 pb-2 [scrollbar-width:none] lg:hidden">{images.map((item, index) => <button key={item?.url || item?.name || index} type="button" onClick={() => setSelectedIndex(index)} className={`h-11 w-11 shrink-0 overflow-hidden rounded-xl border-2 bg-white shadow-sm ${selectedIndex === index ? 'border-[#e85d00]' : 'border-white'}`}><img src={resolveSource(item)} alt={`Photo ${index + 1}`} className="h-full w-full object-cover" /></button>)}</div> : null}
+        <div className="mx-auto mb-2 flex shrink-0 items-center gap-2 rounded-full bg-black/60 p-1.5 text-white"><button type="button" aria-label="Zoom arrière" onClick={() => change((prev) => ({ ...prev, zoom: Math.max(.3, prev.zoom - .1) }))} className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/10"><MagnifyingGlassMinusIcon className="h-4 w-4" /></button><span className="w-12 text-center text-xs font-black">{Math.round(state.zoom * 100)}%</span><button type="button" aria-label="Zoom avant" onClick={() => change((prev) => ({ ...prev, zoom: Math.min(3, prev.zoom + .1) }))} className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/10"><MagnifyingGlassPlusIcon className="h-4 w-4" /></button></div>
+        {images.length > 1 ? <div className="flex gap-2 overflow-x-auto px-3 pb-2 [scrollbar-width:none] lg:hidden">{images.map((item, index) => <button key={item?.url || item?.name || index} type="button" onClick={() => setSelectedIndex(index)} className={`h-11 w-11 shrink-0 overflow-hidden rounded-xl border-2 bg-white shadow-sm ${selectedIndex === index ? 'border-[#e85d00]' : 'border-white'}`}><img src={resolveSource(item)} alt={`Photo ${index + 1}`} className="h-full w-full object-contain" /></button>)}</div> : null}
       </div>
       <aside className="hidden w-[360px] shrink-0 overflow-y-auto border-l border-[#e2dcd2] bg-[#faf8f5] p-5 lg:block">{renderPanel()}</aside>
     </div>
     <div className="border-t border-[#e8e1d8] bg-white pb-[env(safe-area-inset-bottom)] shadow-sm lg:hidden">
-      {mobilePanelOpen && activeMobileTool ? <div className="max-h-[45dvh] overflow-y-auto bg-[#faf8f5] px-4 pb-4 pt-3">
+      {mobilePanelOpen && activeMobileTool ? <div className="max-h-[32dvh] overflow-y-auto bg-[#faf8f5] px-4 pb-4 pt-3">
         <div className="mb-3 flex items-center justify-between">
           <span className="text-sm font-black">{activeMobileTool.label}</span>
           <button type="button" onClick={() => setMobilePanelOpen(false)} className="flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-sm" aria-label="Réduire les outils"><ChevronDownIcon className="h-5 w-5" /></button>
@@ -652,7 +675,7 @@ export default function ProductImageStudio({ isOpen, image, images = [], initial
       </div>
     </div>
     <footer className="hidden min-h-14 items-center gap-3 border-t border-[#e2dcd2] bg-white px-3 pb-[env(safe-area-inset-bottom)] sm:px-5 lg:flex">
-      {images.length > 1 ? <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto py-2">{images.map((item, index) => <button key={item?.url || item?.name || index} type="button" onClick={() => setSelectedIndex(index)} className={`h-11 w-11 shrink-0 overflow-hidden rounded-lg border-2 ${selectedIndex === index ? 'border-[#e85d00]' : 'border-transparent'}`}><img src={resolveSource(item)} alt={`Photo ${index + 1}`} className="h-full w-full object-cover" /></button>)}</div> : <div className="flex-1 text-xs font-bold text-stone-500"><PhotoIcon className="mr-1 inline h-4 w-4" />Photo {selectedIndex + 1}</div>}
+      {images.length > 1 ? <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto py-2">{images.map((item, index) => <button key={item?.url || item?.name || index} type="button" onClick={() => setSelectedIndex(index)} className={`h-11 w-11 shrink-0 overflow-hidden rounded-lg border-2 ${selectedIndex === index ? 'border-[#e85d00]' : 'border-transparent'}`}><img src={resolveSource(item)} alt={`Photo ${index + 1}`} className="h-full w-full object-contain" /></button>)}</div> : <div className="flex-1 text-xs font-bold text-stone-500"><PhotoIcon className="mr-1 inline h-4 w-4" />Photo {selectedIndex + 1}</div>}
       <select value={applyScope} onChange={(event) => setApplyScope(event.target.value)} className="min-h-11 rounded-xl border border-[#e2dcd2] bg-white px-3 text-xs font-bold"><option value="selected">Image sélectionnée</option><option value="all">Toutes les images</option><option value="product">Produit entier</option></select>
       <button type="button" onClick={() => dispatch({ type: 'RESET', payload: initialState })} className="hidden min-h-11 rounded-xl px-3 text-xs font-bold text-red-700 sm:block">Réinitialiser</button>
     </footer>

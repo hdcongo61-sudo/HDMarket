@@ -72,6 +72,7 @@ export const createInitialImageStudioState = (overrides = {}) => ({
   // Keep the complete camera photo visible initially. Sellers can opt into a
   // marketplace crop after they have checked the composition.
   aspectRatio: 'free',
+  fit: 'contain',
   rotation: 0,
   flipX: false,
   flipY: false,
@@ -148,7 +149,8 @@ export const applyPreset = (state, name) => ({
 export const applySmartOptimization = (state, shopName = '') => ({
   ...state,
   aspectRatio: '1:1',
-  zoom: Math.max(1.08, state.zoom),
+  fit: 'contain',
+  zoom: 1,
   pan: { x: 0, y: 0 },
   preset: 'Studio',
   adjustments: { ...state.adjustments, exposure: 7, contrast: 7, shadows: 10, vibrance: 8, sharpness: 22 },

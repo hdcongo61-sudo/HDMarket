@@ -8,6 +8,7 @@ import { upload } from '../utils/upload.js';
 import { idempotencyMiddleware } from '../middlewares/idempotencyMiddleware.js';
 import {
   getDashboardStats,
+  getCommerceOverview,
   listUsers,
   updateUserAccountType,
   getUserAccountTypeHistory,
@@ -294,6 +295,8 @@ router.post(
 );
 
 // Stats endpoint - accessible by admin, manager, founder, or users with payment verification access
+router.get('/commerce-overview', requireRole(['admin', 'manager', 'founder']), getCommerceOverview);
+
 router.get('/stats', protect, (req, res, next) => {
   const isAdminManagerOrFounder = ['admin', 'manager', 'founder'].includes(req.user?.role);
   const canVerifyPayments = req.user?.canVerifyPayments === true;

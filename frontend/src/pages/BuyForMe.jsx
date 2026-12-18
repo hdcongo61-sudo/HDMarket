@@ -1,3 +1,4 @@
+import FormSteps from '../components/FormSteps';
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { ArrowPathIcon, BuildingStorefrontIcon, CubeIcon, CurrencyDollarIcon, MapPinIcon, MinusIcon, PhotoIcon, PlusIcon, ReceiptPercentIcon, ShoppingBagIcon, TruckIcon, UserIcon, XMarkIcon } from '@heroicons/react/24/outline';
@@ -308,7 +309,7 @@ export default function BuyForMe() {
 
   return (
     <div>
-      <nav className="shop-steps" aria-label="Étapes de la demande">{['Ma liste', 'Livraison', 'Vérification'].map((label, index) => <button key={label} type="button" disabled={index > step} aria-current={step === index ? 'step' : undefined} onClick={() => setStep(index)}><span>{index + 1}</span>{label}</button>)}</nav>
+      <FormSteps labels={["Ma liste", "Livraison", "Vérification"]} current={step} onChange={setStep} label="Étapes de la demande" />
       <div className="mb-6"><p className="shop-eyebrow">Étape {step + 1} sur 3</p><h1 ref={titleRef} tabIndex={-1} className="mt-2">{['Qu’est-ce qu’on vous achète ?', 'Où vous retrouver ?', 'Tout est prêt ?'][step]}</h1><p className="shop-muted mt-2">{['Ajoutez vos articles et choisissez votre budget. Un magasin par demande.', 'Une adresse précise et un repère aident votre livreur.', 'Vérifiez votre liste, les frais et le total avant de payer.'][step]}</p></div>
       {sourceError ? <p role="alert" className="shop-error mb-4">{sourceError} <Link to="/buy-for-me/new" className="underline">Créer une nouvelle liste</Link></p> : null}
       {sourceNotice ? <p role="status" className="shop-note mb-4">{sourceNotice}</p> : null}

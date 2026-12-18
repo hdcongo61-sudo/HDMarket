@@ -195,6 +195,19 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
 
   // États
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const menuDialogRef = useRef(null);
+  useEffect(() => {
+    const dialog = menuDialogRef.current;
+    if (!isMenuOpen || !dialog) return;
+    dialog.showModal();
+    const desktop = window.matchMedia('(min-width: 768px)');
+    const closeOnDesktop = () => { if (desktop.matches) setIsMenuOpen(false); };
+    desktop.addEventListener('change', closeOnDesktop);
+    return () => {
+      desktop.removeEventListener('change', closeOnDesktop);
+      dialog.close();
+    };
+  }, [isMenuOpen]);
 
   // Let interested pages react to the mobile menu opening/closing
   // (e.g. /videos pauses playback while the menu covers it).
@@ -709,7 +722,7 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
     { id: 'videos', label: 'Vidéos', path: '/videos', icon: FilmIcon, badge: null, visible: productVideosEnabled, order: 1 },
     { id: 'favorites', label: t('nav.favorites', 'Favoris'), path: '/favorites', icon: HeartIcon, badge: favoritesCount, visible: true, order: 2 },
     { id: 'cart', label: t('nav.cart', 'Panier'), path: '/cart', icon: ShoppingCartIcon, badge: cartCount, visible: true, order: 3 },
-    { id: 'menu', label: t('nav.menu', 'Bars3Icon'), path: null, icon: Bars3Icon, badge: adminPendingTotal, visible: true, order: 4, isButton: true },
+    { id: 'menu', label: t('nav.menu', 'Menu'), path: null, icon: Bars3Icon, badge: adminPendingTotal, visible: true, order: 4, isButton: true },
     // Additional items for expanded view
     { id: 'shops', label: t('nav.shops', 'Boutiques'), path: '/shops/verified', icon: BuildingStorefrontIcon, badge: null, visible: true, order: 5 },
     { id: 'profile', label: t('nav.profile', 'Profil'), path: '/profile', icon: UserIcon, badge: null, visible: user ? true : false, order: 6 },
@@ -765,6 +778,18 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
   });
   const primaryItems = navItems.filter(item => item.visible && item.order < 5).sort((a, b) => a.order - b.order);
   const secondaryItems = navItems.filter(item => item.visible && item.order >= 5).sort((a, b) => a.order - b.order);
+
+  const createListingPath = '/seller/products?create=1';
+  const sellLink = user ? { to: createListingPath } : { to: '/login', state: { from: createListingPath } };
+  const closeNavigation = () => {
+    setIsMenuOpen(false);
+    setBottomBarExpanded(false);
+  };
+  if (sellingEnabled) {
+    const favoriteIndex = primaryItems.findIndex((item) => item.id === 'favorites');
+    if (favoriteIndex >= 0) secondaryItems.unshift(...primaryItems.splice(favoriteIndex, 1));
+    primaryItems.splice(2, 0, { id: 'sell', label: t('nav.sell', 'Vendre'), icon: PlusIcon });
+  }
 
   // Bottom bar swipe gesture handlers
   const handleBottomBarTouchStart = (e) => {
@@ -4090,9 +4115,9 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
               )}
 
               {/* Vendre Button */}
-              {user && sellingEnabled && (
+              {sellingEnabled && (
                 <Link
-                  to="/seller/products"
+                  {...sellLink}
                   className="hd-soft-button ml-auto flex items-center gap-2 px-4 py-2 text-sm font-bold"
                 >
                   <PlusIcon className="h-4 w-4" />
@@ -4105,17 +4130,64 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
 
       </nav>
 
-      {/* === MENU MOBILE OVERLAY ===
-          z-[45]: above every page's sticky header / bottom CTA (they top out
-          at z-40), below the top nav (z-50) so the menu button stays tappable. */}
       {isMenuOpen && (
-        <div
-          className="md:hidden fixed inset-0 z-[45] bg-stone-950/30"
-          style={{ paddingTop: home || pageSearch ? 'calc(env(safe-area-inset-top, 0px) + 69px)' : 'calc(env(safe-area-inset-top, 0px) + 129px)' }}
+        <dialog
+          ref={menuDialogRef}
+          aria-label={t('nav.menu', 'Menu')}
+          onCancel={() => setIsMenuOpen(false)}
+          onClick={(event) => { if (event.target === event.currentTarget) setIsMenuOpen(false); }}
+          className="fixed inset-0 m-0 h-[100dvh] max-h-none w-full max-w-none border-0 bg-transparent p-0 backdrop:bg-stone-950/50"
         >
-          <div className="hd-mobile-menu-sheet mx-3 h-[calc(100%-0.75rem)] overflow-hidden rounded-2xl border border-[#e2dcd2] bg-stone-100 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
-            <div className="hd-mobile-menu-list h-full space-y-1 overflow-y-auto px-3 py-3 pb-32">
+          <div className="hd-mobile-menu-sheet flex h-full w-[min(92vw,390px)] flex-col overflow-hidden bg-stone-50 shadow-xl dark:bg-neutral-950">
+            <div className="flex shrink-0 items-center justify-between border-b border-stone-200 px-4 pb-2 pt-[max(8px,env(safe-area-inset-top))] dark:border-neutral-800">
+              <h2 className="text-lg font-black text-stone-900 dark:text-white">Menu</h2>
+              <button type="button" aria-label="Fermer le menu" onClick={() => setIsMenuOpen(false)} className="grid h-11 w-11 place-items-center rounded-full text-stone-700 dark:text-white">
+                <XMarkIcon className="h-6 w-6" />
+              </button>
+            </div>
+            <div className="hd-mobile-menu-list min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-3 py-3 pb-[max(24px,env(safe-area-inset-bottom))]">
+              {sellingEnabled && (
+                <div className="mb-3 rounded-2xl bg-gradient-to-br from-orange-600 to-orange-800 p-1 text-white">
+                  <Link {...sellLink} onClick={closeNavigation} className="flex min-h-20 items-center gap-3 rounded-xl from-[#e85d00] px-3 text-white">
+                    <CameraIcon className="h-7 w-7 shrink-0" />
+                    <span className="flex-1"><strong className="block">Vendre un article</strong>
+                      <span className="text-xs">Ajoutez vos photos et fixez votre prix</span>
+                    </span>
+                    <ChevronRightIcon className="h-5 w-5" />
+                  </Link>
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2 pb-2 text-sm">
+              {/* Actions communes */}
+              <NavLink
+                to="/favorites"
+                onClick={() => setIsMenuOpen(false)}
+                className="relative flex min-h-12 items-center justify-center gap-2 px-2 py-3 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 font-medium hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+              >
+                <HeartIcon className="h-5 w-5" />
+                {t('nav.favorites', 'Favoris')}
+                {favoritesCount > 0 && (
+                  <span className="ml-auto bg-neutral-500 text-white text-xs font-bold px-2 py-1 rounded-full">
+                    {favoritesCount}
+                  </span>
+                )}
+              </NavLink>
 
+              <NavLink
+                to="/cart"
+                onClick={() => setIsMenuOpen(false)}
+                className="relative flex min-h-12 items-center justify-center gap-2 px-2 py-3 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 font-medium hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+              >
+                <ShoppingCartIcon className="h-5 w-5" />
+                {t('nav.cart', 'Panier')}
+                {cartCount > 0 && (
+                  <span className="ml-auto bg-black text-white text-xs font-bold px-2 py-1 rounded-full">
+                    {cartCount}
+                  </span>
+                )}
+              </NavLink>
+
+              </div>
               {/* UserIcon avatar / profile card */}
               {user ? (
                 <Link
@@ -4161,6 +4233,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                 className="flex min-h-11 items-center rounded-xl px-4 font-semibold text-orange-800">
                 Suivre ma commande
               </Link>}
+              <h3 className="px-4 pb-1 pt-4 text-xs font-bold uppercase tracking-wider text-stone-500">Explorer</h3>
               {/* Navigation principale mobile */}
               <NavLink
                 to="/"
@@ -4733,35 +4806,6 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                 </>
               )}
 
-              {/* Actions communes */}
-              <NavLink
-                to="/favorites"
-                onClick={() => setIsMenuOpen(false)}
-                className="relative flex items-center gap-3 px-4 py-3 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 font-medium hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
-              >
-                <HeartIcon className="h-5 w-5" />
-                {t('nav.favorites', 'Favoris')}
-                {favoritesCount > 0 && (
-                  <span className="ml-auto bg-neutral-500 text-white text-xs font-bold px-2 py-1 rounded-full">
-                    {favoritesCount}
-                  </span>
-                )}
-              </NavLink>
-
-              <NavLink
-                to="/cart"
-                onClick={() => setIsMenuOpen(false)}
-                className="relative flex items-center gap-3 px-4 py-3 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 font-medium hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
-              >
-                <ShoppingCartIcon className="h-5 w-5" />
-                {t('nav.cart', 'Panier')}
-                {cartCount > 0 && (
-                  <span className="ml-auto bg-black text-white text-xs font-bold px-2 py-1 rounded-full">
-                    {cartCount}
-                  </span>
-                )}
-              </NavLink>
-
               {/* Authentification mobile */}
               {!user ? (
                 <div className="grid grid-cols-2 gap-3 pt-4 border-t border-gray-200 dark:border-gray-800">
@@ -4796,7 +4840,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
               )}
             </div>
           </div>
-        </div>
+        </dialog>
       )}
 
       {/* BARRE DE NAVIGATION FIXE MOBILE - DESIGN MODERNE ET AMÉLIORÉE */}
@@ -4821,9 +4865,9 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
               setBottomBarExpanded((expanded) => !expanded);
               triggerHaptic('medium');
             }}
-            className="absolute -top-3 left-1/2 z-10 grid h-7 w-7 -translate-x-1/2 place-items-center rounded-full border border-[#e2dcd2] bg-white text-[#e85d00] shadow-sm transition hover:bg-[#fff2e6] dark:border-neutral-700 dark:bg-neutral-950"
+            className="absolute -top-7 right-3 z-10 grid h-8 w-10 place-items-center rounded-full border border-[#e2dcd2] bg-white text-[#e85d00] shadow-sm transition hover:bg-[#fff2e6] dark:border-neutral-700 dark:bg-neutral-950"
           >
-            {bottomBarExpanded ? <ChevronDownIcon className="h-4 w-4" /> : <ChevronUpIcon className="h-4 w-4 animate-bounce" />}
+            {bottomBarExpanded ? <ChevronDownIcon className="h-4 w-4" /> : <ChevronUpIcon className="h-4 w-4" />}
           </button>
         )}
 
@@ -4835,6 +4879,17 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
               const badge = item.badge || 0;
               const isActive = location.pathname === item.path;
 
+              if (item.id === 'sell') {
+                return (
+                  <Link key={item.id} {...sellLink} onClick={closeNavigation}
+                    className="flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-extrabold text-orange-800 dark:text-orange-300">
+                    <span className="grid h-8 w-12 place-items-center rounded-xl bg-orange-600 text-white shadow-sm">
+                      <PlusIcon className="h-6 w-6" strokeWidth={2.5} />
+                    </span>
+                    {item.label}
+                  </Link>
+                );
+              }
               if (item.isButton) {
                 return (
                   <button

@@ -65,6 +65,8 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          // The lazy-route loader is also needed at startup. Keep it out of optional PDF bundles.
+          if (id === '\0vite/preload-helper.js') return 'route-loader';
           if (!id.includes('node_modules')) return undefined;
           if (id.includes('exceljs')) return 'vendor-exceljs';
           if (id.includes('xlsx')) return 'vendor-xlsx';

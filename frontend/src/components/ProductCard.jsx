@@ -775,7 +775,7 @@ function ProductCard({
                   src={imageError ? PLACEHOLDER_IMAGE : primaryImage}
                   srcSet={imageError ? undefined : primaryImageSrcSet}
                   alt={p.title}
-                  className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+                  className="h-full w-full object-contain bg-white"
                   onLoad={() => setImageLoaded(true)}
                   onError={() => setImageError(true)}
                   loading={priority ? "eager" : "lazy"}

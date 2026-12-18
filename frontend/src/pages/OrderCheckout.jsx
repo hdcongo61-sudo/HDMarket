@@ -1,3 +1,5 @@
+import { paymentPreview } from '../utils/paymentPreview';
+import FormSteps from '../components/FormSteps';
 import { PLACEHOLDER_IMAGE } from '../utils/placeholderImage';
 import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
@@ -108,6 +110,12 @@ function OrderCheckoutContent() {
   const location = useLocation();
   const groupBuyId = location.state?.groupBuyId || savedDraft.groupBuyId || '';
   const [step, setStep] = useState(0);
+  const [paymentBusy, setPaymentBusy] = useState(false);
+  const paymentRef = React.useRef(null);
+  const editPayment = () => {
+    paymentRef.current?.focus({ preventScroll: true });
+    paymentRef.current?.scrollIntoView({ block: 'start' });
+  };
   const progressRef = React.useRef(null);
   const steps = [t('checkout.delivery', 'Livraison'), t('checkout.summary', 'Résumé'), t('checkout.title', 'Paiement')];
 
@@ -122,7 +130,8 @@ function OrderCheckoutContent() {
 
   const [payments, setPayments] = useState({});
   const [pointsToRedeem, setPointsToRedeem] = useState(0);
-  const [paymentPercent, setPaymentPercent] = useState(savedDraft.paymentPercent || 100);
+  const [chosenPercent, setPaymentPercent] = useState(Number(savedDraft.paymentPercent) || 100);
+  const paymentPercent = escrowPaymentChoices.includes(chosenPercent) ? chosenPercent : 100;
   const [promoStates, setPromoStates] = useState({});
   const [promoLoadingBySeller, setPromoLoadingBySeller] = useState({});
   const [loading, setLoading] = useState(false);
@@ -432,9 +441,18 @@ function OrderCheckoutContent() {
     return Number(deliveryFeePreviewTotal || 0);
   }, [deliveryMode, hasFreeDelivery, deliveryFeePreviewTotal]);
 
-  const deliveryEstimatePending = deliveryMode === 'DELIVERY' &&
-    !hasFreeDelivery &&
+  const deliveryPending = deliveryMode === 'DELIVERY' &&
     Object.values(deliveryPreviewBySeller).some((entry) => entry.pending);
+  const deliveryEstimatePending = !hasFreeDelivery && deliveryPending;
+  const previewPayment = (percent) => {
+    const amount = paymentPreview(percent, {
+      subtotal: checkoutSubtotal,
+      deliveryFee: deliveryMode === 'DELIVERY' ? deliveryFeePreviewTotal : 0,
+      deliveryPending,
+      freeOnFull: fullPaymentPromotionEnabled && fullPaymentFreeDeliveryEnabled
+    });
+    return amount === null ? 'À confirmer' : formatCurrency(amount);
+  };
 
   const checkoutTotalWithDelivery = useMemo(
     () =>
@@ -968,7 +986,7 @@ function OrderCheckoutContent() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (loading) return;
+    if (loading || paymentBusy || (step === 2 && paysWithPawaPay)) return;
     if (!items.length) {
       setError('Votre panier est vide.');
       return;
@@ -1550,7 +1568,7 @@ function OrderCheckoutContent() {
   }
 
   return (
-    <div className="hd-order-flow hd-commerce-shell min-h-screen bg-[#f5f5f5] pb-28 dark:bg-black lg:pb-8">
+    <div className="hd-order-flow hd-commerce-shell min-h-screen bg-[#f5f5f5] pb-56 dark:bg-black lg:pb-8">
       <div className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:px-5 sm:py-6 lg:px-8">
       <header className="flex min-h-[64px] items-center gap-3 rounded-2xl border border-[#e2dcd2] bg-white px-3 shadow-sm sm:px-5">
           <Link
@@ -1575,25 +1593,11 @@ function OrderCheckoutContent() {
         </div>
       )}
 
-      <nav ref={progressRef} tabIndex={-1} aria-label={steps[step]}
-        className="flex scroll-mt-24 gap-2 rounded-2xl bg-white p-2 shadow-sm">
-        {steps.map((label, index) => (
-          <button key={index} type="button" disabled={loading || index >= step}
-            aria-current={index === step ? 'step' : undefined}
-            onClick={() => changeStep(index)}
-            className={`flex min-h-12 flex-1 items-center justify-center gap-1 rounded-xl text-xs font-bold sm:gap-2 sm:text-sm ${
-              index === step ? 'bg-orange-50 text-orange-800' : index < step ? 'text-emerald-700 hover:bg-emerald-50' : 'text-slate-500'
-            }`}>
-            <span className="grid h-5 w-5 place-items-center rounded-full border border-current">
-              {index < step ? '✓' : index + 1}
-            </span>
-            {label}
-          </button>
-        ))}
-      </nav>
+      <FormSteps navRef={progressRef} labels={steps} current={step} label={t('checkout.steps', 'Étapes de la commande')}
+        disabled={loading || paymentBusy} onChange={changeStep} />
       <div className="mx-auto max-w-3xl space-y-4">
         {step > 0 && (
-          <button type="button" disabled={loading} onClick={() => changeStep(step - 1)}
+          <button type="button" disabled={loading || paymentBusy} onClick={() => changeStep(step - 1)}
             className="inline-flex items-center gap-2 py-2 text-sm font-bold text-slate-700">
             <ArrowLeftIcon className="h-4 w-4" /> {steps[step - 1]}
           </button>
@@ -1673,53 +1677,6 @@ function OrderCheckoutContent() {
                 {formatCurrency(summaryOrderTotal)}
               </span>
             </div>
-            {isPawaPayPayment && !isInstallmentPayment && (
-              <div className="rounded-2xl bg-[#231f1b] px-5 py-4 text-white shadow-sm">
-                <p className="text-[10px] font-black uppercase tracking-[0.18em] text-white/50">Paiement</p>
-                <p className="mt-1.5 text-lg font-black text-white">
-                  {t('checkout.paymentPercent', 'Combien payer maintenant ?')}
-                </p>
-                <p className="mt-2 text-[32px] font-black leading-none tracking-tight text-white">
-                  {formatCurrency(pawaPayRequiredAmount)}
-                </p>
-                <div className="mt-3 grid grid-cols-3 gap-2">
-                  {escrowPaymentChoices.map((percent) => (
-                    <button
-                      key={percent}
-                      type="button"
-                      onClick={() => setPaymentPercent(percent)}
-                      aria-pressed={paymentPercent === percent}
-                      className={`min-h-[58px] rounded-xl border px-1.5 text-sm font-black transition ${
-                        paymentPercent === percent
-                          ? 'border-white bg-white text-[#231f1b]'
-                          : 'border-white/25 text-white/80 hover:border-white/60'
-                      }`}
-                    >
-                      <span className="block">{percent}%</span>
-                      <span className={`mt-0.5 block text-[10px] font-bold ${paymentPercent === percent ? 'text-[#6b6459]' : 'text-white/60'}`}>
-                        {deliveryEstimatePending
-                          ? 'À confirmer'
-                          : formatCurrency(Math.round((Number(checkoutTotalWithDelivery || 0) * percent) / 100))}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                <p className="mt-2 text-[11px] font-semibold text-white/60">
-                  {deliveryEstimatePending
-                    ? 'Choisissez votre adresse pour afficher le montant exact.'
-                    : 'Le montant affiché est celui débité maintenant. Le solde reste visible ci-dessous.'}
-                </p>
-                <p className="mt-2 text-xs font-semibold text-white/70">
-                  {paymentPercent >= 100
-                    ? hasFreeDelivery && deliveryMode === 'DELIVERY'
-                      ? t('checkout.paymentPercentFullHint', 'Paiement intégral — livraison offerte.')
-                      : t('checkout.fullPayment', 'Paiement intégral')
-                    : `${t('checkout.remaining', 'Reste à payer')} : ${formatCurrency(pawaPayRemainingAmount)} ${
-                        deliveryMode === 'PICKUP' ? 'au retrait en boutique' : 'à la livraison'
-                      } (${deliveryEstimatePending ? 'hors frais de livraison à confirmer' : 'frais de livraison inclus'}).`}
-                </p>
-              </div>
-            )}
             {deliveryMode === 'DELIVERY' && (
               <div className="flex items-center justify-between px-1 py-1">
                 <span className="text-base font-bold text-[#6b6459]">{t('checkout.delivery', 'Livraison')}</span>
@@ -1912,6 +1869,9 @@ function OrderCheckoutContent() {
             </div>
 
             {step === 2 && <>
+            <fieldset ref={paymentRef} disabled={loading || paymentBusy} tabIndex={-1}
+              aria-label={t('checkout.paymentMode', 'Mode de paiement')}
+              className="min-w-0 scroll-mt-24 space-y-3 rounded-2xl focus:ring-2 focus:ring-orange-600">
             {paymentModeCards.length > 0 && (
               <div className="rounded-2xl border border-[#eee8e0] bg-white p-4 shadow-sm">
                 <h3 className="mb-3 text-[15px] font-black text-[#231f1b]">
@@ -1932,7 +1892,7 @@ function OrderCheckoutContent() {
                       <button
                         key={option.id}
                         type="button"
-                        onClick={() => setPaymentMode(option.id)}
+                        onClick={() => { setError(''); setPaymentMode(option.id); }}
                         className={`group flex min-h-16 items-center gap-3 rounded-[14px] border-[1.5px] px-3.5 py-2.5 text-left transition active:scale-[0.985] ${selected ? 'border-[#e85d00] bg-[#fff7f0]' : 'border-[#e2dcd2] bg-white hover:border-[#c9c1b4]'}`}
                         role="radio"
                         aria-checked={selected}
@@ -1945,7 +1905,9 @@ function OrderCheckoutContent() {
                           <span className="mt-0.5 block text-[11.5px] font-semibold leading-4 text-[#8a8378]">{option.subtitle}</span>
                         </span>
                         <span className="shrink-0 text-right">
-                          <strong className="block text-[15px] font-black text-[#0a0a0a]">{option.amountDisplay || formatCurrency(option.amount)}</strong>
+                          <strong className="block text-[15px] font-black text-[#0a0a0a]">{option.id === PAYMENT_MODES.PAWAPAY
+                            ? previewPayment(paymentPercent)
+                            : option.amountDisplay || formatCurrency(option.amount)}</strong>
                           {selectionNote ? (
                             <span className="mt-0.5 block text-[10px] font-bold text-[#047857]">{selectionNote}</span>
                           ) : null}
@@ -1968,6 +1930,52 @@ function OrderCheckoutContent() {
               </div>
             )}
 
+            {isPawaPayPayment && !isInstallmentPayment && (
+              <div className="rounded-2xl bg-[#231f1b] px-5 py-4 text-white shadow-sm">
+                <p className="text-[10px] font-black uppercase tracking-[0.18em] text-white/50">Paiement</p>
+                <p className="mt-1.5 text-lg font-black text-white">
+                  {t('checkout.paymentPercent', 'Combien payer maintenant ?')}
+                </p>
+                <p className="mt-2 text-[32px] font-black leading-none tracking-tight text-white">
+                  {previewPayment(paymentPercent)}
+                </p>
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  {escrowPaymentChoices.map((percent) => (
+                    <button
+                      key={percent}
+                      type="button"
+                      onClick={() => { setError(''); setPaymentPercent(percent); }}
+                      aria-pressed={paymentPercent === percent}
+                      className={`min-h-[58px] rounded-xl border px-1.5 text-sm font-black transition ${
+                        paymentPercent === percent
+                          ? 'border-white bg-white text-[#231f1b]'
+                          : 'border-white/25 text-white/80 hover:border-white/60'
+                      }`}
+                    >
+                      <span className="block">{percent}%</span>
+                      <span className={`mt-0.5 block text-[10px] font-bold ${paymentPercent === percent ? 'text-[#6b6459]' : 'text-white/60'}`}>
+                        {previewPayment(percent)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-2 text-[11px] font-semibold text-white/60">
+                  {deliveryEstimatePending
+                    ? 'Choisissez votre adresse pour afficher le montant exact.'
+                    : 'Le montant affiché est celui débité maintenant. Le solde reste visible ci-dessous.'}
+                </p>
+                <p className="mt-2 text-xs font-semibold text-white/70">
+                  {paymentPercent >= 100
+                    ? hasFreeDelivery && deliveryMode === 'DELIVERY'
+                      ? t('checkout.paymentPercentFullHint', 'Paiement intégral — livraison offerte.')
+                      : t('checkout.fullPayment', 'Paiement intégral')
+                    : `${t('checkout.remaining', 'Reste à payer')} : ${formatCurrency(pawaPayRemainingAmount)} ${
+                        deliveryMode === 'PICKUP' ? 'au retrait en boutique' : 'à la livraison'
+                      } (${deliveryEstimatePending ? 'hors frais de livraison à confirmer' : 'frais de livraison inclus'}).`}
+                </p>
+              </div>
+            )}
+            </fieldset>
             <RewardPointsRedeemBox
               orderSubtotal={Number(totals.subtotal || 0)}
               singleSeller={sellerGroups.length === 1}
@@ -1984,6 +1992,7 @@ function OrderCheckoutContent() {
                     <div className="mt-3 grid grid-cols-2 gap-2">
                   {!pawaPayOnlyMode && <button
                     type="button"
+                    disabled={loading || paymentBusy}
                     onClick={() => setInstallmentPaymentMethod('mobile_money')}
                     className={`rounded-2xl border px-3 py-3 text-left transition ${
                       installmentPaymentMethod === 'mobile_money'
@@ -1997,6 +2006,7 @@ function OrderCheckoutContent() {
                   </button>}
                   <button
                     type="button"
+                    disabled={loading || paymentBusy}
                     onClick={() => setInstallmentPaymentMethod('pawapay')}
                     className={`rounded-2xl border px-3 py-3 text-left transition ${
                       installmentPaymentMethod === 'pawapay'
@@ -2405,23 +2415,37 @@ function OrderCheckoutContent() {
             <p className="text-sm leading-6 text-neutral-700">
               Avant de confirmer, consultez les <Link to="/conditions-vente" target="_blank" rel="noopener" className="font-bold text-[#9a3412] underline">conditions de vente</Link> et les <Link to="/retours-remboursements" target="_blank" rel="noopener" className="font-bold text-[#9a3412] underline">conditions de retour et remboursement</Link> (nouvel onglet). Vos droits légaux restent applicables.
             </p>
-            <div className="hidden lg:block">
+            <div className="fixed inset-x-0 bottom-0 z-40 max-h-[50dvh] overflow-y-auto border-t border-stone-200 bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 shadow-lg lg:static lg:max-h-none lg:rounded-2xl lg:border lg:shadow-none">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div aria-live="polite" className="min-w-0 text-sm font-bold text-stone-900">
+                  {isPawaPayPayment ? 'PawaPay · ' + paymentPercent + '%' : summaryPrimaryPaymentLabel}
+                  {!paysWithPawaPay && !isSponsorPayment && <p>{formatCurrency(summaryPaidAmount)}</p>}
+                  {!deliveryEstimatePending && summaryRemainingAmount > 0 && (
+                    <p className="text-xs font-medium text-stone-600">{t('checkout.remaining', 'Reste à payer')} · {formatCurrency(summaryRemainingAmount)}</p>
+                  )}
+                </div>
+                <button type="button" disabled={loading || paymentBusy} onClick={editPayment}
+                  className="min-h-11 shrink-0 rounded-xl bg-orange-50 px-3 text-sm font-bold text-orange-800">
+                  {t('checkout.editPayment', 'Modifier')}
+                </button>
+              </div>
               {paysWithPawaPay ? (
                 <PawaPayButton
                   amount={Math.max(10, Math.ceil(pawaPayRequiredAmount))}
                   purpose={isInstallmentPayment ? 'INSTALLMENT_FUNDING' : 'CHECKOUT_FUNDING'}
                   actionContext={pawaPayActionContext}
                   returnPath="/orders/checkout"
+                  onBusyChange={setPaymentBusy}
                   onResult={handlePawaPayResult}
-                  disabled={deliveryEstimatePending}
+                  disabled={loading || deliveryEstimatePending}
                   label={deliveryEstimatePending ? 'Total à confirmer' : 'Confirmer et payer avec PawaPay'}
                   onBeforeStart={validatePawaPayCheckout}
-                  className="rounded-2xl px-8 py-5 text-lg sm:text-xl"
+                  className="w-full rounded-2xl px-3 py-4 text-sm sm:text-lg"
                 />
               ) : (
                 <button
                   type="submit"
-                  disabled={loading}
+                  disabled={loading || paymentBusy}
                   className="inline-flex w-full items-center justify-center gap-3 rounded-2xl bg-[#e85d00] px-8 py-5 text-lg font-black text-white shadow-sm transition hover:bg-[#f05f00] active:scale-[0.98] disabled:opacity-60 sm:text-xl"
                 >
                   {loading ? (
@@ -2442,59 +2466,6 @@ function OrderCheckoutContent() {
           </form>
         </section>
       </div>
-      {step === 2 && (
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e2dcd2] bg-white px-4 pb-4 pt-3 shadow-[0_-10px_30px_rgba(35,31,27,0.10)] lg:hidden safe-area-bottom">
-        <div className="mx-auto max-w-7xl">
-          <p className="text-[10px] font-black uppercase tracking-[0.18em] text-[#8a8378]">
-            {paysWithPawaPay ? 'Paiement · PawaPay' : summaryPrimaryPaymentLabel}
-          </p>
-          <div className="mt-1.5 flex items-end justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-[11px] font-bold text-[#6b6459]">
-                {t('checkout.paymentPercent', 'Combien payer maintenant ?')}
-              </p>
-              <p className="mt-0.5 truncate text-[28px] font-black leading-none tracking-tight text-[#231f1b]">
-                {deliveryEstimatePending ? 'À confirmer' : formatCurrency(pawaPayRequiredAmount)}
-              </p>
-              {summaryRemainingAmount > 0 && (
-                <p className="mt-1 truncate text-[11px] font-semibold text-[#8a8378]">
-                  {t('checkout.remaining', 'Reste à payer')} : {formatCurrency(summaryRemainingAmount)}
-                </p>
-              )}
-            </div>
-            {paysWithPawaPay ? (
-              <div className="shrink-0">
-                <PawaPayButton
-                  amount={Math.max(10, Math.ceil(pawaPayRequiredAmount))}
-                  purpose={isInstallmentPayment ? 'INSTALLMENT_FUNDING' : 'CHECKOUT_FUNDING'}
-                  actionContext={pawaPayActionContext}
-                  returnPath="/orders/checkout"
-                  onResult={handlePawaPayResult}
-                  disabled={deliveryEstimatePending}
-                  label={deliveryEstimatePending ? 'Total à confirmer' : 'Payer avec PawaPay'}
-                  onBeforeStart={validatePawaPayCheckout}
-                  className="min-h-[56px] rounded-2xl px-5 text-sm"
-                />
-              </div>
-            ) : (
-              <button
-                type="submit"
-                form="order-checkout-form"
-                disabled={loading}
-                className="inline-flex min-h-[56px] min-w-[160px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#e85d00] px-7 text-lg font-black text-white shadow-sm active:scale-[0.97] disabled:opacity-60"
-              >
-                {loading ? (
-                  <div className="h-6 w-6 rounded-full border-[3px] border-white border-t-transparent animate-spin" />
-                ) : (
-                  <LockClosedIcon className="h-5 w-5" />
-                )}
-                {loading ? t('checkout.validating', 'Validation...') : t('checkout.confirm', 'Confirmer la commande')}
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-      )}
       </div>
       <QuotationRequestModal
         isOpen={quotationProducts.length > 0}

@@ -1,3 +1,4 @@
+import FormSteps from '../FormSteps';
 import React from 'react';
 import { ArrowLeftIcon, ArrowRightIcon, CameraIcon, CheckIcon, CheckCircleIcon, EyeIcon, PaperAirplaneIcon, PencilSquareIcon, ShieldCheckIcon } from '@heroicons/react/24/outline';
 import { formatPriceWithStoredSettings } from '../../utils/priceFormatter';
@@ -17,14 +18,7 @@ export function ProductFormNavigation({ activeStep, onStep, isEditing, hideHeade
         <p>Présentez votre produit. Nous vous guidons pour la suite.</p></div>
       <span className="pf-heading-icon"><PencilSquareIcon /></span>
     </div>}
-    <nav aria-label="Étapes de l’annonce" className="pf-steps">
-      {PRODUCT_FORM_STEPS.map((step, index) => <button key={step.short} type="button" disabled={disabled}
-        aria-current={activeStep === index ? 'step' : undefined} onClick={() => onStep(index)}
-        className={`no-ui-btn pf-step ${activeStep === index ? 'is-active' : ''}`}>
-        <span className="pf-step-number">{String(index + 1).padStart(2, '0')}</span>
-        <span>{step.short}</span>
-      </button>)}
-    </nav>
+    <FormSteps labels={PRODUCT_FORM_STEPS.map(item => item.short)} current={activeStep} onChange={onStep} disabled={disabled} allowForward label="Étapes de l’annonce" />
   </header>;
 }
 

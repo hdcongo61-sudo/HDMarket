@@ -1,3 +1,5 @@
+import MobileCommerce from '../components/admin/MobileCommerce';
+import { useQueryClient } from '@tanstack/react-query';
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatPriceWithStoredSettings } from "../utils/priceFormatter";
@@ -1634,6 +1636,10 @@ export default function AdminDashboard() {
 
   // Chaque onglet est un espace de travail focalisé (desktop compris) — fini le
   // scroll aveugle de ~10 écrans ; les données restent chargées en arrière-plan.
+  const queryClient = useQueryClient();
+  const [fullDashboard, setFullDashboard] = useState(false);
+  const mobileOverview = isMobileView && canViewStats && activeAdminTab === 'overview';
+  const compact = mobileOverview && !fullDashboard;
   const shouldShowSection = (key) => activeAdminTab === key;
 
   const paymentFilterOptions = [
@@ -1661,7 +1667,10 @@ export default function AdminDashboard() {
               <div className="flex flex-wrap items-center gap-2 lg:flex-shrink-0">
                 <button
                   type="button"
-                  onClick={refreshAll}
+                  onClick={() => {
+                    if (compact) queryClient.invalidateQueries({ queryKey: ['admin-commerce'] });
+                    refreshAll();
+                  }}
                   disabled={refreshing}
                   className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[#e2dcd2] bg-white text-gray-700 transition active:scale-[0.97] disabled:opacity-60"
                   aria-label={t('admin.dashboard.refresh', 'Actualiser')}
@@ -1680,6 +1689,7 @@ export default function AdminDashboard() {
               </div>
             </div>
 
+            {!compact && <>
             {/* À traiter : la file d'attente du jour, chiffres d'abord */}
             <div>
               <div className="mb-2 flex items-baseline justify-between">
@@ -1725,6 +1735,7 @@ export default function AdminDashboard() {
               </div>
             </div>
 
+            </>}
           </div>
         </section>
 
@@ -1776,7 +1787,19 @@ export default function AdminDashboard() {
           </div>
         )}
 
-      {isFounder && (
+      {mobileOverview && (compact ? (
+        <MobileCommerce countryId={countryId} market={country?.name} preferredCurrency={country?.currency?.code} userId={authUser?._id || authUser?.id}
+          tasks={pendingQueueTiles} stats={stats} online={onlineStats} traffic={realtimeMonitoring?.totals}
+          minutes={realtimeWindowMinutes} onDetails={() => {
+            setFullDashboard(true);
+            window.scrollTo(0, 0);
+          }} />
+      ) : (
+        <button type="button" className="min-h-12 w-full rounded-xl bg-orange-700 font-bold text-white"
+          onClick={() => setFullDashboard(false)}>Retour à la synthèse mobile</button>
+      ))}
+
+      {!compact && isFounder && (
         <section className="glass-card rounded-2xl p-4 shadow-sm sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
@@ -1837,7 +1860,7 @@ export default function AdminDashboard() {
         </section>
       )}
 
-      {canViewStats && shouldShowSection('overview') && (
+      {!compact && canViewStats && shouldShowSection('overview') && (
         <>
           <section className="space-y-6">
         <div className="flex items-center justify-between">

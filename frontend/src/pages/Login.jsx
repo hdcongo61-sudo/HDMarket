@@ -41,6 +41,10 @@ const mapLoginErrorMessage = (error, isFrench = true) => {
   const code = String(error?.response?.data?.code || error?.code || '').toUpperCase();
   const rawMessage = String(error?.response?.data?.message || error?.message || '').toLowerCase();
 
+  if (code === 'SESSION_STORAGE_UNAVAILABLE') {
+    return isFrench ? 'Connexion impossible. Autorisez le stockage sur cet appareil ou libérez de l’espace.'
+      : 'Unable to sign in. Allow storage on this device or free up space.';
+  }
   if (code.includes('TIMEDOUT') || rawMessage.includes('timeout')) {
     return isFrench ? 'La connexion prend plus de temps que prévu. Réessayez dans un instant.' : 'Sign-in is taking longer than expected. Please try again shortly.';
   }
@@ -72,8 +76,8 @@ const mapLoginErrorMessage = (error, isFrench = true) => {
   }
   if (status === 401 || code === 'INVALID_CREDENTIALS') {
     return isFrench
-      ? "L’adresse email, le numéro de téléphone ou le mot de passe est incorrect, ou ce compte n’existe pas."
-      : 'The email address, phone number, or password is incorrect, or this account does not exist.';
+      ? "Connexion impossible. Vérifiez votre email ou votre numéro avec son indicatif, puis votre mot de passe."
+      : 'Unable to sign in. Check your email or phone number including the country code, then your password.';
   }
   if (status === 403) {
     if (code === 'AUTH_PROVIDER_DISABLED' && error?.response?.data?.message) {
@@ -183,7 +187,7 @@ export default function Login() {
       nav(from, { replace: true });
     } catch (requestError) {
       if (requestError?.code === 'auth/popup-closed-by-user') return;
-      setError(requestError?.response ? mapLoginErrorMessage(requestError, isFrench) : (
+      setError((requestError?.response || requestError?.code === 'SESSION_STORAGE_UNAVAILABLE') ? mapLoginErrorMessage(requestError, isFrench) : (
         isFrench ? 'La connexion avec Google a échoué. Veuillez réessayer.' : 'Google sign-in failed. Please try again.'
       ));
     } finally {
@@ -223,7 +227,7 @@ export default function Login() {
       nav(from, { replace: true });
     } catch (requestError) {
       if (requestError?.code === 'auth/popup-closed-by-user') return;
-      setError(requestError?.response ? mapLoginErrorMessage(requestError, isFrench) : (
+      setError((requestError?.response || requestError?.code === 'SESSION_STORAGE_UNAVAILABLE') ? mapLoginErrorMessage(requestError, isFrench) : (
         isFrench ? 'La connexion avec Apple a échoué. Veuillez réessayer.' : 'Apple sign-in failed. Please try again.'
       ));
     } finally {
@@ -422,7 +426,8 @@ export default function Login() {
                           ref={identifierRef}
                           type="text"
                           autoComplete="username"
-                          inputMode="email"
+                          inputMode="text"
+                          aria-describedby={/^[+\d]/.test(form.phone.trim()) && selectedCountry?.phoneCode ? 'login-phone-help' : undefined}
                           className="hd-auth-autofill !h-full !min-h-0 w-full flex-1 !rounded-none !border-0 !bg-transparent !p-0 !text-base !font-medium !text-[#141210] !shadow-none outline-none placeholder:!text-[#a8a29e] focus:!bg-transparent focus:!shadow-none dark:!bg-transparent dark:!text-white dark:placeholder:!text-neutral-500"
                           placeholder={copy.identifierPlaceholder}
                           value={form.phone}
@@ -441,6 +446,13 @@ export default function Login() {
                           required
                         />
                       </div>
+                      {/^[+\d]/.test(form.phone.trim()) && selectedCountry?.phoneCode && (
+                        <p id="login-phone-help" className="text-xs text-stone-600 dark:text-neutral-300">
+                          {isFrench
+                            ? `Indicatif sélectionné : ${selectedCountry.phoneCode}. Pour un autre pays, saisissez le numéro international avec +.`
+                            : `Selected code: ${selectedCountry.phoneCode}. For another country, enter the international number with +.`}
+                        </p>
+                      )}
                     </div>
 
                     <div className="space-y-[7px]">

@@ -2511,6 +2511,14 @@ export default function ProductForm(props) {
           <p>{PRODUCT_FORM_STEPS[activeStep].description}</p>
         </div>
         <div className="pf-panel" hidden={activeStep !== 0}>
+          {isMobile && !isEditing && (
+            <button type="button" onClick={() => goToStep(1)}
+              className="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-orange-200 bg-orange-50 px-4 text-left text-sm font-bold text-orange-900">
+              <CameraIcon className="h-6 w-6" />
+              <span className="flex-1">{totalImageCount ? 'Gérer mes photos (' + totalImageCount + ')' : 'Commencer par les photos'}</span>
+              <ChevronRightIcon className="h-5 w-5" />
+            </button>
+          )}
         <details className="pf-assistance">
           <summary><SparklesIcon /> Un coup de main pour rédiger ?</summary>
           <ProductWritingAssistant form={form} onApply={(suggestion) => { setForm(prev => ({ ...prev, ...suggestion })); Object.keys(suggestion).forEach(clearFieldIssue); }} />
@@ -3632,7 +3640,7 @@ export default function ProductForm(props) {
             id: 'images',
             icon: CameraIcon,
             title: 'Photos & variantes',
-            subtitle: 'Chaque photo peut devenir une variante : option et prix sous l’image.',
+            subtitle: 'La première photo sera la couverture de votre annonce.',
             recommended: true
           })}
 
@@ -3641,28 +3649,31 @@ export default function ProductForm(props) {
             <div className="space-y-3 pt-1">
               {/* ArrowUpTrayIcon d'images */}
               <div className="space-y-3">
-                <label className="flex items-center space-x-2 text-sm font-medium text-gray-700">
-                  <CameraIcon className="w-4 h-4 text-neutral-500" />
-                  <span>
-                    Photos{' '}
-                    {(existingImages.length + files.length) > 0 &&
-                      `(${existingImages.length + files.length})`}
-                  </span>
-                </label>
-                <p className="text-xs text-gray-500">
-                  Jusqu&apos;à {maxImagesLimit} photos. Les images sont optimisées automatiquement avant l&apos;upload.
-                </p>
-                <div className="rounded-2xl border border-orange-100 bg-orange-50/80 px-3 py-3 text-xs text-orange-900">
-                  <div className="flex items-start gap-2">
-                    <CheckCircleIcon className="mt-0.5 h-4 w-4 flex-shrink-0 text-orange-700" />
-                    <div className="space-y-1">
-                      <p className="font-semibold">Pour de meilleures photos publiées</p>
-                      <p className="leading-relaxed">
-                        Utilisez une lumière naturelle, gardez le produit entier dans le cadre, prenez la première photo de face et évitez les captures WhatsApp floues. <span className="font-bold text-orange-800">Le format carré (1:1, ex: 800×800px)</span> donne le rendu le plus propre sur les cartes produit et la page détail.
-                      </p>
-                    </div>
+                {totalImageCount < maxImagesLimit && (
+                  <div className="space-y-2">
+                    <label className="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl bg-orange-700 px-3 text-sm font-bold text-white focus-within:ring-2 focus-within:ring-orange-400 md:hidden">
+                      <CameraIcon className="h-5 w-5" /> Prendre une photo
+                      <input type="file" accept="image/*" capture="environment" className="sr-only"
+                        disabled={mediaOptimization.active} onChange={handleImageChange} />
+                    </label>
+                    <label className="pf-upload">
+                      <ArrowUpTrayIcon />
+                      <span><strong>Ajouter des photos</strong><small>JPG, PNG, WEBP · Jusqu’à {maxImagesLimit} photos</small></span>
+                      <input
+                        aria-label="Ajouter des photos" disabled={mediaOptimization.active}
+                        type="file"
+                        multiple
+                        onChange={handleImageChange}
+                        className="sr-only"
+                        accept={PRODUCT_IMAGE_ACCEPT}
+                      />
+                    </label>
+                    <p className="text-xs leading-5 text-stone-600">Photographiez le produit de face, en lumière naturelle. Retoucher permet de choisir entre Photo entière et Remplir le cadre.</p>
                   </div>
-                </div>
+                )}
+                {imageError && (
+                  <p className="text-xs text-red-500">{imageError}</p>
+                )}
                 {mediaOptimization.active && (
                   <p className="rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs font-semibold text-neutral-700">
                     Optimisation des photos en cours...
@@ -3674,6 +3685,12 @@ export default function ProductForm(props) {
                   </p>
                 )}
 
+                {isMobile && !isEditing && totalImageCount > 0 && !form.title?.trim() && (
+                  <button type="button" onClick={() => goToStep(0)}
+                    className="min-h-11 w-full rounded-xl bg-stone-900 px-3 text-sm font-bold text-white">
+                    Décrire mon produit
+                  </button>
+                )}
                 {existingImages.length + imagePreviews.length > 0 && (
                   <div className="flex flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2">
                     <span className="shrink-0 text-xs font-semibold text-gray-600">Nom du choix</span>
@@ -3753,7 +3770,7 @@ export default function ProductForm(props) {
                                   disabled={displayIndex === 0}
                                   aria-label="Déplacer la photo vers la gauche"
                                   title="Déplacer à gauche"
-                                  className="flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white shadow backdrop-blur-sm transition hover:bg-black/80 disabled:cursor-default disabled:opacity-30"
+                                  className="flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white shadow backdrop-blur-sm transition hover:bg-black/80 disabled:cursor-default disabled:opacity-30"
                                 >
                                   <ChevronLeftIcon className="h-4 w-4" />
                                 </button>
@@ -3763,7 +3780,7 @@ export default function ProductForm(props) {
                                   disabled={displayIndex === totalImageCount - 1}
                                   aria-label="Déplacer la photo vers la droite"
                                   title="Déplacer à droite"
-                                  className="flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white shadow backdrop-blur-sm transition hover:bg-black/80 disabled:cursor-default disabled:opacity-30"
+                                  className="flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white shadow backdrop-blur-sm transition hover:bg-black/80 disabled:cursor-default disabled:opacity-30"
                                 >
                                   <ChevronRightIcon className="h-4 w-4" />
                                 </button>
@@ -3807,21 +3824,6 @@ export default function ProductForm(props) {
                   </div>
                 )}
 
-                <label className="pf-upload">
-                  <CameraIcon />
-                  <span><strong>Ajouter des photos</strong><small>JPG, PNG, WEBP · Jusqu’à {maxImagesLimit} photos</small></span>
-                  <input
-                    aria-label="Ajouter des photos"
-                    type="file"
-                    multiple
-                    onChange={handleImageChange}
-                    className="sr-only"
-                    accept={PRODUCT_IMAGE_ACCEPT}
-                  />
-                </label>
-                {imageError && (
-                  <p className="text-xs text-red-500">{imageError}</p>
-                )}
               </div>
             </div>
           )}

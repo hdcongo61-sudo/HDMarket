@@ -2,6 +2,7 @@ import React, { useContext, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowPathIcon, ArrowUpRightIcon, ShieldCheckIcon } from '@heroicons/react/24/outline';
 import api from '../services/api';
+import { paymentDestination } from '../utils/paymentDestination';
 import { getPawaPayRequestError } from '../utils/pawapayErrors';
 import { getPawaPayAttempt, updatePawaPayAttempt, clearPawaPayAttempt } from '../utils/pawapayAttempt';
 import AuthContext from '../context/AuthContext';
@@ -24,12 +25,17 @@ export default function PawaPayButton({
   label = 'Payer avec PawaPay',
   onBeforeStart = null,
   onResult = null,
+  onBusyChange,
   disabled = false,
   className = ''
 }) {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    onBusyChange?.(loading);
+  }, [loading, onBusyChange]);
   const [error, setError] = useState('');
+  const [interruptedId, setInterruptedId] = useState('');
   const [errorHint, setErrorHint] = useState('');
   const { user } = useContext(AuthContext);
   const { country } = useCountry();
@@ -54,6 +60,7 @@ export default function PawaPayButton({
     if (result.status === 'completed' || result.retryAllowed) clearPawaPayAttempt(attemptRef.current);
     setLoading(false);
 
+    setInterruptedId('');
     if (onResult) { onResult(result); return; }
     navigate(result.path, {
       state: createPawaPayRouteState(result)
@@ -66,7 +73,10 @@ export default function PawaPayButton({
       try {
         if (!paymentWindowRef.current?.closed) return;
         paymentWindowRef.current = null;
-        if (expectedCheckoutIdRef.current) setLoading(false);
+        if (expectedCheckoutIdRef.current) {
+          setInterruptedId(expectedCheckoutIdRef.current);
+          setLoading(false);
+        }
       } catch {
         // Cross-origin windows can still be monitored through the result message.
       }
@@ -75,13 +85,15 @@ export default function PawaPayButton({
   }, [loading]);
 
   const startCheckout = async () => {
-    if (disabled) return;
-    if (loading || normalizedAmount < 10) {
+    if (disabled || loading) return;
+    if (!Number.isFinite(normalizedAmount) || normalizedAmount < 10) {
       setError('Le montant minimum est de 10 FCFA.');
       setErrorHint('Modifiez le montant puis réessayez.');
       return;
     }
 
+    setInterruptedId('');
+    expectedCheckoutIdRef.current = '';
     setLoading(true);
     setError('');
     setErrorHint('');
@@ -123,7 +135,7 @@ export default function PawaPayButton({
       );
       expectedCheckoutIdRef.current = String(data?.checkoutId || '').trim();
       updatePawaPayAttempt(attemptRef.current, expectedCheckoutIdRef.current);
-      const paymentUrl = data?.pending ? data?.verificationUrl : data?.redirectUrl;
+      const paymentUrl = paymentDestination(data);
       if (!paymentUrl) throw new Error('Adresse de paiement indisponible.');
       if (!paymentWindow) {
         // Mobile browsers can block popups. Use the same checkout in this tab.
@@ -131,9 +143,7 @@ export default function PawaPayButton({
         return;
       }
       if (paymentWindow.closed) {
-        expectedCheckoutIdRef.current = '';
-        setError('La fenêtre de paiement PawaPay a été fermée.');
-        setErrorHint('Réessayez lorsque vous êtes prêt à terminer le paiement.');
+        setInterruptedId(expectedCheckoutIdRef.current);
         setLoading(false);
         return;
       }
@@ -149,7 +159,7 @@ export default function PawaPayButton({
         // Ignore a payment window that was already closed.
       }
       paymentWindowRef.current = null;
-      expectedCheckoutIdRef.current = '';
+      setInterruptedId(expectedCheckoutIdRef.current);
       const presentation = getPawaPayRequestError(
         requestError,
         'Impossible d’ouvrir PawaPay pour le moment.'
@@ -178,6 +188,15 @@ export default function PawaPayButton({
         <span>{loading ? 'Ouverture du paiement…' : disabled ? label : `${label} · ${formatPriceWithStoredSettings(normalizedAmount)}`}</span>
         {!loading && <ArrowUpRightIcon className="h-4 w-4" />}
       </button>
+      {interruptedId && !loading && (
+        <div role="status" className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          <p>La confirmation du paiement est en attente. Vérifiez son état avant de réessayer.</p>
+          <button type="button" className="min-h-11 font-bold underline"
+            onClick={() => navigate('/payment/pawapay/return?checkoutId=' + encodeURIComponent(interruptedId))}>
+            Vérifier mon paiement
+          </button>
+        </div>
+      )}
       {error ? (
         <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2">
           <p className="text-xs font-bold text-red-700">{error}</p>

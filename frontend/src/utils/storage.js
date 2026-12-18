@@ -19,6 +19,7 @@ class UnifiedStorage {
     } catch (error) {
       this.isNative = false;
     }
+    this.sessionOnly = null;
     this.maxLocalStorageSize = 5 * 1024 * 1024; // 5MB limit for localStorage
   }
 
@@ -30,8 +31,12 @@ class UnifiedStorage {
     if (this.isNative || typeof window === 'undefined' || !SESSION_SCOPED_KEYS.has(key)) {
       return false;
     }
+    if (this.sessionOnly !== null) return this.sessionOnly;
     try {
-      return localStorage.getItem(REMEMBER_ME_FLAG_KEY) === '1';
+      // Older sessions stored the preference globally. Only migrate tabs that
+      // actually have a temporary token, never another tab's preference.
+      return sessionStorage.getItem(REMEMBER_ME_FLAG_KEY) === '1' ||
+        sessionStorage.getItem('qm_token') !== null;
     } catch {
       return false;
     }
@@ -44,13 +49,16 @@ class UnifiedStorage {
    */
   setRememberMe(remember) {
     if (this.isNative || typeof window === 'undefined') return;
+    this.sessionOnly = !remember;
     try {
-      if (remember) {
-        localStorage.removeItem(REMEMBER_ME_FLAG_KEY);
-      } else {
-        localStorage.setItem(REMEMBER_ME_FLAG_KEY, '1');
-      }
-    } catch {}
+      if (remember) sessionStorage.removeItem(REMEMBER_ME_FLAG_KEY);
+      else sessionStorage.setItem(REMEMBER_ME_FLAG_KEY, '1');
+    } catch { /* Keep the in-memory preference if storage is blocked. */ }
+    try { localStorage.removeItem(REMEMBER_ME_FLAG_KEY); } catch {}
+    // Never leave the previous login in the other storage area.
+    for (const key of SESSION_SCOPED_KEYS) {
+      try { (remember ? sessionStorage : localStorage).removeItem(key); } catch {}
+    }
   }
 
   /**
@@ -109,10 +117,11 @@ class UnifiedStorage {
    * Set value in storage
    */
   async set(key, value) {
+    const sessionOnly = this._isSessionScoped(key);
     try {
       const serialized = JSON.stringify(value);
 
-      if (this._isSessionScoped(key)) {
+      if (sessionOnly) {
         sessionStorage.setItem(key, serialized);
         // Make sure no persistent copy from a prior "remembered" session lingers.
         try { localStorage.removeItem(key); } catch {}
@@ -135,6 +144,7 @@ class UnifiedStorage {
         return true;
       }
     } catch (error) {
+      if (sessionOnly) return false;
       if (error.name === 'QuotaExceededError') {
         console.warn('Storage quota exceeded. Cleaning up old entries...');
         await this.cleanup();

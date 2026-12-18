@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-vi.mock('../models/userModel.js', () => ({ default: { findOne: vi.fn() } }));
+vi.mock('../models/userModel.js', () => ({ default: { findOne: vi.fn(), find: vi.fn() } }));
 vi.mock('./countryService.js', () => ({
   resolveCountryContext: vi.fn(), findCountry: vi.fn(), ensureDefaultCountry: vi.fn()
 }));
@@ -9,9 +9,41 @@ import { findPhoneLoginUser } from './loginUserService.js';
 
 beforeEach(() => {
   vi.resetAllMocks();
+  User.find.mockReturnValue({ limit: async () => [] });
   findCountry.mockResolvedValue(null);
   ensureDefaultCountry.mockResolvedValue({ phoneCode: '+242', status: 'DISABLED' });
 });
+describe('phone format compatibility', () => {
+  beforeEach(() => {
+    resolveCountryContext.mockResolvedValue({ country: { phoneCode: '+242' } });
+  });
+  it.each(['06 00 00 001', '60000001', '+242 06 00 00 001', '00242060000001', '24260000001', '+24260000001'])(
+    'matches %s across local and international storage', async input => {
+      for (const phone of ['+24260000001', '+242060000001', '060000001', '242060000001']) {
+        const record = { phone };
+        User.findOne.mockImplementation(async query => query.phone === phone ? record : null);
+        User.find.mockImplementation(query => ({ limit: async () => query.phone.$in.includes(phone) ? [record] : [] }));
+        expect(await findPhoneLoginUser(input)).toBe(record);
+      }
+    }
+  );
+  it('does not change local numbers in another market', async () => {
+    resolveCountryContext.mockResolvedValue({ country: { phoneCode: '+243' } });
+    await findPhoneLoginUser('060000001');
+    expect(User.findOne.mock.calls[0][0].phone.$in).not.toContain('+24260000001');
+  });
+  it('prefers the exact account when both formats are stored', async () => {
+    const exact = { phone: '+242060000001' };
+    User.findOne.mockResolvedValue(exact);
+    expect(await findPhoneLoginUser('+242 06 00 00 001')).toBe(exact);
+    expect(User.find).not.toHaveBeenCalled();
+  });
+  it('does not arbitrarily select one of two historical accounts', async () => {
+    User.find.mockReturnValue({ limit: async () => [{ phone: '+24260000001' }, { phone: '+242060000001' }] });
+    expect(await findPhoneLoginUser('060000001')).toBeNull();
+  });
+});
+
 describe('phone login with unavailable markets', () => {
   it.each(['COUNTRY_DISABLED', 'COUNTRY_ACCESS_DENIED'])('finds a founder without a selection for %s', async (code) => {
     resolveCountryContext.mockRejectedValue(Object.assign(new Error('Unavailable'), { code }));

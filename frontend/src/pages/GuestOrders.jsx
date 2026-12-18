@@ -5,6 +5,7 @@ import AuthContext from '../context/AuthContext';
 import CartContext from '../context/CartContext';
 import { useCountry } from '../context/CountryContext';
 import { useAppSettings } from '../context/AppSettingsContext';
+import { paymentDestination } from '../utils/paymentDestination';
 import { LEGAL_VERSION } from '../config/legalPolicy';
 import { clearGuestCart, guestCartSelections, readGuestCart } from '../utils/guestCart';
 import { formatPriceWithStoredSettings as money } from '../utils/priceFormatter';
@@ -26,9 +27,9 @@ const readSession = () => {
   try { return JSON.parse(sessionStorage.getItem(storageKey) || 'null'); } catch { return null; }
 };
 function redirectPayment(url) {
-  const target = new URL(url);
-  if (target.protocol !== 'https:') throw new Error('Adresse de paiement invalide.');
-  window.location.assign(target.href);
+  const target = paymentDestination({ redirectUrl: url });
+  if (!target) throw new Error('Adresse de paiement invalide.');
+  window.location.assign(target);
 }
 
 export default function GuestOrders({ tracking = false }) {
@@ -255,7 +256,7 @@ export default function GuestOrders({ tracking = false }) {
           <p role="status">{orders.length ? 'Paiement confirmé' : status?.needsReview ? 'Paiement en cours de vérification. Ne payez pas à nouveau.' :
             ['FAILED', 'EXPIRED', 'CANCELLED', 'NOT_STARTED'].includes(status?.status) ? 'Paiement non finalisé. Retournez au panier pour recommencer.' :
               'En attente de confirmation du paiement…'}</p>
-          {status?.redirectUrl && !orders.length && <button className={primary} onClick={() => redirectPayment(status.redirectUrl)}>Reprendre le paiement</button>}
+          {status?.redirectUrl && !orders.length && <button className={primary} onClick={() => run(() => redirectPayment(status.redirectUrl))}>Reprendre le paiement</button>}
           <button className={secondary} onClick={() => setReload(n => n + 1)}>Actualiser</button>
           <button className={secondary} onClick={() => {
             reset(); setReference(''); navigate('/guest/track', { replace: true });

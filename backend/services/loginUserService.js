@@ -1,5 +1,5 @@
 import User from '../models/userModel.js';
-import { buildPhoneCandidates } from '../utils/firebaseVerification.js';
+import { accountPhoneCandidates, normalizePhone } from '../utils/firebaseVerification.js';
 import { ensureDefaultCountry, findCountry, resolveCountryContext } from './countryService.js';
 
 // Market-unavailability errors under which only founders may still identify.
@@ -10,7 +10,7 @@ const founderByPhoneCandidates = (identifier, countries) => {
   if (!phoneCodes.length) return null;
   return User.findOne({
     role: 'founder',
-    phone: { $in: phoneCodes.flatMap((phoneCode) => buildPhoneCandidates(identifier, phoneCode)) }
+    phone: { $in: phoneCodes.flatMap((phoneCode) => accountPhoneCandidates(identifier, phoneCode)) }
   });
 };
 
@@ -40,5 +40,17 @@ export const findPhoneLoginUser = async (identifier, requestedCountry = null) =>
     if (!founder) throw error;
     return founder;
   }
-  return User.findOne({ phone: { $in: buildPhoneCandidates(identifier, country.phoneCode) } });
+  const candidates = accountPhoneCandidates(identifier, country.phoneCode);
+  if (!/^\+2420?[1-9]\d{7}$/.test(normalizePhone(identifier, country.phoneCode))) {
+    return User.findOne({ phone: { $in: candidates } });
+  }
+  // Prefer an exact stored number if legacy and newer accounts coexist.
+  const compact = String(identifier).trim().replace(/[\s().-]/g, '');
+  if (candidates.includes(compact)) {
+    const exact = await User.findOne({ phone: compact });
+    if (exact) return exact;
+  }
+  const matches = await User.find({ phone: { $in: candidates } }).limit(2);
+  if (matches.length === 1) return matches[0];
+  return null;
 };

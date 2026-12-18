@@ -40,7 +40,10 @@ const readPersistedUser = async () => {
       return null;
     }
     const stored = await storage.get('qm_user');
-    return normalizeUser({ ...stored, id: payload.id, role: payload.role, token });
+    if (!payload.id) return null;
+    const matches = stored && (stored.id || stored._id) &&
+      (!stored.id || stored.id === payload.id) && (!stored._id || stored._id === payload.id);
+    return normalizeUser({ ...(matches ? stored : {}), id: payload.id, _id: payload.id, role: payload.role, token });
   } catch {
     await storage.remove('qm_token');
     await storage.remove('qm_user');
@@ -95,7 +98,14 @@ export const AuthProvider = ({ children }) => {
 
   const login = async (data, { rememberMe = true } = {}) => {
     storage.setRememberMe(rememberMe);
-    await storage.set('qm_token', data.token);
+    if (!data?.token || !(await storage.set('qm_token', data.token))) {
+      await Promise.allSettled([storage.remove('qm_token'), storage.remove('qm_user')]);
+      throw Object.assign(new Error('Impossible d’enregistrer la session sur cet appareil.'), {
+        code: 'SESSION_STORAGE_UNAVAILABLE'
+      });
+    }
+    queryClient.clear();
+    if (user?.token) abortPendingRequests('USER_LOGIN');
     const userData = normalizeUser(data);
     await persistUser(userData);
     setUser(userData);
@@ -111,33 +121,35 @@ export const AuthProvider = ({ children }) => {
     queryClient.clear();
     abortPendingRequests('USER_LOGOUT');
 
-    // 3. Clear persisted storage
-    storage.setRememberMe(true);
+    // Finish local removal before navigating, even when the network is unavailable.
     await Promise.allSettled([
       storage.remove('qm_token'),
-      storage.remove('qm_user'),
-      clearUserDataOnLogout({ clearBrowserCaches: false })
+      storage.remove('qm_user')
     ]);
-
-    // 4. Redirect immediately (user sees home page)
-    if (typeof window !== 'undefined') {
-      window.location.replace('/');
-    }
-
-    // 5. Fire-and-forget server-side cleanup (best-effort, don't block redirect)
+    storage.setRememberMe(true);
+    const authConfig = {
+      timeout: 2000,
+      silentGlobalError: true,
+      headers: { Authorization: 'Bearer ' + logoutToken }
+    };
+    const tasks = [
+      clearAllCache(),
+      clearSearchCache(),
+      indexedDB.clear(STORES.PRODUCTS),
+      indexedDB.clear(STORES.SEARCH_RESULTS),
+      indexedDB.clear(STORES.SHOP_DATA),
+      clearUserDataOnLogout({ clearBrowserCaches: true })
+    ];
     if (logoutToken) {
-      const authConfig = { timeout: 2500, headers: { Authorization: `Bearer ${logoutToken}` } };
-      Promise.allSettled([
-        api.post('/auth/logout', {}, authConfig),
-        api.post('/users/logout-cache', {}, authConfig),
-        clearAllCache(),
-        clearSearchCache(),
-        indexedDB.clear(STORES.PRODUCTS),
-        indexedDB.clear(STORES.SEARCH_RESULTS),
-        indexedDB.clear(STORES.SHOP_DATA),
-        clearUserDataOnLogout({ clearBrowserCaches: true })
-      ]).catch(() => {});
+      tasks.push(api.post('/auth/logout', {}, authConfig), api.post('/users/logout-cache', {}, authConfig));
     }
+    let timeout;
+    await Promise.race([
+      Promise.allSettled(tasks),
+      new Promise(resolve => { timeout = setTimeout(resolve, 2500); })
+    ]);
+    clearTimeout(timeout);
+    if (typeof window !== 'undefined') window.location.replace('/');
   };
 
   useEffect(() => {

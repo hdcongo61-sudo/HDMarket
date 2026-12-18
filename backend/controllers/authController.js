@@ -11,6 +11,7 @@ import {
   issuePasswordResetLinkForUser
 } from '../services/passwordResetService.js';
 import {
+  accountPhoneCandidates,
   buildPhoneCandidates,
   checkVerificationCode,
   isEmailConfigured,
@@ -197,12 +198,12 @@ const providerRegister = async (req, res, providerName) => {
   if (!normalizedPhone.startsWith(countryContext.country.phoneCode)) {
     return res.status(400).json({ message: `Le numéro doit correspondre à l'indicatif ${countryContext.country.phoneCode}.`, code: 'PHONE_COUNTRY_MISMATCH' });
   }
-  if (await User.exists({ phone: { $in: buildPhoneCandidates(phone, countryContext.country.phoneCode) } })) {
+  if (await User.exists({ phone: { $in: accountPhoneCandidates(phone, countryContext.country.phoneCode) } })) {
     return res.status(409).json({ message: 'Téléphone déjà utilisé', code: 'PHONE_ALREADY_USED' });
   }
   if (await PhoneBlacklist.exists({
     isActive: true,
-    $or: [{ phoneNormalized: normalizedPhone }, { phoneVariants: { $in: buildPhoneCandidates(phone, countryContext.country.phoneCode) } }]
+    $or: [{ phoneNormalized: normalizedPhone }, { phoneVariants: { $in: accountPhoneCandidates(phone, countryContext.country.phoneCode) } }]
   })) {
     return res.status(403).json({ message: 'Ce numéro est blacklisté.', code: 'PHONE_BLACKLISTED' });
   }
@@ -373,7 +374,7 @@ export const register = asyncHandler(async (req, res) => {
   if (!normalizedPhone.startsWith(countryContext.country.phoneCode)) {
     return res.status(400).json({ message: `Le numéro doit correspondre à l'indicatif ${countryContext.country.phoneCode}.`, code: 'PHONE_COUNTRY_MISMATCH' });
   }
-  const phoneCandidates = buildPhoneCandidates(trimmedPhone, countryContext.country.phoneCode);
+  const phoneCandidates = accountPhoneCandidates(trimmedPhone, countryContext.country.phoneCode);
   const phoneTaken = await User.findOne({ phone: { $in: phoneCandidates } });
   if (phoneTaken) return res.status(400).json({ message: 'Téléphone déjà utilisé' });
   const blacklistedPhone = await PhoneBlacklist.findOne({
@@ -702,7 +703,7 @@ export const sendRegisterPhoneCode = asyncHandler(async (req, res) => {
   if (!normalizedPhone.startsWith(countryContext.country.phoneCode)) {
     return res.status(400).json({ message: `Le numéro doit correspondre à l'indicatif ${countryContext.country.phoneCode}.`, code: 'PHONE_COUNTRY_MISMATCH' });
   }
-  const phoneCandidates = buildPhoneCandidates(phone, countryContext.country.phoneCode);
+  const phoneCandidates = accountPhoneCandidates(phone, countryContext.country.phoneCode);
   const phoneTaken = await User.findOne({ phone: { $in: phoneCandidates } });
   if (phoneTaken) {
     return res.status(400).json({ message: 'Téléphone déjà utilisé' });
