@@ -306,6 +306,7 @@ export default function ShopProfile() {
     if (!targetId && !reviewId) return;
 
     if (targetId === 'reviews' || reviewId) {
+      if (reviewId) setShowCommentsModal(true);
       const reviewsNode = document.getElementById('reviews');
       if (reviewsNode) {
         setTimeout(() => {
@@ -1186,6 +1187,7 @@ export default function ShopProfile() {
               />
 
               <ShopReviewsSection
+                focusReviewId={new URLSearchParams(location.search).get('reviewId')}
                 ratingCount={ratingCount}
                 ratingAverage={ratingAverage}
                 recentReviews={recentReviews}

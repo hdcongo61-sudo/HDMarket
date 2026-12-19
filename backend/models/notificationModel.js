@@ -182,7 +182,7 @@ const notificationSchema = new mongoose.Schema(
     },
     entityType: {
       type: String,
-      enum: ['', 'order', 'product', 'shop', 'boost', 'deliveryRequest', 'dispute', 'user', 'payment', 'refund', 'shopConversionRequest', 'globalNotification', 'quotation', 'notificationCampaign', 'onboardingEnrollment'],
+      enum: ['', 'conversation', 'complaint', 'shopping_order', 'shopping_dispute', 'order', 'product', 'shop', 'boost', 'deliveryRequest', 'dispute', 'user', 'payment', 'refund', 'shopConversionRequest', 'globalNotification', 'quotation', 'notificationCampaign', 'onboardingEnrollment'],
       default: '',
       index: true
     },

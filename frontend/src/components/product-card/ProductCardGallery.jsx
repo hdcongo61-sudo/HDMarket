@@ -56,7 +56,6 @@ function ProductCardGallery({
 }) {
   const galleryRef = useRef(null);
   const pointerRef = useRef(null);
-  const longPressTimerRef = useRef(null);
   const hoverTimerRef = useRef(null);
   const autoPreviewTimerRef = useRef(null);
   const autoReturnTimerRef = useRef(null);
@@ -75,7 +74,6 @@ function ProductCardGallery({
   const [dragging, setDragging] = useState(false);
   const [hovering, setHovering] = useState(false);
   const [showThumbnails, setShowThumbnails] = useState(false);
-  const [thumbnailsPinned, setThumbnailsPinned] = useState(false);
   const [showSwipeHint, setShowSwipeHint] = useState(() => (
     Boolean(config?.enabled && config?.enableCarousel && config?.enableSwipe) && canClaimSwipeHint()
   ));
@@ -104,9 +102,7 @@ function ProductCardGallery({
   })), [imageWidth, lite, safeImages]);
 
   const clearInteractionTimers = useCallback(() => {
-    if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
     if (hoverTimerRef.current) window.clearTimeout(hoverTimerRef.current);
-    longPressTimerRef.current = null;
     hoverTimerRef.current = null;
   }, []);
 
@@ -289,16 +285,6 @@ function ProductCardGallery({
       axis: 'pending'
     };
     if (carouselActive) event.currentTarget.setPointerCapture?.(event.pointerId);
-    if (thumbnailPreviewEnabled && event.pointerType !== 'mouse') {
-      longPressTimerRef.current = window.setTimeout(() => {
-        suppressClickRef.current = true;
-        interactedRef.current = true;
-        setThumbnailsPinned(true);
-        setShowThumbnails(true);
-        onAnalytics?.('thumbnail_open', { source: 'long_press', image_count: imageCount });
-        navigator.vibrate?.(10);
-      }, 430);
-    }
   };
 
   const handlePointerMove = (event) => {
@@ -364,7 +350,7 @@ function ProductCardGallery({
   const handlePointerLeave = () => {
     setHovering(false);
     clearInteractionTimers();
-    if (!thumbnailsPinned) setShowThumbnails(false);
+    setShowThumbnails(false);
     if (pointerRef.current) {
       pointerRef.current = null;
       setDragging(false);
@@ -449,9 +435,6 @@ function ProductCardGallery({
       onPointerEnter={handlePointerEnter}
       onPointerLeave={handlePointerLeave}
       onClickCapture={handleClickCapture}
-      onContextMenu={(event) => {
-        if (thumbnailsPinned) event.preventDefault();
-      }}
     >
       {carouselActive ? (
         <div
@@ -581,19 +564,6 @@ function ProductCardGallery({
           >
             <ArrowsPointingOutIcon className="h-4 w-4" />
           </button>
-          {thumbnailsPinned ? (
-            <button
-              type="button"
-              className="grid h-11 shrink-0 place-items-center rounded-xl bg-white/15 px-2 text-[10px] font-bold text-white"
-              onClick={() => {
-                setThumbnailsPinned(false);
-                setShowThumbnails(false);
-              }}
-              aria-label="Fermer les miniatures"
-            >
-              Fermer
-            </button>
-          ) : null}
         </div>
       ) : null}
 

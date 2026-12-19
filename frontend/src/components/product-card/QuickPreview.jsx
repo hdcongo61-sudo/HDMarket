@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import { Swiper, SwiperSlide } from 'swiper/react';
+import 'swiper/css';
+import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ShoppingCartIcon } from '@heroicons/react/24/outline';
 import BaseModal, { ModalBody, ModalFooter, ModalHeader } from '../modals/BaseModal';
@@ -8,6 +10,7 @@ import { PLACEHOLDER_IMAGE } from '../../utils/placeholderImage';
 export default function QuickPreview({
   product, images, price, originalPrice, city, owner, inCart, adding, error, onAdd, onClose, to
 }) {
+  const gallery = useRef(null);
   const [index, setIndex] = useState(0);
   const options = Boolean(product.attributes?.length);
   const stock = Number(product.stock ?? product.quantity ?? product.availableStock ?? NaN);
@@ -23,12 +26,36 @@ export default function QuickPreview({
         </Link>} />
       <ModalBody className="space-y-3">
         <div className="relative rounded-2xl bg-white">
-          <img key={image} src={image} alt={product.title} className="hd-preview-photo h-[min(33dvh,310px)] w-full object-contain"
-            onError={event => { if (event.currentTarget.getAttribute('src') !== PLACEHOLDER_IMAGE) event.currentTarget.src = PLACEHOLDER_IMAGE; }} />
+          <Swiper
+            className="w-full rounded-2xl"
+            aria-label="Photos du produit"
+            threshold={8}
+            watchOverflow
+            onSwiper={swiper => { gallery.current = swiper; }}
+            onSlideChange={swiper => setIndex(swiper.activeIndex)}
+          >
+            {images.map((src, i) => (
+              <SwiperSlide key={i}>
+                <img
+                  src={getProductCardImageUrl(src, { width: 760 })}
+                  alt={product.title + ' (' + (i + 1) + '/' + images.length + ')'}
+                  draggable={false}
+                  loading={i === 0 ? 'eager' : 'lazy'}
+                  className="h-[min(33dvh,310px)] w-full select-none object-contain"
+                  onError={event => { if (event.currentTarget.getAttribute('src') !== PLACEHOLDER_IMAGE) event.currentTarget.src = PLACEHOLDER_IMAGE; }}
+                />
+              </SwiperSlide>
+            ))}
+          </Swiper>
+          {images.length > 1 && (
+            <span aria-live="polite" className="pointer-events-none absolute bottom-2 right-2 z-10 rounded-full bg-black/60 px-2.5 py-1 text-xs font-bold text-white">
+              {index + 1} / {images.length}
+            </span>
+          )}
         </div>
         {images.length > 1 && <div className="flex gap-2 overflow-x-auto py-1">
           {images.map((src, i) => <button key={i} type="button" aria-label={'Photo ' + (i + 1)}
-            aria-pressed={index === i} onClick={() => setIndex(i)}
+            aria-pressed={index === i} onClick={() => gallery.current?.slideTo(i)}
             className={'h-12 w-12 shrink-0 overflow-hidden rounded-lg border-2 bg-white ' + (index === i ? 'border-orange-600' : 'border-stone-200')}>
             <img src={getProductCardImageUrl(src, { width: 100 })} loading="lazy" alt="" className="h-full w-full object-contain" />
           </button>)}

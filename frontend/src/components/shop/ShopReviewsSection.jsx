@@ -8,7 +8,14 @@ import {
 import { formatCount, formatDate, formatRatingLabel } from './shopProfileHelpers';
 import { resolveUserProfileImage } from '../../utils/userAvatar';
 
+function focusReview(node) {
+  if (node) requestAnimationFrame(() => {
+    if (node.isConnected) node.scrollIntoView({ block: 'center', behavior: 'instant' });
+  });
+}
+
 export default function ShopReviewsSection({
+  focusReviewId,
   ratingCount,
   ratingAverage,
   recentReviews,
@@ -275,7 +282,8 @@ key={`${review._id}-${star}`}
                   return (
                     <article
                       key={`full-${review._id}`}
-                      className="rounded-xl border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-950"
+                      ref={review._id === focusReviewId ? focusReview : undefined}
+                      className={`rounded-xl border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-950 ${review._id === focusReviewId ? 'ring-2 ring-inset ring-orange-400' : ''}`}
                     >
                       <div className="flex items-start gap-3">
                         {avatarSrc ? (

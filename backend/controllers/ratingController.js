@@ -120,6 +120,7 @@ export const upsertRating = asyncHandler(async (req, res) => {
       entityType: 'product',
       entityId: String(product._id),
       metadata: {
+        ratingId: rating._id,
         value,
         productTitle: product.title || '',
         productSlug: product.slug || '',

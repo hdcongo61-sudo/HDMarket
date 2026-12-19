@@ -32,6 +32,7 @@ const INSTALLMENT_TYPES = new Set([
   'installment_overdue_warning',
   'installment_product_suspended'
 ]);
+const QUESTION_TYPES = new Set(['product_question_asked', 'product_question_answered']);
 const PRODUCT_REVIEW_TYPES = new Set(['product_comment', 'reply', 'rating']);
 const SHOP_REVIEW_TYPES = new Set(['shop_review']);
 const COMPLAINT_TYPES = new Set(['complaint_created', 'complaint_resolved']);
@@ -94,7 +95,8 @@ export const extractObjectId = (value, depth = 0) => {
 export const normalizeNotificationLink = (value) => {
   const raw = String(value || '').trim();
   if (!raw || raw.includes('[object Object]')) return '';
-  if (ABSOLUTE_URL_REGEX.test(raw)) return raw;
+  if (raw.startsWith('//') || raw.includes('\\')) return '';
+  if (ABSOLUTE_URL_REGEX.test(raw)) return /^https?:\/\//i.test(raw) ? raw : '';
   return raw.startsWith('/') ? raw : `/${raw}`;
 };
 
@@ -219,8 +221,8 @@ const buildOrderPath = (alert, user, fallbackOrderId = '') => {
   const orderId =
     extractObjectId(metadata.orderId) ||
     extractObjectId(alert?.entityType === 'order' ? alert?.entityId : '') ||
-    extractObjectId(alert?.entityId) ||
-    extractObjectId(fallbackOrderId);
+    extractObjectId(fallbackOrderId) ||
+    extractObjectId(!alert?.entityType ? alert?.entityId : '');
   if (alert?.type === 'order_message') {
     if (!orderId) return '/orders/messages';
     return `/orders/messages?orderId=${encodeURIComponent(orderId)}`;
@@ -271,8 +273,8 @@ const buildDisputePath = (alert, user) => {
   if (userIsBackoffice(user)) {
     return disputeId ? `/admin/complaints?disputeId=${encodeURIComponent(disputeId)}` : '/admin/complaints';
   }
-  if (userIsSeller(user)) return '/seller/disputes';
-  return '/reclamations';
+  const path = userIsSeller(user) ? '/seller/disputes' : '/reclamations';
+  return disputeId ? path + '?disputeId=' + disputeId : path;
 };
 
 const buildComplaintPath = (alert, user) => {
@@ -386,7 +388,21 @@ export const resolveNotificationLink = (alert, user = null) => {
     return '/sponsorships';
   }
 
+  if (QUESTION_TYPES.has(type)) {
+    const product = buildProductIdentifier(alert);
+    const path = product ? buildProductPath(product) : deepLink;
+    if (!path || !path.includes('/product/')) return deepLink || '/products';
+    const questionId = extractObjectId(alert.metadata?.questionId) ||
+      extractObjectId(getParsedNotificationLink(deepLink)?.searchParams.get('questionId'));
+    const answerId = extractObjectId(alert.metadata?.answerId) ||
+      extractObjectId(getParsedNotificationLink(deepLink)?.searchParams.get('answerId'));
+    return mergeQueryAndHash(path, { tab: 'questions', questionId, answerId }, 'questions');
+  }
+
   if (type === 'order_message') {
+    const conversationId = extractObjectId(alert.metadata?.conversationId) ||
+      extractObjectId(alert.entityType === 'conversation' ? alert.entityId : '');
+    if (conversationId) return '/orders/messages?conversationId=' + conversationId;
     if (deepLink && deepLink.includes('/orders/messages')) return deepLink;
     return buildOrderPath(alert, user);
   }
@@ -416,6 +432,7 @@ export const resolveNotificationLink = (alert, user = null) => {
   }
 
   if (DISPUTE_TYPES.has(type)) {
+    if (alert.metadata?.disputeId || alert.entityType === 'dispute') return buildDisputePath(alert, user);
     return deepLink || buildDisputePath(alert, user);
   }
 
@@ -424,6 +441,10 @@ export const resolveNotificationLink = (alert, user = null) => {
   }
 
   if (DELIVERY_TYPES.has(type)) {
+    if ((userIsBackoffice(user) || userIsCourier(user)) &&
+        (alert.metadata?.deliveryRequestId || alert.metadata?.requestId || alert.entityType === 'deliveryRequest')) {
+      return buildDeliveryPath(alert, user);
+    }
     return resolveRoleAwareOrderLink(alert, user, deepLink) || buildDeliveryPath(alert, user);
   }
 
@@ -472,7 +493,8 @@ export const resolveNotificationLink = (alert, user = null) => {
 };
 
 export const resolvePushPayloadLink = (payload, user = null) => {
-  const data = payload?.notification?.data || payload?.data || payload || {};
+  const outer = payload?.notification?.data || payload?.data || payload || {};
+  const data = { ...(typeof outer.metadata === 'object' ? outer.metadata : {}), ...outer };
   const syntheticAlert = {
     type: String(data.type || '').trim(),
     deepLink: data.actionLink || data.deepLink || data.deeplink || data.url || data.link || data.path || '',

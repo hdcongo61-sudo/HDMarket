@@ -1,3 +1,4 @@
+import { resolveNotificationTarget } from './notificationTargets.js';
 import Notification from '../models/notificationModel.js';
 import { randomUUID } from 'node:crypto';
 import { shouldRespectUserPreference, userAllowsNotificationType } from './notificationPreferences.js';
@@ -108,6 +109,8 @@ const TASK_ACTION_STATUSES = new Set(['PENDING', 'DONE', 'EXPIRED']);
 const NOTIFICATION_CHANNELS = new Set(['IN_APP', 'PUSH', 'EMAIL']);
 const NOTIFICATION_AUDIENCES = new Set(['USER', 'ADMIN', 'FOUNDER', 'ROLE_GROUP']);
 const ENTITY_TYPES = new Set([
+  'conversation',
+  'complaint',
   'order',
   'product',
   'shop',
@@ -341,7 +344,7 @@ const buildGroupingKey = ({ userId, type, metadata = {}, productId, shopId, acti
   if (!GROUPABLE_TYPES.has(type)) return '';
   const orderId = metadata?.orderId ? String(metadata.orderId) : '';
   const threadId = metadata?.threadId ? String(metadata.threadId) : '';
-  const scope = orderId || threadId || String(productId || shopId || '');
+  const scope = metadata.conversationId || threadId || orderId || String(productId || shopId || '');
   if (!scope) return '';
   return `${type}:${String(userId)}:${scope}`;
 };
@@ -446,7 +449,12 @@ export const createNotification = async ({
   if (!allowSelf && String(userId) === String(actorId)) return null;
 
   try {
-    const enrichedMetadata = await enrichOrderContextMetadata({ type, metadata });
+    const { metadata: targetMetadata, entityType: resolvedEntityType, entityId: resolvedEntityId } =
+      resolveNotificationTarget({
+        type, metadata, productId, shopId, entityId,
+        entityType: sanitizeEntityType(entityType || metadata?.entityType || '')
+      });
+    const enrichedMetadata = await enrichOrderContextMetadata({ type, metadata: targetMetadata });
     const resolvedPriority = resolvePriority({ type, explicitPriority: priority, metadata: enrichedMetadata });
     const resolvedAudience = sanitizeAudience(audience);
     const resolvedTargetRole = sanitizeTargetRole(targetRole);
@@ -455,8 +463,6 @@ export const createNotification = async ({
     const resolvedActionStatus = sanitizeActionStatus(
       actionStatus ?? (resolvedActionRequired ? 'PENDING' : 'DONE')
     );
-    const resolvedEntityType = sanitizeEntityType(entityType || enrichedMetadata?.entityType || '');
-    const resolvedEntityId = String(entityId || enrichedMetadata?.entityId || '').trim();
     const resolvedValidationType = resolveValidationTypeFromPayload({
       type,
       metadata: enrichedMetadata,

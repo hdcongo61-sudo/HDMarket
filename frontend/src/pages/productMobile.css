@@ -1,0 +1,67 @@
+/* Scoped to the mobile product view. The menu measures its own height for anchor jumps. */
+[data-mobile-platform="ios"] .product-section-menu {
+  padding: 4px;
+  border: 0;
+  background: #eeeef0;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 4%);
+}
+[data-mobile-platform="ios"] .product-section-menu button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 10px;
+  font-family: -apple-system, system-ui, sans-serif;
+  letter-spacing: -.015em;
+}
+[data-mobile-platform="ios"] .product-section-menu [aria-current] {
+  background: white;
+  color: #231f1b;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 14%);
+}
+[data-mobile-platform="ios"] .product-purchase-bar {
+  background: rgb(255 255 255 / 94%);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+[data-mobile-platform="ios"] .product-buy-button {
+  border-radius: 14px;
+}
+[data-mobile-platform="android"] .product-section-menu {
+  box-shadow: 0 2px 5px rgb(0 0 0 / 8%);
+}
+[data-mobile-platform="android"] .product-section-menu button {
+  position: relative;
+  border: 0;
+}
+[data-mobile-platform="android"] .product-section-menu button::after {
+  content: '';
+  position: absolute;
+  inset: auto 14% 0;
+  height: 3px;
+  background: #ea580c;
+  border-radius: 4px 4px 0 0;
+  transform: scaleX(0);
+}
+[data-mobile-platform="android"] .product-section-menu [aria-current]::after {
+  transform: scaleX(1);
+}
+[data-mobile-platform="android"] .product-section-menu button:active {
+  background-color: rgb(249 115 22 / 12%);
+}
+[data-mobile-platform="android"] .product-buy-button {
+  box-shadow: 0 3px 7px rgb(154 52 18 / 22%);
+}
+.dark [data-mobile-platform="ios"] .product-section-menu {
+  background: #202023;
+}
+.dark [data-mobile-platform="ios"] .product-section-menu [aria-current] {
+  background: #414145;
+  color: white;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-mobile-platform="ios"] .product-section-menu button {
+    transition: background-color 160ms, box-shadow 160ms, color 160ms;
+  }
+  [data-mobile-platform="android"] .product-section-menu button::after {
+    transition: transform 180ms ease-out;
+  }
+}

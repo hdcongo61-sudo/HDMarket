@@ -1,3 +1,4 @@
+import useDisputeTarget from '../hooks/useDisputeTarget';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatPriceWithStoredSettings } from "../utils/priceFormatter";
 import { ArrowPathIcon, CheckCircleIcon, ClockIcon, ExclamationCircleIcon, MagnifyingGlassIcon, PaperClipIcon, ScaleIcon, ShieldExclamationIcon } from '@heroicons/react/24/outline';
@@ -64,11 +65,15 @@ const getDeliveryProofLabel = (order = {}) =>
     : 'Preuves de livraison';
 
 export default function AdminComplaints() {
+  const { disputeId, targetProps } = useDisputeTarget();
   const { showToast } = useToast();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [statusFilter, setStatusFilter] = useState('OPEN');
+  const [statusFilter, setStatusFilter] = useState(disputeId ? '' : 'OPEN');
+  useEffect(() => {
+    if (disputeId) setStatusFilter('');
+  }, [disputeId]);
   const [queryDraft, setQueryDraft] = useState('');
   const [query, setQuery] = useState('');
   const [refreshingDeadlines, setRefreshingDeadlines] = useState(false);
@@ -325,7 +330,7 @@ export default function AdminComplaints() {
               const draft = getDraft(item._id);
               const isClosed = ['RESOLVED_CLIENT', 'RESOLVED_SELLER', 'REJECTED'].includes(item.status);
               return (
-                <li key={item._id} className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-neutral-800 dark:bg-neutral-950">
+                <li key={item._id} {...targetProps(item._id)} className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-neutral-800 dark:bg-neutral-950">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <p className="text-sm font-bold text-neutral-950 dark:text-white">

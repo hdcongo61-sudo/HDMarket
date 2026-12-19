@@ -1,3 +1,4 @@
+import useDisputeTarget from '../hooks/useDisputeTarget';
 import { LoadingRows } from '../components/RoutePageSkeleton';
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -102,6 +103,7 @@ const DisputeTimeline = ({ status }) => {
 };
 
 export default function MyComplaints() {
+  const { targetProps } = useDisputeTarget();
   const location = useLocation();
   const { user } = useContext(AuthContext);
   const { showToast } = useToast();
@@ -445,7 +447,7 @@ export default function MyComplaints() {
           ) : (
             <ul className="space-y-4">
               {disputes.map((dispute) => (
-                <li key={dispute._id} className="rounded-2xl border border-gray-200 bg-gray-100/30 p-4">
+                <li key={dispute._id} {...targetProps(dispute._id)} className="rounded-2xl border border-gray-200 bg-gray-100/30 p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <p className="text-sm font-black text-gray-900">

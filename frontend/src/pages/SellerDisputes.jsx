@@ -1,3 +1,4 @@
+import useDisputeTarget from '../hooks/useDisputeTarget';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowPathIcon, ChatBubbleLeftRightIcon, ClockIcon, PaperClipIcon, ShieldExclamationIcon } from '@heroicons/react/24/outline';
 import { Link } from 'react-router-dom';
@@ -47,8 +48,12 @@ const formatDate = (value) => {
 const money = (value) => formatPriceWithStoredSettings(value);
 
 export default function SellerDisputes() {
+  const { disputeId, targetProps } = useDisputeTarget();
   const { showToast } = useToast();
-  const [statusFilter, setStatusFilter] = useState('OPEN');
+  const [statusFilter, setStatusFilter] = useState(disputeId ? '' : 'OPEN');
+  useEffect(() => {
+    if (disputeId) setStatusFilter('');
+  }, [disputeId]);
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState([]);
   const [error, setError] = useState('');
@@ -192,7 +197,7 @@ export default function SellerDisputes() {
               const form = getForm(item._id);
               const isOpen = item.status === 'OPEN';
               return (
-                <li key={item._id} className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+                <li key={item._id} {...targetProps(item._id)} className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <p className="text-sm font-semibold text-gray-900">

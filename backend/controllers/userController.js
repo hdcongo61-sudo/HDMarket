@@ -798,6 +798,7 @@ export const followShop = asyncHandler(async (req, res) => {
     shopId,
     type: 'shop_follow',
     metadata: {
+      followerId: req.user._id || req.user.id,
       shopName: shop.shopName || shop.name,
       followerName: actorName
     },

@@ -184,6 +184,22 @@ const resolvePushClickUrl = (data = {}) => {
   // with the order-status route; detail pages require `/orders/detail/:id`.
   try {
     const parsed = new URL(normalized, self.location.origin);
+    if (['product_question_asked', 'product_question_answered'].includes(data.type)) {
+      const product = data.productSlug || data.productId || data.entityId;
+      if (!parsed.pathname.startsWith('/product/') && product) {
+        parsed.pathname = '/product/' + encodeURIComponent(product);
+      }
+      if (parsed.pathname.startsWith('/product/')) {
+        parsed.searchParams.set('tab', 'questions');
+        if (/^[a-f0-9]{24}$/i.test(data.questionId)) parsed.searchParams.set('questionId', data.questionId);
+        if (/^[a-f0-9]{24}$/i.test(data.answerId)) parsed.searchParams.set('answerId', data.answerId);
+        parsed.hash = 'questions';
+        return new URL(parsed.pathname + parsed.search + parsed.hash, self.location.origin).href;
+      }
+    }
+    if (data.type === 'order_message' && /^[a-f0-9]{24}$/i.test(data.conversationId)) {
+      return new URL('/orders/messages?conversationId=' + data.conversationId, self.location.origin).href;
+    }
     const legacyOrderMatch = parsed.pathname.match(/^\/orders\/([a-f\d]{24})\/?$/i);
     if (legacyOrderMatch) {
       const orderId = String(data.orderId || legacyOrderMatch[1]).trim();
@@ -575,7 +591,7 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = resolvePushClickUrl(event.notification?.data || {});
+  const url = resolvePushClickUrl(event.notification?.data?.FCM_MSG?.data || event.notification?.data || {});
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {

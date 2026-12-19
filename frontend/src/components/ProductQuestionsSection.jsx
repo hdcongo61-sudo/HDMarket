@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { BuildingStorefrontIcon, ChatBubbleLeftEllipsisIcon, CheckBadgeIcon, HandThumbUpIcon } from '@heroicons/react/24/outline';
 import api, { getApiErrorMessage } from '../services/api';
 import AuthContext from '../context/AuthContext';
@@ -9,7 +9,7 @@ import { useToast } from '../context/ToastContext';
  * Any buyer can ask; sellers and verified buyers can answer, and their
  * answers are flagged/sorted first so the most trustworthy reply surfaces.
  */
-export default function ProductQuestionsSection({ productId, onCountChange }) {
+export default function ProductQuestionsSection({ productId, focusQuestionId, focusAnswerId, onCountChange }) {
   const { user } = useContext(AuthContext);
   const { showToast } = useToast();
   const [items, setItems] = useState([]);
@@ -20,15 +20,27 @@ export default function ProductQuestionsSection({ productId, onCountChange }) {
   const [answeringId, setAnsweringId] = useState('');
   const [openAnswerId, setOpenAnswerId] = useState('');
 
+  const targetId = /^[a-f0-9]{24}$/i.test(focusQuestionId) ? focusQuestionId.toLowerCase() : '';
+  const [failed, setFailed] = useState(false);
+  const focused = useRef(false);
+  const target = useRef(null);
+
   const loadQuestions = async () => {
     if (!productId) return;
     setLoading(true);
+    setFailed(false);
     try {
-      const { data } = await api.get(`/product-questions/product/${productId}`);
+      const { data } = await api.get(`/product-questions/product/${productId}`, {
+        params: targetId ? { questionId: targetId } : undefined,
+        skipCache: true
+      });
       const list = Array.isArray(data?.items) ? data.items : [];
-      setItems(list);
+      const extra = data?.focusedQuestion;
+      setItems(targetId && extra?._id === targetId && !list.some(q => q._id === targetId)
+        ? [extra, ...list] : list);
       onCountChange?.(data?.total ?? list.length);
     } catch {
+      setFailed(true);
       setItems([]);
     } finally {
       setLoading(false);
@@ -38,7 +50,18 @@ export default function ProductQuestionsSection({ productId, onCountChange }) {
   useEffect(() => {
     loadQuestions();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [productId]);
+  }, [productId, targetId]);
+
+  useEffect(() => {
+    if (loading || focused.current || !target.current) return;
+    const frame = requestAnimationFrame(() => {
+      if (!target.current) return;
+      focused.current = true;
+      target.current.focus({ preventScroll: true });
+      target.current.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [loading, items]);
 
   const handleAsk = async () => {
     const text = questionDraft.trim();
@@ -109,7 +132,16 @@ export default function ProductQuestionsSection({ productId, onCountChange }) {
 
       {loading && <p className="py-4 text-center text-xs text-gray-400">Chargement…</p>}
 
-      {!loading && items.length === 0 && (
+      {failed && (
+        <p role="alert" className="text-sm text-gray-700">
+          Impossible de charger les questions.{' '}
+          <button type="button" onClick={loadQuestions} className="font-bold underline">Réessayer</button>
+        </p>
+      )}
+      {!loading && !failed && targetId && !items.some(q => q._id === targetId) && (
+        <p role="status" className="rounded-xl bg-orange-50 p-3 text-sm text-orange-900">Cette question n’est plus disponible.</p>
+      )}
+      {!loading && !failed && !targetId && items.length === 0 && (
         <p className="py-4 text-center text-xs text-gray-400">
           Aucune question pour ce produit. Soyez le premier à demander !
         </p>
@@ -123,8 +155,13 @@ export default function ProductQuestionsSection({ productId, onCountChange }) {
           });
           const upvoted = user ? (qa.upvotes || []).some((id) => String(id) === String(user._id || user.id)) : false;
 
+          const selected = qa._id === targetId;
+          const hasAnswer = selected && focusAnswerId && sortedAnswers.some(answer => answer._id === focusAnswerId);
           return (
-            <div key={qa._id} className="rounded-xl border border-gray-100 p-3 space-y-2">
+            <div key={qa._id} ref={selected && !hasAnswer ? target : null} tabIndex={selected ? -1 : undefined}
+              style={{ scrollMarginTop: 'calc(var(--section-offset, 110px) + 12px)' }}
+              className={`rounded-xl border p-3 space-y-2 ${selected ? 'border-orange-300 bg-orange-50 ring-2 ring-orange-100' : 'border-gray-100'}`}>
+              {selected && <p className="text-xs font-bold text-orange-900">Question sélectionnée</p>}
               <div className="flex items-start gap-2">
                 <ChatBubbleLeftEllipsisIcon className="mt-0.5 shrink-0 text-[#e85d00] h-4 w-4" />
                 <div className="min-w-0 flex-1">
@@ -146,7 +183,11 @@ export default function ProductQuestionsSection({ productId, onCountChange }) {
               </div>
 
               {sortedAnswers.map((answer, index) => (
-                <div key={index} className="ml-6 rounded-lg bg-gray-50 p-2.5">
+                <div key={answer._id || index}
+                  ref={hasAnswer && answer._id === focusAnswerId ? target : null}
+                  tabIndex={hasAnswer && answer._id === focusAnswerId ? -1 : undefined}
+                  style={{ scrollMarginTop: 'calc(var(--section-offset, 110px) + 12px)' }}
+                  className={`ml-6 rounded-lg bg-gray-50 p-2.5 ${hasAnswer && answer._id === focusAnswerId ? 'ring-2 ring-orange-400' : ''}`}>
                   <div className="flex items-center gap-1.5 text-[11px] font-bold text-gray-600">
                     {answer.isSeller ? (
                       <span className="inline-flex items-center gap-1 text-[#e85d00]">

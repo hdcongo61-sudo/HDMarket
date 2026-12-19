@@ -47,7 +47,17 @@ export const listQuestionsForProduct = asyncHandler(async (req, res) => {
     ProductQuestion.countDocuments({ productId, status: 'visible' })
   ]);
 
+  // A notification can point to a visible thread outside this page.
+  const questionId = String(req.query?.questionId || '');
+  const focusedQuestion = isValidObjectId(questionId) && !items.some(item => String(item._id) === questionId)
+    ? await ProductQuestion.findOne({ _id: questionId, productId, status: 'visible' })
+      .populate('askedBy', 'name')
+      .populate('answers.userId', 'name shopName')
+      .lean()
+    : null;
+
   return res.json({
+    ...(focusedQuestion ? { focusedQuestion } : {}),
     items,
     total,
     page,
@@ -85,6 +95,8 @@ export const askQuestion = asyncHandler(async (req, res) => {
   });
 
   if (String(sellerId) !== String(userId)) {
+    const questionId = String(created._id);
+    const link = `/product/${productId}?tab=questions&questionId=${questionId}#questions`;
     createNotification({
       userId: sellerId,
       actorId: userId,
@@ -93,6 +105,7 @@ export const askQuestion = asyncHandler(async (req, res) => {
       priority: 'MEDIUM',
       pushEnabled: true,
       metadata: {
+        questionId,
         title: 'Nouvelle question sur un produit',
         message: `Un acheteur a posé une question sur « ${product.title} ».`,
         productTitle: product.title,
@@ -100,8 +113,8 @@ export const askQuestion = asyncHandler(async (req, res) => {
       },
       entityType: 'product',
       entityId: String(productId),
-      deepLink: `/product/${productId}`,
-      actionLink: `/product/${productId}`
+      deepLink: link,
+      actionLink: link
     }).catch(() => {});
   }
 
@@ -141,6 +154,9 @@ export const answerQuestion = asyncHandler(async (req, res) => {
   await qa.save();
 
   if (String(qa.askedBy) !== String(userId)) {
+    const questionId = String(qa._id);
+    const answerId = String(qa.answers.at(-1)._id);
+    const link = `/product/${qa.productId}?tab=questions&questionId=${questionId}&answerId=${answerId}#questions`;
     createNotification({
       userId: qa.askedBy,
       actorId: userId,
@@ -149,6 +165,8 @@ export const answerQuestion = asyncHandler(async (req, res) => {
       priority: 'MEDIUM',
       pushEnabled: true,
       metadata: {
+        questionId,
+        answerId,
         title: 'Votre question a une réponse',
         message: isSeller
           ? 'Le vendeur a répondu à votre question.'
@@ -158,8 +176,8 @@ export const answerQuestion = asyncHandler(async (req, res) => {
       },
       entityType: 'product',
       entityId: String(qa.productId),
-      deepLink: `/product/${qa.productId}`,
-      actionLink: `/product/${qa.productId}`
+      deepLink: link,
+      actionLink: link
     }).catch(() => {});
   }
 

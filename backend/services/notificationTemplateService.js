@@ -678,6 +678,12 @@ export const buildNotificationDedupeKey = ({
 
   const resolvedEntityType = pickFirst(entityType, metadata.entityType);
   const resolvedEntityId = pickFirst(
+    metadata.answerId,
+    metadata.questionId,
+    metadata.commentId,
+    metadata.reviewId,
+    metadata.ratingId,
+    metadata.followerId,
     entityId,
     metadata.entityId,
     metadata.paymentId,

@@ -121,9 +121,18 @@ const extractObjectId = (value, depth = 0) => {
   return '';
 };
 
+const discussionLabels = {
+  product_question_asked: ['Nouvelle question', 'Voir la question'],
+  product_question_answered: ['Nouvelle réponse', 'Voir la réponse'],
+  product_comment: ['Nouveau commentaire', 'Voir le commentaire'],
+  reply: ['Nouvelle réponse', 'Voir la réponse'],
+  rating: ['Nouvel avis', 'Voir l’avis'],
+  shop_review: ['Avis sur la boutique', 'Voir l’avis']
+};
+
 const resolveCategory = (alert) => {
   const type = alert?.type || '';
-  if (type === 'shop_follow' || type === 'shop_review') return 'shop';
+  if (type === 'shop_follow' || discussionLabels[type]) return 'shop';
   if (ORDER_TYPES.has(type) || type.startsWith('order_') || type.startsWith('installment_')) return 'orders';
   if (DISPUTE_TYPES.has(type) || COMPLAINT_TYPES.has(type)) return 'dispute';
   if (DELIVERY_TYPES.has(type) || PLATFORM_DELIVERY_TYPES.has(type)) return 'delivery';
@@ -138,6 +147,12 @@ const resolveCategory = (alert) => {
 const notificationMeta = (alert, t) => {
   const type = alert?.type || '';
   const explicitTitle = String(alert?.title || alert?.metadata?.title || '').trim();
+  if (type === 'order_message') return { title: explicitTitle || t('notifications.orderMessage', 'Message commande'), icon: <ChatBubbleLeftRightIcon className="h-4 w-4" />, tone: 'message' };
+  if (discussionLabels[type]) return {
+    title: explicitTitle || t('notifications.' + type + 'Title', discussionLabels[type][0]),
+    icon: <ChatBubbleLeftRightIcon className="h-4 w-4" />,
+    tone: 'message'
+  };
   if (ORDER_TYPES.has(type) || type.startsWith('order_')) {
     return { title: explicitTitle || t('notifications.orderUpdate', 'Mise à jour commande'), icon: <CubeIcon className="h-4 w-4" />, tone: 'order' };
   }
@@ -149,7 +164,6 @@ const notificationMeta = (alert, t) => {
   }
   if (VALIDATION_TYPES.has(type)) return { title: explicitTitle || t('notifications.validationRequired', 'Action requise'), icon: <ShieldExclamationIcon className="h-4 w-4" />, tone: 'risk' };
   if (type === 'payment_pending' || type === 'payment_proof_submitted' || type === 'payment_validated') return { title: explicitTitle || t('notifications.paymentPending', 'Paiement en attente'), icon: <CreditCardIcon className="h-4 w-4" />, tone: 'payment' };
-  if (type === 'order_message') return { title: explicitTitle || t('notifications.orderMessage', 'Message commande'), icon: <ChatBubbleLeftRightIcon className="h-4 w-4" />, tone: 'message' };
   if (type === 'admin_broadcast') return { title: explicitTitle || t('notifications.adminMessage', 'Message admin'), icon: <ShieldExclamationIcon className="h-4 w-4" />, tone: 'admin' };
   if (type === 'product_boosted' || /boost/i.test(String(alert?.message || ''))) {
     return { title: explicitTitle || t('notifications.boost', 'Boost'), icon: <SparklesIcon className="h-4 w-4" />, tone: 'boost' };
@@ -241,6 +255,8 @@ const buildOrderNotificationPath = (alert, user) => {
 };
 
 const getPrimaryActionLabel = (alert, to, t) => {
+  if (discussionLabels[alert?.type]) return t('notifications.' + alert.type + 'Action', discussionLabels[alert.type][1]);
+  if (alert?.type === 'review_reminder') return t('notifications.leaveReview', 'Donner mon avis');
   if (String(alert?.type || '') === 'validation_required') return t('notifications.openTask', 'Ouvrir tâche');
   if (String(alert?.type || '') === 'order_message') return t('notifications.viewMessage', 'Voir message');
   if (String(to || '').includes('/admin/payment-verification')) return t('notifications.verifyPayment', 'Vérifier paiement');
@@ -281,8 +297,8 @@ const getNotificationActions = (alert, user, t) => {
   ) {
     actions.push({ to: '/admin/payment-verification', label: t('notifications.verifyPayment', 'Vérifier paiement') });
   }
-  if (alert?.product) actions.push({ to: buildProductPath(alert.product), label: t('notifications.viewProduct', 'Voir produit') });
-  if (alert?.shop) actions.push({ to: buildShopPath(alert.shop), label: t('notifications.viewShop', 'Voir boutique') });
+  if (alert?.product && !discussionLabels[alert.type]) actions.push({ to: buildProductPath(alert.product), label: t('notifications.viewProduct', 'Voir produit') });
+  if (alert?.shop && alert.type !== 'shop_review') actions.push({ to: buildShopPath(alert.shop), label: t('notifications.viewShop', 'Voir boutique') });
 
   const dedup = new Map();
   actions.forEach((item) => {

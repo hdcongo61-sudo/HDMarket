@@ -90,3 +90,39 @@ describe('quotation notification links', () => {
     }, { role: 'seller', accountType: 'shop' })).toBe(`/seller/quotations/${ORDER_ID}`);
   });
 });
+
+describe('notification destinations', () => {
+  const productId = '123456789012345678901234';
+  const questionId = 'abcdef123456789012345678';
+  it.each(['product_question_asked', 'product_question_answered'])('targets the thread for %s', type => {
+    const notification = { type, metadata: { productId, questionId }, deepLink: '/product/' + productId };
+    const expected = '/product/' + productId + '?tab=questions&questionId=' + questionId + '#questions';
+    expect(resolveNotificationLink(notification)).toBe(expected);
+    expect(resolvePushPayloadLink({ data: { type, productId, questionId } })).toBe(expected);
+    delete notification.metadata.questionId;
+    expect(resolveNotificationLink(notification)).toBe('/product/' + productId + '?tab=questions#questions');
+  });
+
+  it('opens the conversation even when the supplied link goes to the order', () => {
+    const notification = { type: 'order_message', metadata: { conversationId: ORDER_ID }, deepLink: '/orders' };
+    expect(resolveNotificationLink(notification)).toBe('/orders/messages?conversationId=' + ORDER_ID);
+  });
+});
+
+describe('record-specific notifications', () => {
+  const id = '123456789012345678901234';
+  it('keeps the exact answer when rebuilding a product URL', () => {
+    const data = { type: 'product_question_answered', productId: ORDER_ID, questionId: id, answerId: ORDER_ID };
+    expect(resolvePushPayloadLink({ data })).toContain('questionId=' + id + '&answerId=' + ORDER_ID + '#questions');
+  });
+  it.each([['admin', '/admin/complaints'], ['seller', '/seller/disputes'], ['user', '/reclamations']])(
+    'opens the dispute for %s', (role, path) => {
+      expect(resolveNotificationLink({ type: 'dispute_resolved', metadata: { disputeId: id, orderId: ORDER_ID } }, { role }))
+        .toBe(path + '?disputeId=' + id);
+    });
+  it('opens the assignment for the courier even when an order is present', () => {
+    expect(resolvePushPayloadLink({ data: {
+      type: 'delivery_assigned', deliveryRequestId: id, orderId: ORDER_ID
+    } }, { role: 'courier' })).toBe('/delivery/assignment/' + id);
+  });
+});

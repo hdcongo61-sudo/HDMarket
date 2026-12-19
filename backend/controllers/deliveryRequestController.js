@@ -1048,6 +1048,12 @@ export const listAdminDeliveryRequests = asyncHandler(async (req, res) => {
 
   const { page = 1, limit = 20 } = req.query || {};
   const filter = buildDeliveryRequestFilter(req.query, { forAnalytics: false });
+  if (req.query.requestId) {
+    if (typeof req.query.requestId !== 'string' || !/^[a-f0-9]{24}$/i.test(req.query.requestId)) {
+      return res.status(400).json({ message: 'Identifiant de livraison invalide.' });
+    }
+    filter._id = req.query.requestId;
+  }
   const countryFilter = getAdminCountryFilter(req.user, { countryId: req.query?.countryId });
   if (countryFilter) Object.assign(filter, countryFilter);
 

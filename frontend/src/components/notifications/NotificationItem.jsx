@@ -106,6 +106,9 @@ export default function NotificationItem({
     }
   };
 
+  const excerpt = alert.type === 'product_question_answered' ? alert.metadata?.answer
+    : alert.type === 'product_question_asked' ? alert.metadata?.question : '';
+
   const handleActionClick = async (to) => {
     if (!to || navigatingTo) return;
     setNavigatingTo(String(to));
@@ -113,7 +116,8 @@ export default function NotificationItem({
       // Persist the read state before leaving this screen. Immediate navigation
       // can otherwise cancel the request on mobile browsers or external links.
       if (isUnread) {
-        await onMarkRead?.();
+        const marking = Promise.resolve(onMarkRead?.()).catch(() => {});
+        if (/^https?:/i.test(to)) await marking;
       }
       await onNavigateAction?.(to);
     } finally {
@@ -162,6 +166,7 @@ export default function NotificationItem({
                 if (!isActionsOpen) handlePress();
               }}
               onKeyDown={(event) => {
+                if (event.target !== event.currentTarget) return;
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault();
                   handlePress();
@@ -235,9 +240,14 @@ export default function NotificationItem({
                   </div>
                 </div>
 
-                <p className={`mt-1.5 text-[13px] font-medium leading-[1.45] text-[#6b6459] dark:text-neutral-300 ${isUnread ? 'line-clamp-2' : 'line-clamp-1'}`}>
+                <p className={`mt-1.5 text-[13px] font-medium leading-[1.45] text-[#6b6459] dark:text-neutral-300 ${isExpanded ? 'break-words' : isUnread ? 'line-clamp-2' : 'line-clamp-1'}`}>
                   {isExpanded ? alert.message : previewText(alert.message)}
                 </p>
+                {typeof excerpt === 'string' && excerpt && (
+                  <blockquote className={`mt-2 rounded-lg bg-orange-50 p-2 text-sm text-orange-950 dark:bg-orange-950 dark:text-orange-100 break-words ${isExpanded ? '' : 'line-clamp-2'}`}>
+                    {excerpt}
+                  </blockquote>
+                )}
                 {(alert?.product?.image || alert?.pinnedAt || deadlineValid) && (
                   <div className="mt-3 flex items-center gap-2">
                     {alert?.product?.image && <img src={alert.product.image} alt="" className="h-10 w-10 rounded-xl object-cover ring-1 ring-gray-200" />}
@@ -272,7 +282,7 @@ export default function NotificationItem({
                                     event.stopPropagation();
                                     handleActionClick(item.to);
                                   }}
-                                  className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-black transition disabled:cursor-wait disabled:opacity-70 ${
+                                  className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-black transition disabled:cursor-wait disabled:opacity-70 ${
                                     isPrimary
                                       ? isUnread
                                         ? 'bg-neutral-950 text-white'

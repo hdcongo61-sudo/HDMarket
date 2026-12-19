@@ -165,7 +165,21 @@ export const resolveNotificationClickUrl = ({ notification, orderId, productId, 
     notification?.deepLink || notification?.actionLink || metadata.deepLink || ''
   );
 
+  if (['product_question_asked', 'product_question_answered'].includes(notificationType)) {
+    const product = metadata.productSlug || productId || metadata.productId || notification.entityId;
+    const path = url.includes('/product/') ? url : product ? '/product/' + encodeURIComponent(product) : '';
+    if (!path) return '/products';
+    const questionId = extractObjectId(metadata.questionId);
+    const answerId = extractObjectId(metadata.answerId);
+    return appendQueryAndHash(path, {
+      tab: 'questions', ...(questionId ? { questionId } : {}), ...(answerId ? { answerId } : {})
+    }, 'questions');
+  }
+
   if (notificationType === 'order_message') {
+    const conversationId = extractObjectId(metadata.conversationId) ||
+      extractObjectId(notification.entityType === 'conversation' ? notification.entityId : '');
+    if (conversationId) return '/orders/messages?conversationId=' + conversationId;
     const fallbackOrderMessageUrl = orderId
       ? `/orders/messages?orderId=${encodeURIComponent(orderId)}`
       : '/orders/messages';
@@ -188,6 +202,11 @@ export const resolveNotificationClickUrl = ({ notification, orderId, productId, 
     );
   }
 
+  if (notificationType.startsWith('dispute_') && metadata.disputeId) url = '';
+  const isDeliveryEvent = notificationType.startsWith('delivery_request_') ||
+    ['delivery_assigned', 'delivery_in_progress', 'delivery_completed', 'order_delivering', 'order_delivered'].includes(notificationType);
+  if (isDeliveryEvent && (metadata.deliveryRequestId || metadata.requestId) &&
+      (isCourierUser(recipientUser) || isBackofficeUser(recipientUser))) url = '';
   if (orderId && isLegacyOrderDetailsUrl(url)) {
     return buildOrderDetailsUrl({ orderId, recipientUser });
   }
@@ -221,15 +240,12 @@ export const resolveNotificationClickUrl = ({ notification, orderId, productId, 
   }
 
   if (!url && notificationType.startsWith('complaint_')) {
-    if (isBackofficeUser(recipientUser)) return '/admin/complaints';
-    return '/reclamations';
+    const path = isBackofficeUser(recipientUser) ? '/admin/complaints' : '/reclamations';
+    const complaintId = extractObjectId(metadata.complaintId);
+    return complaintId ? path + '?complaintId=' + complaintId : path;
   }
 
-  if (!url && (
-    notificationType.startsWith('delivery_request_') ||
-    notificationType === 'order_delivering' ||
-    notificationType === 'order_delivered'
-  )) {
+  if (!url && isDeliveryEvent) {
     const deliveryRequestId =
       extractObjectId(metadata.requestId) ||
       extractObjectId(metadata.deliveryRequestId) ||
@@ -933,6 +949,15 @@ export const sendPushNotification = async ({
     entityId: String(notification?.entityId || ''),
     recipientRole: String(recipientUser?.role || ''),
     recipientAccountType: String(recipientUser?.accountType || ''),
+    answerId: extractObjectId(metadata.answerId) || '',
+    ratingId: extractObjectId(metadata.ratingId) || '',
+    parentId: extractObjectId(metadata.parentId) || '',
+    messageId: extractObjectId(metadata.messageId) || '',
+    complaintId: extractObjectId(metadata.complaintId) || '',
+    paymentId: extractObjectId(metadata.paymentId) || '',
+    quotationId: extractObjectId(metadata.quotationId) || '',
+    questionId: extractObjectId(metadata.questionId) || '',
+    conversationId: extractObjectId(metadata.conversationId) || '',
     commentId: commentId ? String(commentId) : '',
     reviewId: reviewId ? String(reviewId) : '',
     disputeId: disputeId ? String(disputeId) : '',

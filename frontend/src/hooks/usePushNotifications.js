@@ -32,7 +32,10 @@ function dispatchNotificationEvents(payload, user = null) {
   if (link) {
     window.dispatchEvent(
       new CustomEvent('hdmarket:notification-link', {
-        detail: { link },
+        detail: {
+          link,
+          title: payload?.notification?.title || payload?.title || payload?.data?.title || 'Nouvelle notification'
+        },
         bubbles: true,
         cancelable: false
       })

@@ -10,6 +10,12 @@ describe('mobile app guide platform detection', () => {
     expect(detectMobilePlatform('Mozilla/5.0 (Linux; Android 15; Pixel 9)')).toBe('android');
   });
 
+  it('recognizes an iPad requesting a desktop site without changing macOS', () => {
+    const agent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)';
+    expect(detectMobilePlatform(agent, 5)).toBe('ios');
+    expect(detectMobilePlatform(agent, 0)).toBe('other');
+  });
+
   it('uses a neutral fallback on desktop', () => {
     expect(detectMobilePlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X)')).toBe('other');
   });

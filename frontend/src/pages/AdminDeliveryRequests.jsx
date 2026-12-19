@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowPathIcon, BuildingLibraryIcon, CameraIcon, ChartBarIcon, CheckCircleIcon, ClipboardDocumentListIcon, CubeIcon, ExclamationCircleIcon, FunnelIcon, MapPinIcon, TruckIcon, UserIcon, XCircleIcon } from '@heroicons/react/24/outline';
 import api from '../services/api';
 import AuthContext from '../context/AuthContext';
@@ -150,6 +150,12 @@ const getDisplayDeliveryPrice = (item = {}) => {
 };
 
 export default function AdminDeliveryRequests() {
+  const [searchParams] = useSearchParams();
+  const requestId = searchParams.get('requestId');
+  const targetId = /^[a-f0-9]{24}$/i.test(requestId) ? requestId : '';
+  const revealTarget = useCallback(node => {
+    if (node) requestAnimationFrame(() => node.scrollIntoView({ block: 'start', behavior: 'instant' }));
+  }, []);
   const { user } = useContext(AuthContext);
   const { cities, communes, getRuntimeValue } = useAppSettings();
   const { shouldUseOfflineSnapshot } = useNetworkProfile();
@@ -223,6 +229,7 @@ export default function AdminDeliveryRequests() {
   );
 
   const buildRequestParams = useCallback(() => {
+    if (targetId) return new URLSearchParams({ requestId: targetId });
     const params = new URLSearchParams();
     if (statusTab && statusTab !== 'all') setFilterParam(params, 'status', statusTab);
     setFilterParam(params, 'city', cityFilter);
@@ -237,6 +244,7 @@ export default function AdminDeliveryRequests() {
     params.set('limit', '20');
     return params;
   }, [
+    targetId,
     statusTab,
     cityFilter,
     pickupCommuneFilter,
@@ -1218,6 +1226,11 @@ export default function AdminDeliveryRequests() {
               ) : null}
             </div>
 
+            {targetId && (
+              <Link to="/admin/delivery-requests" className="block py-3 text-sm font-bold underline">
+                Voir toutes les demandes
+              </Link>
+            )}
             {items.length === 0 ? (
               <div className="rounded-2xl bg-white p-8 text-center shadow-sm ring-1 ring-slate-200/70">
                 <ClipboardDocumentListIcon className="mx-auto mb-3 h-10 w-10 text-slate-300" />
@@ -1267,6 +1280,8 @@ export default function AdminDeliveryRequests() {
               return (
                 <article
                   key={item._id ? String(item._id) : `delivery-req-${index}`}
+                  ref={targetId && item._id === targetId ? revealTarget : undefined}
+                  style={{ scrollMarginTop: '10rem' }}
                   className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">

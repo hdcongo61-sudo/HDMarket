@@ -3,7 +3,7 @@ import { animateCartAddition } from '../utils/cartMotion';
 import React, { memo, useContext, useEffect, useMemo, useState, useRef, useCallback } from 'react';
 import { PLACEHOLDER_IMAGE } from '../utils/placeholderImage';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { ArrowPathIcon, ArrowTrendingUpIcon, ArrowsPointingOutIcon, BoltIcon, ChatBubbleLeftIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CubeIcon, EyeIcon, HeartIcon, MapPinIcon, ShieldCheckIcon, ShoppingCartIcon, StarIcon, TrophyIcon, TruckIcon } from '@heroicons/react/24/outline';
+import { ArrowPathIcon, ArrowTrendingUpIcon, BoltIcon, ChatBubbleLeftIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CubeIcon, EyeIcon, HeartIcon, MapPinIcon, ShieldCheckIcon, ShoppingCartIcon, StarIcon, TrophyIcon, TruckIcon } from '@heroicons/react/24/outline';
 import AuthContext from '../context/AuthContext';
 import CartContext from '../context/CartContext';
 import FavoriteContext from '../context/FavoriteContext';
@@ -67,7 +67,7 @@ function ProductCard({
   taobaoStyle = false
 }) {
   const { user } = useContext(AuthContext);
-  const { formatPrice, getRuntimeValue, runtime, featureFlags } = useAppSettings();
+  const { formatPrice, runtime, featureFlags } = useAppSettings();
   const { addItem, cart } = useContext(CartContext);
   const navigate = useNavigate();
   const location = useLocation();
@@ -85,9 +85,6 @@ function ProductCard({
   const [imagesLoaded, setImagesLoaded] = useState({});
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
   const [previewImageIndex, setPreviewImageIndex] = useState(0);
-  const longPressTimerRef = useRef(null);
-  const longPressTriggeredRef = useRef(false);
-  const pointerStartRef = useRef({ x: 0, y: 0 });
   const cardRef = useRef(null);
   const impressionTrackedRef = useRef(false);
   const isMobile = useIsMobile();
@@ -132,19 +129,6 @@ function ProductCard({
   // legacy branch from starting a second interval in the background.
   const shouldAutoCarousel = false;
   const hideDenseMobileBadges = Boolean(isShopProfileCompact || (useCompactMobile && hideMobileDiscountBadge));
-  const LONG_PRESS_DELAY_MS = 430;
-  const LONG_PRESS_MOVE_THRESHOLD_PX = 14;
-  const longPressPreviewEnabled = useMemo(() => {
-    const raw = getRuntimeValue('enable_long_press_image_preview', true);
-    if (typeof raw === 'boolean') return raw;
-    if (typeof raw === 'number') return raw !== 0;
-    if (typeof raw === 'string') {
-      const normalized = raw.trim().toLowerCase();
-      if (['true', '1', 'yes', 'oui', 'on'].includes(normalized)) return true;
-      if (['false', '0', 'no', 'non', 'off', ''].includes(normalized)) return false;
-    }
-    return true;
-  }, [getRuntimeValue]);
   const mediaFrameClass = isShopProfileCompact
     ? `ui-media-frame relative overflow-hidden aspect-[3/2] ${hasMultipleImages ? 'touch-pan-y' : ''}`
     : useCompactMobile
@@ -246,57 +230,12 @@ function ProductCard({
     touchEndX.current = 0;
   };
 
-  const clearLongPressTimer = useCallback(() => {
-    if (longPressTimerRef.current) {
-      window.clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-  }, []);
-
-  const cancelLongPress = useCallback(() => {
-    clearLongPressTimer();
-  }, [clearLongPressTimer]);
-
   const openPreview = useCallback((index = 0) => {
     const safeIndex = Number.isFinite(Number(index)) ? Number(index) : 0;
     setPreviewImageIndex(Math.max(0, Math.min(safeIndex, Math.max(0, productImages.length - 1))));
     setIsPreviewModalOpen(true);
   }, [productImages.length]);
 
-  const startLongPress = useCallback((index) => (event) => {
-    if (!longPressPreviewEnabled) return;
-    if (event?.pointerType === 'mouse' && event.button !== 0) return;
-    longPressTriggeredRef.current = false;
-    pointerStartRef.current = {
-      x: Number(event?.clientX || 0),
-      y: Number(event?.clientY || 0)
-    };
-    clearLongPressTimer();
-    longPressTimerRef.current = window.setTimeout(() => {
-      longPressTriggeredRef.current = true;
-      openPreview(index);
-      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        navigator.vibrate(10);
-      }
-    }, LONG_PRESS_DELAY_MS);
-  }, [LONG_PRESS_DELAY_MS, clearLongPressTimer, longPressPreviewEnabled, openPreview]);
-
-  const handleLongPressMove = useCallback((event) => {
-    if (!longPressTimerRef.current) return;
-    const currentX = Number(event?.clientX || 0);
-    const currentY = Number(event?.clientY || 0);
-    const deltaX = Math.abs(currentX - pointerStartRef.current.x);
-    const deltaY = Math.abs(currentY - pointerStartRef.current.y);
-    if (deltaX > LONG_PRESS_MOVE_THRESHOLD_PX || deltaY > LONG_PRESS_MOVE_THRESHOLD_PX) {
-      clearLongPressTimer();
-    }
-  }, [LONG_PRESS_MOVE_THRESHOLD_PX, clearLongPressTimer]);
-
-  useEffect(() => {
-    return () => {
-      clearLongPressTimer();
-    };
-  }, [clearLongPressTimer]);
   
   const whatsappLink = useMemo(
     () => buildWhatsappLink(p, p?.user?.phone || p?.contactPhone),
@@ -737,12 +676,6 @@ function ProductCard({
             {...externalLinkProps}
             onClick={(event) => {
               if (event.defaultPrevented) return;
-              if (longPressTriggeredRef.current) {
-                event.preventDefault();
-                event.stopPropagation();
-                longPressTriggeredRef.current = false;
-                return;
-              }
               trackBoostClick();
               trackCardInteraction('image_open', {
                 gallery_current_image: galleryCurrentIndexRef.current + 1,
@@ -758,13 +691,6 @@ function ProductCard({
               handleProductClick?.(p);
             }}
             className={`relative block overflow-hidden ${useHomeFeed ? 'bg-[#f1ece4]' : 'bg-neutral-100 dark:bg-neutral-900'} ${imageAspect}`}
-            {...(!showMultiImageGallery ? {
-              onPointerDown: startLongPress(currentImageIndex),
-              onPointerMove: handleLongPressMove,
-              onPointerUp: cancelLongPress,
-              onPointerLeave: cancelLongPress,
-              onPointerCancel: cancelLongPress
-            } : {})}
           >
             {showMultiImageGallery ? (
               <ProductCardGallery
@@ -1106,12 +1032,6 @@ function ProductCard({
         to={resolvedProductLink}
         {...externalLinkProps}
         onClick={(event) => {
-          if (longPressTriggeredRef.current) {
-            event.preventDefault();
-            event.stopPropagation();
-            longPressTriggeredRef.current = false;
-            return;
-          }
           trackBoostClick();
           handleProductClick?.(p);
         }}
@@ -1128,11 +1048,6 @@ function ProductCard({
             {useLiteImageMode ? (
               <div
                 className="relative h-full w-full"
-                onPointerDown={startLongPress(currentImageIndex)}
-                onPointerMove={handleLongPressMove}
-                onPointerUp={cancelLongPress}
-                onPointerLeave={cancelLongPress}
-                onPointerCancel={cancelLongPress}
               >
                 {imagesLoaded[currentImageIndex] !== true && imagesLoaded[currentImageIndex] !== false && (
                   <div className="absolute inset-0 bg-gray-200 animate-pulse z-10"></div>
@@ -1187,11 +1102,6 @@ function ProductCard({
                         minWidth: '100%',
                         width: '100%'
                       }}
-                      onPointerDown={startLongPress(index)}
-                      onPointerMove={handleLongPressMove}
-                      onPointerUp={cancelLongPress}
-                      onPointerLeave={cancelLongPress}
-                      onPointerCancel={cancelLongPress}
                     >
                       {!isImageLoaded && !isImageError && (
                         <div className="absolute inset-0 bg-gray-200 animate-pulse z-10"></div>
@@ -1233,11 +1143,6 @@ function ProductCard({
               </div>
             )}
 
-            {longPressPreviewEnabled ? (
-              <span className="pointer-events-none absolute right-2 top-2 z-20 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/45 text-white">
-                <ArrowsPointingOutIcon className="h-3.5 w-3.5" />
-              </span>
-            ) : null}
 
             {/* Carousel Indicators - Only for multiple images */}
             <div className="absolute bottom-2 sm:bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 sm:gap-2 z-30 bg-black/40 px-2 sm:px-3 py-1 sm:py-1.5 rounded-full">
@@ -1296,11 +1201,6 @@ function ProductCard({
           /* Single Image - No carousel */
           <div
             className="relative w-full h-full"
-            onPointerDown={startLongPress(0)}
-            onPointerMove={handleLongPressMove}
-            onPointerUp={cancelLongPress}
-            onPointerLeave={cancelLongPress}
-            onPointerCancel={cancelLongPress}
           >
             <img
               src={imageError ? PLACEHOLDER_IMAGE : productImages[0]}
@@ -1314,11 +1214,6 @@ function ProductCard({
               sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
             />
 
-            {longPressPreviewEnabled ? (
-              <span className="pointer-events-none absolute right-2 top-2 z-20 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/45 text-white">
-                <ArrowsPointingOutIcon className="h-3.5 w-3.5" />
-              </span>
-            ) : null}
             
             {/* Skeleton loader */}
             {!imageLoaded && <div className="ui-skeleton absolute inset-0 z-10" />}
@@ -1629,15 +1524,6 @@ function ProductCard({
       </div>
       </div>
 
-      <ImagePreviewModal
-        isOpen={isPreviewModalOpen}
-        onClose={() => setIsPreviewModalOpen(false)}
-        images={productImages}
-        initialIndex={previewImageIndex}
-        title={p.title || 'Produit'}
-        reportContext={imageReportContext}
-        product={p}
-      />
     </>
   );
 }

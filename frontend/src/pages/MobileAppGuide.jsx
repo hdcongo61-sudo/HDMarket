@@ -3,12 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import { ArrowDownTrayIcon, ArrowPathIcon, ArrowTopRightOnSquareIcon, CheckCircleIcon, CheckIcon, ChevronRightIcon, DevicePhoneMobileIcon, EllipsisVerticalIcon, HomeIcon, ShareIcon, ShieldCheckIcon, ShoppingBagIcon } from '@heroicons/react/24/outline';
 import pwaInstallService from '../services/pwaInstallService';
 
-export const detectMobilePlatform = (userAgent = '') => {
-  const value = String(userAgent).toLowerCase();
-  if (/iphone|ipad|ipod/.test(value)) return 'ios';
-  if (/android/.test(value)) return 'android';
-  return 'other';
-};
+import { detectMobilePlatform } from '../utils/mobilePlatform';
+export { detectMobilePlatform };
 
 export const resolveGuidePlatform = (requestedPlatform = '', detectedPlatform = 'other') => {
   if (requestedPlatform === 'ios' || requestedPlatform === 'android') return requestedPlatform;
@@ -32,7 +28,7 @@ const ANDROID_STEPS = [
 
 export default function MobileAppGuide() {
   const [searchParams] = useSearchParams();
-  const platform = useMemo(() => detectMobilePlatform(typeof navigator === 'undefined' ? '' : navigator.userAgent), []);
+  const platform = useMemo(() => detectMobilePlatform(globalThis.navigator?.userAgent, globalThis.navigator?.maxTouchPoints), []);
   const requestedPlatform = searchParams.get('platform') || '';
   const [activePlatform, setActivePlatform] = useState(() => resolveGuidePlatform(requestedPlatform, platform));
   const [canInstall, setCanInstall] = useState(pwaInstallService.canInstall());

@@ -1,3 +1,6 @@
+import { Capacitor } from '@capacitor/core';
+import { detectMobilePlatform } from '../utils/mobilePlatform';
+import './productMobile.css';
 import { animateCartAddition } from '../utils/cartMotion';
 import ComplementaryProducts from '../components/commerce-ai/ComplementaryProducts';
 import { getProductDeliveryFee } from '../utils/productDeliveryFee';
@@ -36,7 +39,8 @@ import { isColorAttribute, resolveSwatchColor } from "../utils/colorSwatch";
 import VerifiedBadge from "../components/VerifiedBadge";
 import OrderChat from "../components/OrderChat";
 import BundleDeal from "../components/BundleDeal";
-import ProductQuestionsSection from "../components/ProductQuestionsSection";
+import ProductSections, { jumpToProductSection } from "../components/ProductSections";
+import ProductCard from "../components/ProductCard";
 import GroupBuySection from "../components/GroupBuySection";
 import { useAppSettings } from "../context/AppSettingsContext";
 import ReportModal from "../components/ReportModal";
@@ -94,7 +98,6 @@ export default function ProductDetails() {
   const [bundleData, setBundleData] = useState(null);
   const [isFollowingShop, setIsFollowingShop] = useState(false);
   const [followLoading, setFollowLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState("description");
   const [highlightedCommentId, setHighlightedCommentId] = useState("");
   const [comments, setComments] = useState([]);
   const [commentsLoading, setCommentsLoading] = useState(false);
@@ -113,8 +116,9 @@ export default function ProductDetails() {
   const [certifyMessage, setCertifyMessage] = useState("");
   const [certifyError, setCertifyError] = useState("");
   const [isImageModalOpen, setIsImageModalOpen] = useState(false);
+  const focusAnswerId = new URLSearchParams(location.search).get('answerId') || '';
+  const focusQuestionId = new URLSearchParams(location.search).get('questionId') || '';
   const [isReviewsModalOpen, setIsReviewsModalOpen] = useState(false);
-  const [questionCount, setQuestionCount] = useState(0);
   const [isVariantSheetOpen, setIsVariantSheetOpen] = useState(false);
   const trackedProductViewsRef = useRef(new Set());
   const pendingFocusCommentIdRef = useRef('');
@@ -122,6 +126,11 @@ export default function ProductDetails() {
   const mobileGallerySwiperRef = useRef(null);
   const modalSwiperRef = useRef(null);
   const isMobileView = useIsMobile();
+  const mobilePlatform = useMemo(() => {
+    const native = Capacitor.getPlatform();
+    return native === 'ios' || native === 'android' ? native
+      : detectMobilePlatform(globalThis.navigator?.userAgent, globalThis.navigator?.maxTouchPoints);
+  }, []);
   const externalLinkProps = useDesktopExternalLink();
   const isAdminUser = user?.role === 'admin' || user?.role === 'founder';
   const [sellerExpanded, setSellerExpanded] = useState(false);
@@ -828,10 +837,7 @@ export default function ProductDetails() {
     setSelectedImage(0);
     // Immediate scroll to top
     window.scrollTo(0, 0);
-    // Smooth scroll as fallback
-    setTimeout(() => {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }, 0);
+
     // Reset mobile accordion / seller states
     setSellerExpanded(false);
     setExpandedSections({ description: false, specifications: false, shipping: false });
@@ -845,21 +851,24 @@ export default function ProductDetails() {
       ['reviews', 'review', 'comments', 'comment'].includes(openParam) ||
       hashValue === '#comments' ||
       hashValue === '#reviews';
-
-    if (shouldOpenReviews) {
-      setActiveTab('reviews');
-    }
-
     const commentId = String(params.get('commentId') || params.get('focusCommentId') || '').trim();
+    if (loading || !product?._id) return;
+    if (focusQuestionId || ['questions', 'question'].includes(openParam) || hashValue === '#questions') {
+      jumpToProductSection('questions');
+    } else if (['description', 'specifications'].includes(openParam)) {
+      jumpToProductSection(openParam);
+    } else if (shouldOpenReviews || commentId) {
+      if (commentId && isMobileView) setIsReviewsModalOpen(true);
+      else jumpToProductSection('reviews');
+    }
     if (commentId) {
       pendingFocusCommentIdRef.current = commentId;
       setHighlightedCommentId(commentId);
     }
 
-  }, [location.hash, location.search]);
+  }, [location.hash, location.search, loading, product?._id, isMobileView, focusQuestionId]);
 
   useEffect(() => {
-    if (activeTab !== 'reviews') return;
     const targetCommentId = String(pendingFocusCommentIdRef.current || '').trim();
     if (!targetCommentId) return;
 
@@ -869,7 +878,7 @@ export default function ProductDetails() {
     if (!node) return;
 
     pendingFocusCommentIdRef.current = '';
-    node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    node.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
     if (commentHighlightTimerRef.current) {
       clearTimeout(commentHighlightTimerRef.current);
     }
@@ -877,7 +886,7 @@ export default function ProductDetails() {
       setHighlightedCommentId('');
       commentHighlightTimerRef.current = null;
     }, 2200);
-  }, [activeTab, comments]);
+  }, [comments, isReviewsModalOpen, loading, location.hash, location.search]);
 
   useEffect(
     () => () => {
@@ -1826,20 +1835,6 @@ export default function ProductDetails() {
   const hasRatingDistribution = ratingCount > 0 && ratingDistribution &&
     [1, 2, 3, 4, 5].reduce((sum, star) => sum + Number(ratingDistribution[star] || 0), 0) === Number(ratingCount);
 
-  useEffect(() => {
-    if (!product?._id) return;
-    let cancelled = false;
-    api
-      .get(`/product-questions/product/${product._id}`, { params: { limit: 1 } })
-      .then(({ data }) => {
-        if (!cancelled) setQuestionCount(Number(data?.total || 0));
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [product?._id]);
-
   const cartCount = Array.isArray(cart?.items) ? cart.items.length : 0;
   const totalViews = Number(product?.viewsCount ?? product?.views ?? 0);
   const totalOrdersQty = Number(product?.salesCount || 0);
@@ -2085,22 +2080,7 @@ export default function ProductDetails() {
     return items;
   }, [product?.images, product?.imageDescriptions, product?.video]);
   const socialVideo = useMemo(() => parseSocialVideo(product?.socialVideoUrl), [product?.socialVideoUrl]);
-  const shopGalleryImages = useMemo(() => {
-    const pool = [];
-    shopGalleryProducts.forEach((shopProduct) => {
-      const images = Array.isArray(shopProduct?.images) ? shopProduct.images : [];
-      images.forEach((src, imgIndex) => {
-        if (!src) return;
-        pool.push({ src: squareImageUrl(src), product: shopProduct, imageIndex: imgIndex });
-      });
-    });
-    const shuffled = [...pool];
-    for (let i = shuffled.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-    }
-    return shuffled.slice(0, 6);
-  }, [shopGalleryProducts]);
+
   const isShopVerified = Boolean(product?.user?.shopVerified);
   const shareLink = useMemo(() => {
     if (!product) return window.location.href;
@@ -2491,11 +2471,29 @@ export default function ProductDetails() {
   };
 
   // === MOBILE — TAOBAO DESIGN SYSTEM ===
+  const shopGallery = canOpenShopProfile && shopGalleryProducts.length > 0 && (
+    <section className="mt-2 bg-white px-4 py-5 dark:bg-neutral-950 sm:mt-6 sm:rounded-2xl sm:p-6">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="text-[17px] font-black text-neutral-900 dark:text-white">Autres articles de la boutique</h2>
+        <Link to={buildShopPath(shopIdentifier) + '#products'} {...externalLinkProps}
+          className="inline-flex min-h-11 shrink-0 items-center text-sm font-semibold text-orange-700 dark:text-orange-300">
+          Voir tout <ChevronRightIcon className="h-4 w-4" />
+        </Link>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        {shopGalleryProducts.slice(0, 6).map(item => (
+          <ProductCard key={item._id || item.slug} p={item} homeFeed />
+        ))}
+      </div>
+    </section>
+  );
+
   const renderMobileProductDetails = () => (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.28, ease: "easeOut" }}
+      data-mobile-platform={mobilePlatform}
       className="product-detail-page min-h-screen bg-[#F6F6F6] dark:bg-neutral-950"
     >
       {/* ── STICKY HEADER ── */}
@@ -2507,7 +2505,9 @@ export default function ProductDetails() {
           <button type="button" onClick={handleBackNavigation}
             className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-gray-100 text-gray-800 active:scale-95 dark:bg-neutral-800 dark:text-neutral-100"
             aria-label="Retour">
-            <ArrowLeftIcon className="h-[18px] w-[18px]" />
+            {mobilePlatform === 'ios'
+              ? <ChevronLeftIcon className="h-6 w-6" strokeWidth={2} />
+              : <ArrowLeftIcon className="h-[18px] w-[18px]" />}
           </button>
           <button type="button" onClick={() => navigate(`/products?search=${encodeURIComponent(product.title || '')}`)}
             className="flex min-w-0 flex-1 items-center gap-2 rounded-full bg-gray-100 px-3 py-2 text-left text-sm text-gray-400 mx-2">
@@ -2979,32 +2979,8 @@ export default function ProductDetails() {
         </>
       )}
 
-      {/* ── TAB BAR (sticky) ── */}
-      <div
-        className="sticky z-30 bg-white border-b border-gray-100 dark:border-neutral-800 dark:bg-neutral-950"
-        style={{ top: 'calc(62px + env(safe-area-inset-top, 0px))' }}
-      >
-        <div className="flex">
-          {[
-            { key: 'description', label: 'Description' },
-            { key: 'specifications', label: 'Spécifications' },
-            { key: 'reviews', label: `Avis (${commentCount})` },
-            { key: 'questions', label: `Questions (${questionCount})` },
-          ].map(({ key, label }) => (
-            <button key={key} type="button" onClick={() => setActiveTab(key)}
-              className={`min-h-11 flex-1 py-3 text-[13px] font-semibold transition-colors ${activeTab === key
-                ? 'text-gray-950 border-b-2 border-[#FF5000]'
-                : 'text-gray-500'}`}>
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* ── TAB CONTENT ── */}
-      <div className="bg-white px-4 py-4 min-h-[200px]">
-        {/* Description tab */}
-        {activeTab === 'description' && (
+      <ProductSections focusAnswerId={focusAnswerId} focusQuestionId={focusQuestionId} productId={product._id} mobile commentCount={commentCount}
+        description={
           <div className="space-y-4">
             <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">{product.description}</p>
             {/* Delivery details */}
@@ -3042,10 +3018,8 @@ export default function ProductDetails() {
               </div>
             )}
           </div>
-        )}
-
-        {/* Specifications tab */}
-        {activeTab === 'specifications' && (
+        }
+        specifications={
           <div className="space-y-0 divide-y divide-gray-50">
             {specificationRows.map((row) => (
               <div key={`tab-spec-${row.label}`} className="flex items-start justify-between gap-4 py-3 text-sm">
@@ -3067,10 +3041,8 @@ export default function ProductDetails() {
               </div>
             )}
           </div>
-        )}
-
-        {/* Reviews tab */}
-        {activeTab === 'reviews' && (
+        }
+        reviews={
           <div className="space-y-4">
             {/* Rating summary */}
             <div className="flex items-center gap-4 pb-3 border-b border-gray-100">
@@ -3174,53 +3146,9 @@ export default function ProductDetails() {
               <p className="text-xs text-gray-400 text-center py-4">Aucun avis pour ce produit.</p>
             )}
           </div>
-        )}
-
-        {/* Questions tab */}
-        {activeTab === 'questions' && (
-          <ProductQuestionsSection productId={product._id} onCountChange={setQuestionCount} />
-        )}
-      </div>
-
-      {/* ── DIVIDER ── */}
-      <div className="h-2 bg-[#F6F6F6]" />
-
-      {/* ── SHOP GALLERY ── */}
-      {canOpenShopProfile && (
-        <section className="bg-white px-4 pt-3.5 pb-4">
-          <div className="flex items-center justify-between mb-3">
-            <Link
-              to={`${buildShopPath(shopIdentifier)}#products`}
-              {...externalLinkProps}
-              className="text-[17px] font-black text-gray-900 transition-colors hover:text-[#FF5000]"
-            >
-              Autres articles de la boutique
-            </Link>
-            <Link
-              to={`${buildShopPath(shopIdentifier)}#products`}
-              {...externalLinkProps}
-              className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#FF5000]"
-            >
-              Voir tout
-              <ChevronRightIcon className="h-[13px] w-[13px]" />
-            </Link>
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            {shopGalleryImages.length > 0
-              ? shopGalleryImages.map((image) => (
-                  <Link key={`${image.product?._id || 'shop'}-${image.src}`}
-                    to={`${buildProductPath(image.product)}?image=${image.imageIndex}`} {...externalLinkProps}
-                    className="aspect-square overflow-hidden rounded border border-gray-100 bg-gray-50">
-                    <img src={image.src} alt={image.product?.title || 'Boutique'} className="w-full h-full object-cover" loading="lazy" />
-                  </Link>
-                ))
-              : Array.from({ length: 3 }).map((_, i) => (
-                  <div key={`shop-skel-${i}`} className="aspect-square rounded border border-gray-100 bg-gray-100 animate-pulse" />
-                ))
-            }
-          </div>
-        </section>
-      )}
+        }
+      />
+      {shopGallery}
 
       {/* ── GROUP BUY ── */}
       {groupBuyingEnabled && product?._id && (
@@ -3379,7 +3307,7 @@ export default function ProductDetails() {
 
       {/* ── TAOBAO BOTTOM CTA BAR (fixed) ── */}
       {!isOwnProduct && (
-        <div className="home-anim-fade-up fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-gray-100"
+        <div className="product-purchase-bar home-anim-fade-up fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-gray-100"
           style={{ paddingBottom: 'env(safe-area-inset-bottom)', '--home-anim-delay': '220ms' }}>
           <div className="flex items-stretch h-[58px]">
             {/* Chat / WhatsApp icon */}
@@ -3406,7 +3334,7 @@ export default function ProductDetails() {
               <button type="button"
                 onClick={isPurchaseOutOfStock ? handleNotifyMe : isOptionSelectionBlocked ? promptProductOptionSelection : handleBuyNow}
                 disabled={addingToCart}
-                className="flex min-h-12 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#e85d00] px-3 text-sm font-black text-white disabled:opacity-50">
+                className="product-buy-button flex min-h-12 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#e85d00] px-3 text-sm font-black text-white disabled:opacity-50">
                 {isPurchaseOutOfStock ? <BellIcon className="h-4 w-4 shrink-0" /> : <BoltIcon className="h-4 w-4 shrink-0" />}
                 <span className="flex min-w-0 flex-col items-center leading-tight">
                   <span>{isPurchaseOutOfStock ? (isInFavorites ? 'Suivi' : 'Me prévenir') : addingToCart ? 'Ajout...' : isOptionSelectionBlocked ? 'Choisir les options' : inCart ? 'Commander' : 'Acheter maintenant'}</span>
@@ -4413,45 +4341,55 @@ className="text-white drop-shadow-md h-5 w-5"
           </div>
         </div>
 
-        {/* 📖 SECTIONS DÉTAILLÉES ENHANCED */}
         <div className="mt-12 sm:mt-16">
-          <div className="product-detail-tabs bg-white rounded-2xl border border-gray-100 shadow-md overflow-hidden">
-            <div className="border-b border-gray-100 overflow-x-auto">
-              <nav className="flex flex-wrap gap-2 sm:gap-4 min-w-full px-4 sm:px-6 pt-4">
-                {[
-                  { id: 'description', label: 'Description', icon: EyeIcon },
-                  { id: 'specifications', label: 'Spécifications', icon: ShieldCheckIcon },
-                  { id: 'reviews', label: `Avis (${commentCount})`, icon: StarIcon },
-                  { id: 'shipping', label: 'Livraison', icon: TruckIcon }
-                ].map(tab => {
-                  const Icon = tab.icon;
-                  return (
-                    <button
-                      key={tab.id}
-                      onClick={() => setActiveTab(tab.id)}
-                      className={`flex items-center gap-2 py-2.5 px-4 font-semibold text-sm rounded-2xl transition-all duration-200 active:scale-95 ${activeTab === tab.id
-                        ? 'bg-neutral-900 text-white shadow-sm'
-                        : 'text-gray-600 hover:bg-gray-100'
-                        }`}
-                    >
-                      <Icon className="h-[18px] w-[18px]" />
-                      <span>{tab.label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-
-            <div className="p-6 sm:p-8">
-              {activeTab === 'description' && (
+          <ProductSections focusAnswerId={focusAnswerId} focusQuestionId={focusQuestionId} productId={product._id} commentCount={commentCount}
+            description={
+              <div className="space-y-5">
                 <div className="prose max-w-none">
                   <div className="bg-neutral-50 rounded-2xl p-6 border border-neutral-200">
                     <p className="text-gray-700 leading-relaxed whitespace-pre-line text-base sm:text-lg">{product.description}</p>
                   </div>
                 </div>
-              )}
-
-              {activeTab === 'specifications' && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="flex flex-col gap-3 p-5 bg-neutral-50 rounded-2xl border border-neutral-200 text-left">
+                      <div className="w-11 h-11 bg-neutral-900 rounded-xl flex items-center justify-center shadow-md">
+                        <TruckIcon className="w-5 h-5 text-white" />
+                      </div>
+                      <div>
+                        <h4 className="font-black text-gray-900 text-base mb-1">Options de livraison</h4>
+                        <p className="text-sm text-gray-700 font-medium">{deliveryPrimaryLabel}</p>
+                        <p className="text-xs text-gray-500 mt-1">{deliverySecondaryLabel}</p>
+                      </div>
+                    </div>
+                    <div className="flex flex-col gap-3 p-5 bg-neutral-50 rounded-2xl border border-neutral-200 text-left">
+                      <div className="w-11 h-11 bg-neutral-900 rounded-xl flex items-center justify-center shadow-md">
+                        <ClockIcon className="w-5 h-5 text-white" />
+                      </div>
+                      <div>
+                        <h4 className="font-black text-gray-900 text-base mb-1">Délai estimé</h4>
+                        <p className="text-sm text-gray-700 font-medium">{deliveryEtaLabel}</p>
+                        <p className="text-xs text-gray-500 mt-1">Confirmation finale faite par le vendeur lors de l’échange.</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5">
+                    <h4 className="font-black text-gray-900 text-base mb-3">Politique client</h4>
+                    <div className="space-y-2">
+                      <div className="flex items-start gap-2 text-sm text-gray-700">
+                        <ShieldCheckIcon className="w-4 h-4 mt-0.5 text-neutral-600 flex-shrink-0" />
+                        <span><span className="font-semibold text-gray-900">Retour:</span> {returnPolicyLabel}</span>
+                      </div>
+                      <div className="flex items-start gap-2 text-sm text-gray-700">
+                        <CheckIcon className="w-4 h-4 mt-0.5 text-neutral-600 flex-shrink-0" />
+                        <span><span className="font-semibold text-gray-900">Garantie:</span> {warrantyLabel}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            }
+            specifications={
                 <div className="space-y-4">
                   <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white">
                     {specificationRows.map((row) => (
@@ -4510,9 +4448,8 @@ className="text-white drop-shadow-md h-5 w-5"
                     </div>
                   </div>
                 </div>
-              )}
-
-              {activeTab === 'reviews' && (
+            }
+            reviews={
                 <div className="space-y-8" id="comments">
                   {/* SECTION NOTES ENHANCED */}
                   <div className="bg-neutral-50 rounded-2xl p-6 sm:p-8 border border-neutral-200 shadow-md">
@@ -4678,49 +4615,9 @@ className={`h-7 w-7 ${star <= userRating
                     </div>
                   </div>
                 </div>
-              )}
-
-              {activeTab === 'shipping' && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="flex flex-col gap-3 p-5 bg-neutral-50 rounded-2xl border border-neutral-200 text-left">
-                      <div className="w-11 h-11 bg-neutral-900 rounded-xl flex items-center justify-center shadow-md">
-                        <TruckIcon className="w-5 h-5 text-white" />
-                      </div>
-                      <div>
-                        <h4 className="font-black text-gray-900 text-base mb-1">Options de livraison</h4>
-                        <p className="text-sm text-gray-700 font-medium">{deliveryPrimaryLabel}</p>
-                        <p className="text-xs text-gray-500 mt-1">{deliverySecondaryLabel}</p>
-                      </div>
-                    </div>
-                    <div className="flex flex-col gap-3 p-5 bg-neutral-50 rounded-2xl border border-neutral-200 text-left">
-                      <div className="w-11 h-11 bg-neutral-900 rounded-xl flex items-center justify-center shadow-md">
-                        <ClockIcon className="w-5 h-5 text-white" />
-                      </div>
-                      <div>
-                        <h4 className="font-black text-gray-900 text-base mb-1">Délai estimé</h4>
-                        <p className="text-sm text-gray-700 font-medium">{deliveryEtaLabel}</p>
-                        <p className="text-xs text-gray-500 mt-1">Confirmation finale faite par le vendeur lors de l’échange.</p>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5">
-                    <h4 className="font-black text-gray-900 text-base mb-3">Politique client</h4>
-                    <div className="space-y-2">
-                      <div className="flex items-start gap-2 text-sm text-gray-700">
-                        <ShieldCheckIcon className="w-4 h-4 mt-0.5 text-neutral-600 flex-shrink-0" />
-                        <span><span className="font-semibold text-gray-900">Retour:</span> {returnPolicyLabel}</span>
-                      </div>
-                      <div className="flex items-start gap-2 text-sm text-gray-700">
-                        <CheckIcon className="w-4 h-4 mt-0.5 text-neutral-600 flex-shrink-0" />
-                        <span><span className="font-semibold text-gray-900">Garantie:</span> {warrantyLabel}</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
+            }
+          />
+          {shopGallery}
         </div>
 
         {product?.pdf && (
@@ -4746,41 +4643,7 @@ className={`h-7 w-7 ${star <= userRating
           </section>
         )}
 
-        {isMobileView && isProfessional && (
-          <section className="mt-8 rounded-2xl border border-gray-200 bg-white p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-semibold text-gray-900">Photos de la boutique</h3>
-              <span className="text-xs text-gray-500">Sélection aléatoire</span>
-            </div>
-            {shopGalleryImages.length > 0 ? (
-              <div className="grid grid-cols-3 gap-2">
-                {shopGalleryImages.map((image) => (
-                  <Link
-                    key={`${image.product?._id || 'shop'}-${image.src}`}
-                    to={`${buildProductPath(image.product)}?image=${image.imageIndex}`}
-                    {...externalLinkProps}
-                    className="aspect-square overflow-hidden rounded-xl border border-gray-100"
-                  >
-                    <img
-                      src={image.src}
-                      alt={image.product?.title || 'Photo boutique'}
-                      className="w-full h-full object-cover"
-                    />
-                  </Link>
-                ))}
-              </div>
-            ) : (
-              <div className="grid grid-cols-3 gap-2">
-                {Array.from({ length: 3 }).map((_, index) => (
-                  <div
-                    key={`shop-photo-skeleton-${index}`}
-                    className="aspect-square rounded-xl border border-gray-100 bg-gray-100 animate-pulse"
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-        )}
+
 
         {isMobileView && (relatedLoading || relatedProducts.length > 0) && (
           <section className="mt-8 rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 shadow-md">
@@ -5161,7 +5024,7 @@ className={`h-7 w-7 ${star <= userRating
           <button
             type="button"
             onClick={() => {
-              setActiveTab('specifications');
+              jumpToProductSection('specifications');
               setExpandedSections((prev) => ({ ...prev, specifications: true }));
             }}
             className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-100"
