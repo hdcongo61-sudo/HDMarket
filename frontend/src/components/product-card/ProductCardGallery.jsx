@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowsPointingOutIcon, ChevronLeftIcon, ChevronRightIcon, PhotoIcon } from '@heroicons/react/24/outline';
+import { ChevronLeftIcon, ChevronRightIcon, PhotoIcon } from '@heroicons/react/24/outline';
 import { getProductCardImageUrl, getProductCardSrcSet } from '../../utils/productImageUrl';
 import { PLACEHOLDER_IMAGE } from '../../utils/placeholderImage';
 
@@ -43,7 +43,6 @@ function ProductCardGallery({
   title,
   currentIndex,
   onIndexChange,
-  onOpenPreview,
   onAnalytics,
   config,
   imageWidth = 640,
@@ -553,17 +552,6 @@ function ProductCardGallery({
               <img src={image.thumbnail} alt="" className="h-full w-full object-contain bg-white" loading="lazy" decoding="async" />
             </button>
           ))}
-          <button
-            type="button"
-            className="ml-auto grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-neutral-900 shadow-sm transition hover:scale-105"
-            onClick={() => {
-              markInteraction();
-              onOpenPreview?.(currentIndex);
-            }}
-            aria-label="Agrandir la galerie"
-          >
-            <ArrowsPointingOutIcon className="h-4 w-4" />
-          </button>
         </div>
       ) : null}
 

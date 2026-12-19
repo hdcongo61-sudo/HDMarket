@@ -7,7 +7,7 @@ import { getProductDeliveryFee } from '../utils/productDeliveryFee';
 import { PLACEHOLDER_IMAGE } from '../utils/placeholderImage';
 import React, { useContext, useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Link, useLocation, useParams, useNavigate } from "react-router-dom";
-import { AdjustmentsHorizontalIcon, ArrowLeftIcon, ArrowTopRightOnSquareIcon, ArrowTurnDownLeftIcon, ArrowUturnLeftIcon, BellIcon, BoltIcon, BuildingStorefrontIcon, ChatBubbleLeftIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, ClockIcon, DocumentTextIcon, ExclamationCircleIcon, EyeIcon, FlagIcon, HeartIcon, MagnifyingGlassIcon, MagnifyingGlassPlusIcon, MapPinIcon, PhoneIcon, ShareIcon, ShieldCheckIcon, ShoppingCartIcon, StarIcon, TrashIcon, TruckIcon, VideoCameraIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { AdjustmentsHorizontalIcon, ArrowLeftIcon, ArrowTopRightOnSquareIcon, ArrowTurnDownLeftIcon, ArrowUturnLeftIcon, BellIcon, BoltIcon, BuildingStorefrontIcon, ChatBubbleLeftIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, ClockIcon, DocumentTextIcon, ExclamationCircleIcon, EyeIcon, FlagIcon, HeartIcon, MagnifyingGlassIcon, MapPinIcon, PhoneIcon, ShareIcon, ShieldCheckIcon, ShoppingCartIcon, StarIcon, TrashIcon, TruckIcon, VideoCameraIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import AuthContext from "../context/AuthContext";
 import CartContext from "../context/CartContext";
 import FavoriteContext from "../context/FavoriteContext";
@@ -51,11 +51,10 @@ import useIsMobile from "../hooks/useIsMobile";
 import useNetworkProfile from "../hooks/useNetworkProfile";
 import { loadOfflineSnapshot, saveOfflineSnapshot } from "../utils/offlineSnapshots";
 import { Swiper, SwiperSlide } from "swiper/react";
-import { Pagination, Zoom } from "swiper/modules";
+import { Pagination } from "swiper/modules";
 import { motion, AnimatePresence } from "framer-motion";
 import "swiper/css";
 import "swiper/css/pagination";
-import "swiper/css/zoom";
 import { appAlert, appConfirm } from "../utils/appDialog";
 import SelectedAttributesList from "../components/orders/SelectedAttributesList";
 import QuotationRequestModal from "../components/quotations/QuotationRequestModal";
@@ -115,7 +114,6 @@ export default function ProductDetails() {
   const [isCertifying, setIsCertifying] = useState(false);
   const [certifyMessage, setCertifyMessage] = useState("");
   const [certifyError, setCertifyError] = useState("");
-  const [isImageModalOpen, setIsImageModalOpen] = useState(false);
   const focusAnswerId = new URLSearchParams(location.search).get('answerId') || '';
   const focusQuestionId = new URLSearchParams(location.search).get('questionId') || '';
   const [isReviewsModalOpen, setIsReviewsModalOpen] = useState(false);
@@ -124,7 +122,6 @@ export default function ProductDetails() {
   const pendingFocusCommentIdRef = useRef('');
   const commentHighlightTimerRef = useRef(null);
   const mobileGallerySwiperRef = useRef(null);
-  const modalSwiperRef = useRef(null);
   const isMobileView = useIsMobile();
   const mobilePlatform = useMemo(() => {
     const native = Capacitor.getPlatform();
@@ -2122,7 +2119,13 @@ export default function ProductDetails() {
   const displayedImageDescription = isDisplayedVideo
     ? ''
     : String(galleryImages[safeSelectedImage]?.description || '').trim();
-  const imageCursorClass = "cursor-pointer";
+  const reportPhotoButton = user && !isDisplayedVideo && galleryImages.length > 0 ? (
+    <button type="button" aria-label="Signaler cette photo" title="Signaler cette photo"
+      onClick={() => setReportModal({ isOpen: true, type: 'photo', commentId: null, photoUrl: displayedImage })}
+      className="grid h-11 w-11 place-items-center rounded-full bg-black/45 text-white hover:bg-black/60">
+      <FlagIcon className="h-5 w-5" />
+    </button>
+  ) : null;
   const hasMultipleGalleryImages = galleryImages.length > 1;
   const mobileMainGalleryImageClass = hasMultipleGalleryImages
     ? "h-full w-full object-contain bg-white"
@@ -2157,24 +2160,6 @@ export default function ProductDetails() {
     if (Number.isInteger(index) && index >= 0 && index < galleryImages.length) selectGalleryImage(index);
   }, [product?._id, location.search, galleryImages.length, selectGalleryImage]);
 
-  const openImageModal = useCallback((index = selectedImage) => {
-    selectGalleryImage(index);
-    setIsImageModalOpen(true);
-  }, [selectedImage, selectGalleryImage]);
-
-  const closeImageModal = useCallback(() => {
-    setIsImageModalOpen(false);
-  }, []);
-
-  const handleImageClick = useCallback(() => {
-    openImageModal(selectedImage);
-  }, [openImageModal, selectedImage]);
-
-  const handleZoomButtonClick = useCallback((event) => {
-    event.stopPropagation();
-    openImageModal(selectedImage);
-  }, [openImageModal, selectedImage]);
-
   const handleThumbnailClick = useCallback((index) => {
     selectGalleryImage(index);
   }, [selectGalleryImage]);
@@ -2189,29 +2174,12 @@ export default function ProductDetails() {
     selectGalleryImage((selectedImage + 1) % galleryImages.length);
   }, [galleryImages.length, selectedImage, selectGalleryImage]);
 
-  const handleModalPrev = useCallback(() => {
-    goToPrevImage();
-  }, [goToPrevImage]);
-
-  const handleModalNext = useCallback(() => {
-    goToNextImage();
-  }, [goToNextImage]);
-
   useEffect(() => {
     const swiper = mobileGallerySwiperRef.current;
     if (!swiper || typeof swiper.slideTo !== 'function') return;
     if (swiper.activeIndex === selectedImage) return;
     swiper.slideTo(selectedImage);
   }, [selectedImage]);
-
-  // Keep the fullscreen viewer's swiper in sync when arrows/thumbnails change the
-  // active image (the swiper reports back via onSlideChange).
-  useEffect(() => {
-    const swiper = modalSwiperRef.current;
-    if (!isImageModalOpen || !swiper || typeof swiper.slideTo !== 'function') return;
-    if (swiper.activeIndex === selectedImage) return;
-    swiper.slideTo(selectedImage, 0);
-  }, [selectedImage, isImageModalOpen]);
 
   const renderQuantityControls = () => (
       <div className="inline-flex shrink-0 items-center rounded-lg border border-gray-200">
@@ -2555,13 +2523,13 @@ export default function ProductDetails() {
                       className={mobileMainGalleryImageClass} onClick={(e) => e.stopPropagation()} />
                   ) : (
                     <img src={item.src} alt={`${product.title} - ${index + 1}`}
-                      className={mobileMainGalleryImageClass} onClick={() => openImageModal(index)} />
+                      className={mobileMainGalleryImageClass} />
                   )}
                 </SwiperSlide>
               ))}
             </Swiper>
           ) : (
-            <div className="w-full aspect-square bg-white" onClick={() => openImageModal(0)}>
+            <div className="w-full aspect-square bg-white">
               {galleryImages[0]?.type === 'video' ? (
                 <video src={galleryImages[0].src} controls playsInline preload="metadata"
                   className={mobileMainGalleryImageClass} onClick={(e) => e.stopPropagation()} />
@@ -2586,11 +2554,7 @@ export default function ProductDetails() {
             )}
           </div>
           <div className="absolute right-3 top-3 z-20 flex items-center gap-1.5">
-            <button type="button" onClick={handleZoomButtonClick}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-black/35 text-white active:scale-95"
-              aria-label="Agrandir">
-              <MagnifyingGlassPlusIcon className="h-[18px] w-[18px]" />
-            </button>
+              {reportPhotoButton}
           </div>
           {galleryImages.length > 1 && (
             <span className="absolute bottom-3 right-3 z-20 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-bold text-white">
@@ -3375,9 +3339,7 @@ export default function ProductDetails() {
             </div>
             {/* Aperçu : photo courante + prix + quantité */}
             <div className="flex items-start gap-3 border-b border-gray-100 px-4 pb-3">
-              <button type="button" onClick={() => openImageModal(selectedImage)}
-                className="h-24 w-24 flex-shrink-0 overflow-hidden rounded-xl border border-gray-100 bg-gray-50 active:scale-[0.97]"
-                aria-label="Agrandir la photo">
+              <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-gray-100 bg-white">
                 <img
                   src={
                     galleryImages[selectedImage]?.type === 'image'
@@ -3385,9 +3347,9 @@ export default function ProductDetails() {
                       : galleryImages.find((g) => g.type === 'image')?.src || product?.images?.[0] || ''
                   }
                   alt={product.title}
-                  className="h-full w-full object-cover"
+                  className="h-full w-full object-contain"
                 />
-              </button>
+              </div>
               <div className="min-w-0 flex-1">
                 {showSelectionTotal && (
                   <p className="text-[11px] font-black text-gray-500">
@@ -3675,8 +3637,7 @@ export default function ProductDetails() {
 
                 <div className={`order-1 relative group ${hasMultipleGalleryImages ? 'lg:order-2' : ''}`}>
                   <div
-                    className={`${desktopMainFrameClass} ${imageCursorClass}`}
-                    onClick={handleImageClick}
+                    className={desktopMainFrameClass}
                   >
                     <AnimatePresence mode="popLayout">
                       {isDisplayedVideo ? (
@@ -3687,11 +3648,11 @@ export default function ProductDetails() {
                           playsInline
                           preload="metadata"
                           poster={galleryImages.find((g) => g.type === 'image')?.src}
-                          initial={{ opacity: 0, filter: "blur(4px)", scale: 0.98 }}
-                          animate={{ opacity: 1, filter: "blur(0px)", scale: 1 }}
-                          exit={{ opacity: 0, filter: "blur(4px)", scale: 1.02 }}
+                          initial={{ opacity: 0, filter: "blur(4px)" }}
+                          animate={{ opacity: 1, filter: "blur(0px)" }}
+                          exit={{ opacity: 0, filter: "blur(4px)" }}
                           transition={{ duration: 0.35, ease: "easeOut" }}
-                          className={`${desktopMainGalleryImageClass} transition-transform duration-700 group-hover:scale-[1.03]`}
+                          className={desktopMainGalleryImageClass}
                           onClick={(e) => e.stopPropagation()}
                         />
                       ) : (
@@ -3699,11 +3660,11 @@ export default function ProductDetails() {
                           key={selectedImage}
                           src={displayedImage}
                           alt={product?.title || 'Produit'}
-                          initial={{ opacity: 0, filter: "blur(4px)", scale: 0.98 }}
-                          animate={{ opacity: 1, filter: "blur(0px)", scale: 1 }}
-                          exit={{ opacity: 0, filter: "blur(4px)", scale: 1.02 }}
+                          initial={{ opacity: 0, filter: "blur(4px)" }}
+                          animate={{ opacity: 1, filter: "blur(0px)" }}
+                          exit={{ opacity: 0, filter: "blur(4px)" }}
                           transition={{ duration: 0.35, ease: "easeOut" }}
-                          className={`${desktopMainGalleryImageClass} transition-transform duration-700 group-hover:scale-[1.03]`}
+                          className={desktopMainGalleryImageClass}
                         />
                       )}
                     </AnimatePresence>
@@ -3779,13 +3740,7 @@ className="text-white drop-shadow-md h-5 w-5"
                       </div>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={handleZoomButtonClick}
-                      className="absolute bottom-4 right-4 z-20 flex h-11 w-11 items-center justify-center rounded-full border border-white/40 bg-white/20 text-white opacity-0 group-hover:opacity-100 shadow-sm transition-all duration-300 active:scale-90 hover:bg-white/30"
-                    >
-                      <MagnifyingGlassPlusIcon className="drop-shadow-md h-5 w-5" />
-                    </button>
+                    <div className="absolute bottom-4 right-4 z-20">{reportPhotoButton}</div>
                   </div>
                 </div>
               </div>
@@ -4684,7 +4639,7 @@ className={`h-7 w-7 ${star <= userRating
                     <img
                       src={thumbImageUrl(relatedProduct.images?.[0]) || PLACEHOLDER_IMAGE}
                       alt={relatedProduct.title}
-                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                      className="w-full h-full object-cover"
                     />
                   </div>
                   <div className="p-3">
@@ -4814,7 +4769,7 @@ className={`h-7 w-7 ${star <= userRating
                     <img
                       src={thumbImageUrl(relatedProduct.images?.[0]) || PLACEHOLDER_IMAGE}
                       alt={relatedProduct.title}
-                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                      className="w-full h-full object-cover"
                     />
                   </div>
                   <div className="p-4">
@@ -5280,159 +5235,6 @@ className={`h-[18px] w-[18px] ${star <= userRating ? 'text-neutral-500 fill-neut
         </ModalBody>
       </BaseModal>
 
-      {/* IMAGE MODAL (shared) */}
-      <BaseModal
-        isOpen={isImageModalOpen}
-        onClose={closeImageModal}
-        size="full"
-        mobileSheet={false}
-        fullscreen
-        ariaLabel="Image produit"
-        backdropClassName="!bg-black"
-        panelClassName="!border-0 !bg-black text-white"
-      >
-          <div className="relative flex h-full w-full flex-col bg-black">
-            {/* Top bar: page counter + actions */}
-            <div className="absolute inset-x-0 top-0 z-20 flex items-start justify-between p-3 pt-[calc(env(safe-area-inset-top,0px)+12px)] sm:p-4">
-              {galleryImages.length > 1 ? (
-                <span className="rounded-full bg-white/10 px-3 py-1 text-[13px] font-bold tabular-nums text-white">
-                  {safeSelectedImage + 1} / {galleryImages.length}
-                </span>
-              ) : (
-                <span />
-              )}
-              <div className="flex gap-2">
-                {user && !isDisplayedVideo && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setReportModal({ isOpen: true, type: 'photo', commentId: null, photoUrl: displayedImage });
-                    }}
-                    className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20 active:scale-90"
-                    title="Signaler cette photo"
-                  >
-                    <FlagIcon className="h-[18px] w-[18px]" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={closeImageModal}
-                  aria-label="Fermer"
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20 active:scale-90"
-                >
-                  <XMarkIcon className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Zoomable, swipeable viewer (pinch + double-tap to zoom) */}
-            <Swiper
-              modules={[Zoom]}
-              zoom={{ maxRatio: 3, minRatio: 1, toggle: true }}
-              initialSlide={safeSelectedImage}
-              spaceBetween={24}
-              onSwiper={(s) => {
-                modalSwiperRef.current = s;
-              }}
-              onSlideChange={(s) => selectGalleryImage(s.activeIndex)}
-              className="h-full w-full [&_.swiper-slide]:flex [&_.swiper-slide]:items-center [&_.swiper-slide]:justify-center"
-            >
-              {galleryImages.map((item, index) => (
-                <SwiperSlide key={`modal-slide-${item.src || index}`}>
-                  {item.type === 'video' ? (
-                    <video
-                      src={item.src}
-                      controls
-                      playsInline
-                      preload="metadata"
-                      poster={galleryImages.find((g) => g.type === 'image')?.src}
-                      className="max-h-full w-auto max-w-full"
-                    />
-                  ) : (
-                    <div className="swiper-zoom-container h-full w-full">
-                      <img
-                        src={item.src}
-                        alt={`${product?.title || 'Produit'} ${index + 1}`}
-                        className="max-h-full max-w-full object-contain"
-                      />
-                    </div>
-                  )}
-                </SwiperSlide>
-              ))}
-            </Swiper>
-
-            {displayedImageDescription && (
-              <div className={`pointer-events-none absolute inset-x-4 z-20 flex justify-center ${galleryImages.length > 1 ? 'bottom-20' : 'bottom-5'}`}>
-                <p className="max-w-2xl rounded-xl bg-black/65 px-4 py-2.5 text-center text-sm leading-relaxed text-white backdrop-blur-sm">
-                  {displayedImageDescription}
-                </p>
-              </div>
-            )}
-
-            {/* Desktop navigation arrows (mobile uses swipe) */}
-            {galleryImages.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleModalPrev}
-                  aria-label="Image précédente"
-                  className="absolute left-4 top-1/2 z-20 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20 sm:flex"
-                >
-                  <ChevronLeftIcon className="h-[22px] w-[22px]" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleModalNext}
-                  aria-label="Image suivante"
-                  className="absolute right-4 top-1/2 z-20 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20 sm:flex"
-                >
-                  <ChevronRightIcon className="h-[22px] w-[22px]" />
-                </button>
-              </>
-            )}
-
-            {/* Bottom thumbnail rail */}
-            {galleryImages.length > 1 && (
-              <div className="absolute inset-x-0 bottom-0 z-20 flex justify-center px-3 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] pt-3">
-                <div className="flex max-w-full gap-2 overflow-x-auto rounded-2xl bg-white/10 px-2.5 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  {galleryImages.map((item, index) => (
-                    <button
-                      key={`modal-thumb-${item.src || index}`}
-                      type="button"
-                      onClick={() => selectGalleryImage(index)}
-                      className={`relative h-12 w-12 flex-shrink-0 overflow-hidden rounded-lg border transition ${
-                        safeSelectedImage === index
-                          ? 'border-[#FF5000] ring-2 ring-[#FF5000]/50'
-                          : 'border-white/20 opacity-60 hover:opacity-100'
-                      }`}
-                    >
-                      {item.type === 'video' ? (
-                        <>
-                          <img
-                            src={galleryImages.find((g) => g.type === 'image')?.src || ''}
-                            alt="Vidéo miniature"
-                            className="h-full w-full object-cover"
-                          />
-                          <span className="absolute inset-0 flex items-center justify-center bg-black/30">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="white"><polygon points="5 3 19 12 5 21 5 3" /></svg>
-                          </span>
-                        </>
-                      ) : (
-                        <img
-                          src={item.src}
-                          alt={`${product?.title || 'Produit'} miniature ${index + 1}`}
-                          className="h-full w-full object-cover"
-                        />
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-      </BaseModal>
-
       {/* Chat commande inline (depuis la fiche produit) */}
       {inquiryOrder && (
         <OrderChat
@@ -5696,7 +5498,7 @@ function RelatedProducts({ relatedProducts, product }) {
               <img
                 src={relatedProduct.images?.[0] || PLACEHOLDER_IMAGE}
                 alt={relatedProduct.title}
-                className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                className="w-full h-full object-cover"
               />
             </div>
             <div className="p-4">

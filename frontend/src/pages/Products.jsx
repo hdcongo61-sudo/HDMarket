@@ -24,7 +24,24 @@ const SORT_OPTIONS = [
 
 const PAGE_SIZE = 12;
 
+const COLUMN_KEY = 'hdmarket:products:mobile-columns';
+
 export default function Products() {
+  const [mobileColumns, setMobileColumns] = useState(() => {
+    try {
+      return localStorage.getItem(COLUMN_KEY) === '1' ? 1 : 2;
+    } catch {
+      return 2;
+    }
+  });
+  const chooseColumns = (count) => {
+    setMobileColumns(count);
+    try {
+      localStorage.setItem(COLUMN_KEY, String(count));
+    } catch {
+      // Keep the current selection when browser storage is unavailable.
+    }
+  };
 const [searchParams, setSearchParams] = useSearchParams();
 const { getCategoryMeta } = useCategories();
 const categoryParam = (searchParams.get('category') || '').trim();
@@ -459,7 +476,25 @@ const fetchProducts = useCallback(async (signal) => {
         {/* Barre outils sticky (tous écrans) : tri en chips à un tap + filtres toggle.
             Une seule rangée défilante sur mobile au lieu de trois rangées empilées. */}
         <section className="hd-products-toolbar home-anim-fade-up space-y-2 rounded-2xl px-3 py-2.5 sm:px-4" style={{ '--home-anim-delay': '90ms' }}>
-          <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible">
+          <div className="flex items-center gap-2">
+            <div role="group" aria-label="Affichage des produits" className="flex shrink-0 rounded-xl bg-stone-100 p-0.5 sm:hidden dark:bg-neutral-800">
+              {[1, 2].map(count => (
+                <button key={count} type="button" aria-pressed={mobileColumns === count}
+                  aria-label={count === 1 ? '1 produit par ligne' : '2 produits par ligne'}
+                  onClick={() => chooseColumns(count)}
+                  className={mobileColumns === count
+                    ? 'grid h-11 w-11 place-items-center rounded-lg bg-orange-700 text-white'
+                    : 'grid h-11 w-11 place-items-center rounded-lg text-stone-600 dark:text-stone-200'}>
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-6" fill="currentColor">
+                    {Array.from({ length: count * 2 }, (_, i) => (
+                      <rect key={i} x={2 + (i % count) * 11} y={3 + Math.floor(i / count) * 10}
+                        width={count === 1 ? 20 : 9} height="8" rx="1.5" />
+                    ))}
+                  </svg>
+                </button>
+              ))}
+            </div>
+          <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible">
             {SORT_OPTIONS.map((option, optionIndex) => (
               <button
                 key={option.value}
@@ -513,6 +548,7 @@ const fetchProducts = useCallback(async (signal) => {
               Recherche avancée
             </Link>
           </div>
+          </div>
           {(searchTerm || categoryFilter) && (
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-gray-500">
               {searchTerm && (
@@ -550,10 +586,10 @@ const fetchProducts = useCallback(async (signal) => {
         )}
 
         {error && !items.length ? null : loading && items.length === 0 ? (
-          <ProductCardSkeleton count={10} viewMode="masonry" homeFeed />
+          <ProductCardSkeleton mobileColumns={mobileColumns} count={10} viewMode="masonry" homeFeed />
         ) : items.length ? (
           <>
-            <ProductMasonryGrid products={items} onProductClick={recordProductView} />
+            <ProductMasonryGrid mobileColumns={mobileColumns} products={items} onProductClick={recordProductView} />
             {loading && page > 1 && (
               <div className="flex justify-center py-4">
                 <div className="h-6 w-6 animate-spin rounded-full border-2 border-neutral-600 border-t-transparent" />

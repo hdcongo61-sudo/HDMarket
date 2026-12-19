@@ -6,6 +6,7 @@ export default function ProductCardSkeleton({
   viewMode = 'grid',
   compact = false,
   homeFeed = false,
+  mobileColumns = 2,
   className = ''
 }) {
   const isList = viewMode === 'list';
@@ -18,7 +19,7 @@ export default function ProductCardSkeleton({
         (isList
           ? 'space-y-3'
           : isMasonry
-          ? 'columns-2 gap-2 sm:columns-3 sm:gap-3 lg:columns-4 xl:columns-5'
+          ? [(mobileColumns === 1 ? 'columns-1' : 'columns-2'), 'gap-2 sm:columns-3 sm:gap-3 lg:columns-4 xl:columns-5'].join(' ')
           : 'grid grid-cols-2 gap-2.5 sm:grid-cols-2 sm:gap-4 md:grid-cols-3 lg:grid-cols-4')
       }
       aria-hidden="true"

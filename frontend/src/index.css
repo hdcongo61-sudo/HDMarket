@@ -1678,11 +1678,6 @@ body.menu-open .verified-shops-header {
   object-fit: contain;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .ui-card-interactive:hover .ui-media-img {
-    transform: scale(1.035);
-  }
-}
 
 .ui-unread-accent {
   position: relative;

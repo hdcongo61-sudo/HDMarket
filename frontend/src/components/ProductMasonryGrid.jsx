@@ -18,11 +18,12 @@ const getColumnCount = (width) => {
  */
 export default function ProductMasonryGrid({
   products = [],
+  mobileColumns = 2,
   onProductClick,
   className = '',
   cardProps = {}
 }) {
-  const [columnCount, setColumnCount] = useState(() =>
+  const [responsiveCount, setColumnCount] = useState(() =>
     typeof window === 'undefined' ? 2 : getColumnCount(window.innerWidth)
   );
 
@@ -43,6 +44,7 @@ export default function ProductMasonryGrid({
     };
   }, []);
 
+  const columnCount = responsiveCount === 2 && mobileColumns === 1 ? 1 : responsiveCount;
   const columns = useMemo(() => {
     // Paginated feeds can contain the same product twice (ordering shifts
     // between pages) — dedupe so React never renders duplicate keys.
@@ -72,6 +74,7 @@ export default function ProductMasonryGrid({
                   that looked like a different app section. */}
               <ProductCard
                 p={product}
+                singleColumn={columnCount === 1}
                 commerceFeed
                 homeFeed
                 onProductClick={onProductClick}

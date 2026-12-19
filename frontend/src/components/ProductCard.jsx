@@ -17,7 +17,6 @@ import useDesktopExternalLink from '../hooks/useDesktopExternalLink';
 import useIsMobile from '../hooks/useIsMobile';
 import { useAppSettings } from '../context/AppSettingsContext';
 import { lightTap } from '../utils/haptic';
-import ImagePreviewModal from './media/ImagePreviewModal';
 import useNetworkProfile from '../hooks/useNetworkProfile';
 import { trackEvent } from '../services/analytics';
 import { getProductCardImageUrl, getProductCardSrcSet } from '../utils/productImageUrl';
@@ -63,6 +62,7 @@ function ProductCard({
   enableImageCarousel,
   compactCartAction = false,
   homeFeed = false,
+  singleColumn = false,
   priority = false,
   taobaoStyle = false
 }) {
@@ -83,8 +83,6 @@ function ProductCard({
   const touchEndX = useRef(0);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [imagesLoaded, setImagesLoaded] = useState({});
-  const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
-  const [previewImageIndex, setPreviewImageIndex] = useState(0);
   const cardRef = useRef(null);
   const impressionTrackedRef = useRef(false);
   const isMobile = useIsMobile();
@@ -230,11 +228,6 @@ function ProductCard({
     touchEndX.current = 0;
   };
 
-  const openPreview = useCallback((index = 0) => {
-    const safeIndex = Number.isFinite(Number(index)) ? Number(index) : 0;
-    setPreviewImageIndex(Math.max(0, Math.min(safeIndex, Math.max(0, productImages.length - 1))));
-    setIsPreviewModalOpen(true);
-  }, [productImages.length]);
 
   
   const whatsappLink = useMemo(
@@ -433,21 +426,6 @@ function ProductCard({
   const conditionColor = p?.condition === 'new' 
     ? 'bg-neutral-900' 
     : 'bg-amber-600';
-  const imageReportContext = useMemo(() => {
-    const shopIdCandidate =
-      (p?.user && typeof p.user === 'object' ? p.user?._id : null) ||
-      (typeof p?.user === 'string' ? p.user : null);
-    return {
-      contextType: 'product',
-      productId: p?._id || '',
-      productSlug: p?.slug || '',
-      productTitle: p?.title || '',
-      shopId: shopIdCandidate || '',
-      shopSlug: p?.user?.slug || '',
-      shopName: p?.user?.shopName || p?.user?.name || '',
-      deepLink: resolvedProductLink || ''
-    };
-  }, [p?._id, p?.slug, p?.title, p?.user, resolvedProductLink]);
 
   // === GESTION DES INTERACTIONS ===
   const animateFavorite = element => {
@@ -579,9 +557,13 @@ function ProductCard({
   const useModernProductCard = true;
 
   if (useModernProductCard) {
+    const sellerName = p.user?.shopName || p.shop?.name || p.user?.name;
+    const stock = Number(p.stock ?? p.quantity ?? p.availableStock ?? NaN);
+    const soldOut = singleColumn && Number.isFinite(stock) && stock <= 0;
+    const imageSizes = singleColumn ? 'calc(100vw - 16px)' : '(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw';
     const primaryImageOriginal = productImages[0] || PLACEHOLDER_IMAGE;
     const primaryImage = getProductCardImageUrl(primaryImageOriginal, {
-      width: isListCard ? 420 : categoryListing ? 520 : 640,
+      width: singleColumn ? 840 : isListCard ? 420 : categoryListing ? 520 : 640,
       lite: useLiteImageMode
     });
     const primaryImageSrcSet = getProductCardSrcSet(primaryImageOriginal, { lite: useLiteImageMode });
@@ -616,7 +598,7 @@ function ProductCard({
       hasRealSalesData ? formatSalesCount(salesCount) + (salesCount === 1 ? ' vendu' : ' vendus') : ''
     ].filter(Boolean).join(' · ');
     const cardRadius = useHomeFeed ? 'rounded-[18px]' : useCommerceMobileCard ? 'rounded-[14px]' : isShopProfileCompact ? 'rounded-2xl' : 'rounded-2xl';
-    const imageAspect = isListCard
+    const imageAspect = singleColumn ? 'aspect-square' : isListCard
       ? 'h-auto min-h-[132px] w-[38%] shrink-0'
       : isShopProfileCompact
       ? 'aspect-[4/3]'
@@ -627,7 +609,7 @@ function ProductCard({
       : useCompactMobile && !categoryListing
         ? 'aspect-[1/1]'
         : 'aspect-[4/5]';
-    const bodyPadding = isShopProfileCompact
+    const bodyPadding = singleColumn ? 'border-t border-stone-100 p-4 dark:border-neutral-800' : isShopProfileCompact
       ? 'p-2'
       : useHomeFeed
         ? 'px-2.5 pb-3 pt-2.5'
@@ -702,12 +684,11 @@ function ProductCard({
                   galleryCurrentIndexRef.current = index;
                   setCurrentImageIndex(index);
                 }}
-                onOpenPreview={openPreview}
                 onAnalytics={trackGalleryAnalytics}
                 config={galleryConfig}
-                imageWidth={isListCard ? 420 : categoryListing ? 520 : 640}
+                imageWidth={singleColumn ? 840 : isListCard ? 420 : categoryListing ? 520 : 640}
                 lite={useLiteImageMode}
-                sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                sizes={imageSizes}
                 reserveBottomSpace={useHomeFeed ? false : Boolean((productCity && !useCommerceMobileCard) || installmentAvailable || wholesaleEnabled)}
                 compact={Boolean(isShopProfileCompact || useHomeFeed)}
                 photoFirst={useHomeFeed}
@@ -724,7 +705,7 @@ function ProductCard({
                   loading={priority ? "eager" : "lazy"}
                   decoding="async"
                   fetchpriority={priority ? "high" : "auto"}
-                  sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                  sizes={imageSizes}
                 />
                 {!imageLoaded && <div className="absolute inset-0 animate-pulse bg-neutral-200 dark:bg-neutral-800" />}
               </>
@@ -792,7 +773,7 @@ function ProductCard({
             ) : null}
           </ProductDetailLink>
 
-          <div className={`flex flex-1 flex-col ${useHomeFeed ? 'gap-1.5' : 'gap-2'} ${bodyPadding}`}>
+          <div className={`flex flex-1 flex-col ${singleColumn ? 'gap-2.5' : useHomeFeed ? 'gap-1.5' : 'gap-2'} ${bodyPadding}`}>
             <div className="flex items-start gap-1">
               <div className="min-w-0 flex-1">
                 {useCommerceMobileCard ? (
@@ -805,7 +786,9 @@ function ProductCard({
                       trackCardInteraction('title_open');
                       handleProductClick?.(p);
                     }}
-                    className={useHomeFeed
+                    className={singleColumn
+                      ? 'block text-lg font-bold leading-snug text-stone-950 [overflow-wrap:anywhere] dark:text-white'
+                      : useHomeFeed
                       ? 'hd-home-product-title min-h-10 overflow-hidden text-sm font-bold leading-[1.33] text-[#141210] transition hover:text-[#57534e] dark:text-white dark:hover:text-neutral-200'
                       : 'line-clamp-2 min-h-[2.15rem] text-[13px] font-black leading-[1.15] text-slate-950 transition hover:text-slate-800'}
                   >
@@ -841,8 +824,8 @@ function ProductCard({
                 </button>
               )}
             </div>
-            <div className={`flex flex-wrap items-baseline gap-1.5 ${useHomeFeed ? 'hd-feed-pricing' : useCommerceMobileCard ? '-mt-0.5' : ''}`}>
-              <span className={`${useHomeFeed ? 'text-[20px] leading-tight tracking-[-0.02em]' : useCommerceMobileCard ? 'text-[18px] leading-tight' : priceClass} hd-product-price font-black tracking-tight text-[#e85d00] dark:text-orange-400`}>
+            <div className={`flex flex-wrap items-baseline gap-1.5 ${singleColumn ? 'order-first [overflow-wrap:anywhere]' : useHomeFeed ? 'hd-feed-pricing' : useCommerceMobileCard ? '-mt-0.5' : ''}`}>
+              <span className={`${singleColumn ? 'text-2xl leading-tight' : useHomeFeed ? 'text-[20px] leading-tight tracking-[-0.02em]' : useCommerceMobileCard ? 'text-[18px] leading-tight' : priceClass} hd-product-price font-black tracking-tight text-[#e85d00] dark:text-orange-400`}>
                 {priceDisplay}
               </span>
               {originalPrice && !isShopProfileCompact && (!useCommerceMobileCard || useHomeFeed) ? (
@@ -850,8 +833,39 @@ function ProductCard({
               ) : null}
             </div>
 
+            {singleColumn && (
+              <>
+                {typeof p.description === 'string' && p.description.trim() && (
+                  <p className="line-clamp-2 text-sm leading-5 text-stone-600 [overflow-wrap:anywhere] dark:text-neutral-300">{p.description}</p>
+                )}
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                  {p.condition && <span className="rounded-lg bg-stone-100 px-2 py-1 text-stone-700">{conditionLabel}</span>}
+                  {soldOut ? <span className="text-red-600">Rupture de stock</span> : stock > 0 && stock <= 3 ? (
+                    <span className="text-amber-800 dark:text-amber-300">Stock restant : {stock}</span>
+                  ) : null}
+                  {homeMetadata && <span className="text-stone-600 dark:text-neutral-300">{homeMetadata}</span>}
+                  {(freeDeliveryAvailable || pickupOnly) && (
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2 py-1 text-emerald-800">
+                      {freeDeliveryAvailable ? <TruckIcon className="h-4 w-4" /> : <CubeIcon className="h-4 w-4" />}{trustLabel}
+                    </span>
+                  )}
+                </div>
+                {(sellerName || productCity) && (
+                  <div className="flex items-center gap-3 border-t border-stone-100 pt-3 dark:border-neutral-800">
+                    {sellerName && (shopLogoSrc && typeof shopLogoSrc === 'string'
+                      ? <img src={shopLogoSrc} alt="" loading="lazy" className="h-10 w-10 shrink-0 rounded-full object-cover" />
+                      : <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-orange-50 font-black text-orange-800">{sellerName.charAt(0).toUpperCase()}</span>)}
+                    <div className="min-w-0 text-sm [overflow-wrap:anywhere]">
+                      {sellerName && <p className="font-bold text-stone-900 dark:text-white">{sellerName} {isShopVerified && <ShieldCheckIcon aria-label="Boutique vérifiée" className="inline h-4 w-4 text-emerald-600" />}</p>}
+                      {productCity && <p className="flex items-center gap-1 text-xs text-stone-600 dark:text-neutral-300"><MapPinIcon className="h-4 w-4 shrink-0" />{productCity}</p>}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
             {useHomeFeed ? (
               <div className="mt-auto grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 break-words text-xs font-medium leading-4 text-stone-600 dark:text-neutral-300">
+                {!singleColumn && <>
                 {homeMetadata && <p className="col-span-2">{homeMetadata}</p>}
                 {trustLabel && <p className="hd-delivery-label col-span-2 mb-1 inline-flex w-fit items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] font-bold text-emerald-800">
                   {freeDeliveryAvailable ? <TruckIcon className="h-3.5 w-3.5 shrink-0" /> : pickupOnly ? <CubeIcon className="h-3.5 w-3.5 shrink-0" /> : <ShieldCheckIcon className="h-3.5 w-3.5 shrink-0" />}
@@ -861,7 +875,8 @@ function ProductCard({
                   {productCity && <MapPinIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
                   <span className="truncate">{productCity || conditionLabel}</span>
                 </p>
-                {!isOwner ? (
+                </>}
+                {!isOwner && !soldOut ? (
                   <button
                     type="button"
                     onClick={(event) => {
@@ -871,11 +886,11 @@ function ProductCard({
                     }}
                     disabled={adding || inCart}
                     className={`no-ui-btn hd-cart-action col-span-2 mt-2 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-1 text-[13px] font-bold transition active:scale-95 disabled:cursor-default ${inCart ? 'bg-emerald-50 text-emerald-800' : 'bg-gradient-to-r from-[#d34506] to-[#bd3808] text-white shadow-sm hover:brightness-110'}`}
-                    aria-label={[inCart ? 'Déjà dans le panier' : 'Ajouter au panier', p.title].filter(Boolean).join(' — ')}
+                    aria-label={[inCart ? 'Déjà dans le panier' : singleColumn && hasOptions ? 'Choisir les options' : 'Ajouter au panier', p.title].filter(Boolean).join(' — ')}
                   >
                     <span className="inline-flex items-center gap-1.5">
                       {adding ? <ArrowPathIcon className="h-[17px] w-[17px] animate-spin" /> : inCart ? <CheckIcon className="h-[17px] w-[17px]" /> : <ShoppingCartIcon className="h-[17px] w-[17px]" />}
-                      {adding ? 'Ajout…' : inCart ? 'Au panier' : 'Ajouter'}
+                      {adding ? 'Ajout…' : inCart ? 'Au panier' : singleColumn ? (hasOptions ? 'Choisir les options' : 'Ajouter au panier') : 'Ajouter'}
                     </span>
                   </button>
                 ) : (
@@ -1004,15 +1019,6 @@ function ProductCard({
             city={productCity} owner={isOwner} inCart={inCart} adding={adding} error={addError}
             onAdd={handleAddToCart} onClose={() => setPreviewId(null)} to={resolvedProductLink} />
         )}
-        <ImagePreviewModal
-          isOpen={isPreviewModalOpen}
-          onClose={() => setIsPreviewModalOpen(false)}
-          images={productImages}
-          initialIndex={previewImageIndex}
-          title={p.title || 'Produit'}
-          reportContext={imageReportContext}
-          product={p}
-        />
       </>
     );
   }
@@ -1077,7 +1083,7 @@ function ProductCard({
                   loading="lazy"
                   decoding="async"
                   fetchpriority="low"
-                  sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                  sizes={imageSizes}
                 />
               </div>
             ) : (
@@ -1135,7 +1141,7 @@ function ProductCard({
                         loading="lazy"
                         decoding="async"
                         fetchpriority="low"
-                        sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                        sizes={imageSizes}
                       />
                     </div>
                   );
@@ -1211,7 +1217,7 @@ function ProductCard({
               loading="lazy"
               decoding="async"
               fetchpriority="low"
-              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+              sizes={imageSizes}
             />
 
             
