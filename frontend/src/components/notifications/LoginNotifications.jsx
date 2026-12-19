@@ -15,9 +15,14 @@ export default function LoginNotifications({ user, session, setSession }) {
   useEffect(() => {
     let active = true;
     setAlerts([]);
-    api.get('/users/notifications?view=login', {
+    const fetchPreview = () => api.get('/users/notifications?view=login', {
       skipCache: true,
       headers: { 'x-skip-cache': '1' }
+    });
+    // The login redirect cancels requests started on the previous route.
+    fetchPreview().catch(error => {
+      if (active && (error.isCanceled || error.code === 'ERR_CANCELED')) return fetchPreview();
+      throw error;
     }).then(({ data }) => {
       if (!active) return;
       const unread = Array.isArray(data?.alerts)
