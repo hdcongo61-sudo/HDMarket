@@ -54,7 +54,7 @@ import { getVerifiedProductIds } from '../utils/publicProductVisibility.js';
 import { buildPhoneCandidates } from '../utils/firebaseVerification.js';
 import { safeAsync } from '../utils/safeAsync.js';
 import { allocatePayment } from '../utils/paymentAllocation.js';
-import { completeOrderCheckoutOnce } from '../services/orderCheckoutCompletionService.js';
+import { completeOrderCheckoutOnce, removePurchasedLines } from '../services/orderCheckoutCompletionService.js';
 import { changeSponsoredGroup, completeSponsoredCheckout, sponsorshipAmounts } from '../services/sponsoredPaymentService.js';
 import { HIDE_PENDING_SPONSORED } from '../utils/sellerOrderVisibility.js';
 import { applyDeliveryFeeToOrder } from '../services/orderDeliveryFeeService.js';
@@ -1965,7 +1965,8 @@ export const userCheckoutOrder = asyncHandler(async (req, res) => {
       orderPayloads.map(({ sellerId, ...payload }) => payload)
     );
 
-    if (!req.directCart) await Cart.updateOne({ _id: cart._id, user: userId }, { $set: { items: [] } });
+    if (req.purchasedLines) await removePurchasedLines(userId, req.countryContext, req.purchasedLines);
+    else if (!req.directCart) await Cart.updateOne({ _id: cart._id, user: userId }, { $set: { items: [] } });
   } catch (error) {
     if (consumedPromos.length) {
       await Promise.all(

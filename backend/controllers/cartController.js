@@ -1,3 +1,4 @@
+import { buildCountryDataFilter } from '../services/countryService.js';
 import asyncHandler from 'express-async-handler';
 import mongoose from 'mongoose';
 import Cart from '../models/cartModel.js';
@@ -304,13 +305,22 @@ const resolveGuestItems = async (items, countryContext) => {
 
 export const prepareDirectCheckout = asyncHandler(async (req, res, next) => {
   const items = req.body.directItems;
-  if (new Set(items.map(item => item.productId)).size !== 1) {
+  const partial = req.body.cartSelection === true;
+  if (!partial && new Set(items.map(item => item.productId)).size !== 1) {
     return res.status(400).json({ message: 'Choisissez un seul produit.' });
   }
   const { accepted, rejected } = await resolveGuestItems(items, req.countryContext);
   if (rejected.length || accepted.length !== items.length) {
     return res.status(400).json({ message: 'Sélection indisponible ou en double.' });
   }
+  if (partial) {
+    const cart = await Cart.findOne({ user: req.user._id || req.user.id, ...buildCountryDataFilter(req.countryContext) }).lean();
+    const matches = accepted.every(line => cart?.items.some(item =>
+      getItemProductId(item) === String(line.product._id) && getItemSelectionKey(item) === line.selectionKey && item.quantity === line.quantity));
+    if (!matches) return res.status(409).json({ message: 'Votre panier a changé. Vérifiez votre sélection.' });
+    req.purchasedLines = items;
+  }
+  delete req.body.cartSelection;
   delete req.body.directItems;
   req.directCart = {
     items: accepted.map(({ product, quantity, selectedAttributes }) => ({

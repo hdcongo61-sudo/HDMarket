@@ -1,6 +1,6 @@
 # HDMarket e-commerce improvement roadmap
 
-**Audit date** 19 December 2026 · **Status** In progress · **Next task** 02.4
+**Audit date** 19 December 2026 · **Status** In progress · **Next task** 03.1
 
 **Acheter facilement. Vendre rapidement. Commander en confiance.**
 
@@ -76,7 +76,7 @@ Start in `frontend/src/pages/ProductDetails.jsx`, `frontend/src/pages/Cart.jsx`,
 - [x] **02.1** Write a regression test with products A and B already in the cart. Buy C with a selected variant and quantity. Repeat when C is already in the cart with a different quantity.
 - [ ] **02.2** (Implemented, pending end-to-end verification) Carry the selected items, variants and quantities through direct checkout, authentication, refresh and payment return. Validate stock, prices and eligibility on the server.
 - [ ] **02.3** (Implemented, pending payment verification) Ensure the order, delivery calculation, payment and confirmation use the same selection. Preserve unrelated cart lines on success, cancellation and failure.
-- [ ] **02.4** Let buyers select cart lines, edit quantities and save items for later. Keep the selected subtotal visible.
+- [x] **02.4** Let buyers select cart lines, edit quantities and save items for later. Keep the selected subtotal visible.
 
 **Done when** “Acheter maintenant” orders only the requested selection and “Commander le panier” orders only the chosen cart lines. Verify the actual saved order as well as the screen.
 
@@ -199,3 +199,4 @@ Start in `frontend/src/components/ProductForm.jsx` and `frontend/src/components/
 | 2026-12-19 | 01.2?01.4 | Locally verified | Chrome at 390px, simulated 503 and reconnect, cached products and confirmed empty response on Home and Products. Optional banner/tag failures with a 900ms catalog delay showed results at 6.2s and 6.3s on local Vite. | Production build passed |
 | 2026-12-19 | 01.5 | In progress | Eight catalog tests cover empty results, invalid responses, timeout, 503, network loss, scoped fallback, pagination and cancellation. Still check real offline cold starts, filter retention and service worker updates on a phone. | Pending |
 | 2026-12-19 | 02.1–02.3 | Implemented | Separate Buy Now selection for guest and signed-in checkout. Verify real payment returns, delivery totals and cart persistence end to end in staging. | 39 focused tests and production build passed |
+| 2026-12-19 | 02.4 | Locally verified | Selected lines, live subtotal and browser-local saved items scoped by account and country. Chrome at 390px with mocked API verified guest checkout selection and save, reload and restore. Verify persisted orders and payment callbacks in staging. | 65 focused tests and production build passed |

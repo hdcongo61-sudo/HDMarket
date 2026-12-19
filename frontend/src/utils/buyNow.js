@@ -3,8 +3,16 @@ import { createIdempotencyKey } from './idempotency';
 const key = id => 'hdmarket:buy-now:' + id;
 
 export function startBuyNow(productId, quantity, combinations, userId, countryId) {
-  const id = createIdempotencyKey('buy');
   const items = combinations.map(selectedAttributes => ({ productId, quantity, selectedAttributes }));
+  return storeSelection('buy', items, userId, countryId);
+}
+
+export function startCartCheckout(items, userId, countryId) {
+  return storeSelection('buy-cart-lines', items, userId, countryId);
+}
+
+function storeSelection(prefix, items, userId, countryId) {
+  const id = createIdempotencyKey(prefix);
   if (!items.length || !countryId) throw new Error('Sélection indisponible.');
   sessionStorage.setItem(key(id), JSON.stringify({
     items, userId: String(userId || ''), countryId: String(countryId), created: Date.now()

@@ -36,6 +36,7 @@ const FRONTEND_TIMEOUT_PROFILE_MIN_MS = Object.freeze({
 
 const CHECKOUT_TIMEOUT_RULES = [
   { method: 'POST', path: '/orders/checkout' },
+  { method: 'POST', path: '/orders/checkout/direct' },
   { method: 'POST', path: '/orders/installment/checkout' }
 ];
 const PAYMENT_TIMEOUT_RULES = [{ method: 'POST', path: '/payments' }];

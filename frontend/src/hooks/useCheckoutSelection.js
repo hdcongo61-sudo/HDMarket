@@ -14,6 +14,7 @@ export default function useCheckoutSelection(tracking = false) {
   const { country } = useCountry();
   const { search } = useLocation();
   const id = tracking ? null : new URLSearchParams(search).get('buy');
+  const partial = Boolean(id?.startsWith('buy-cart-lines-'));
   const userId = user?._id || user?.id;
   const countryId = country?.id || country?._id;
   const [retry, setRetry] = useState(0);
@@ -45,9 +46,9 @@ export default function useCheckoutSelection(tracking = false) {
   // A missing or rejected direct selection must never fall back to the saved cart.
   const current = result?.scope === scope ? result : null;
   return {
-    direct: true, buyId: id, directItems: current?.items,
+    direct: true, partial, buyId: id, directItems: current?.items,
     cart: current?.cart || empty, loading: !current, error: current?.error,
     refresh: () => setRetry(n => n + 1),
-    clearCart: () => finishBuyNow(id)
+    clearCart: () => { finishBuyNow(id); if (partial) return normal.refresh(); }
   };
 }

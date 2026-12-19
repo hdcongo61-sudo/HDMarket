@@ -1,5 +1,5 @@
 import { createIdempotencyKey } from './idempotency';
-import { recalculateCart } from './cartPricing';
+import { buildCartItemMutationKey, recalculateCart } from './cartPricing';
 
 // Only use memory when storage fails. A successful read of an empty key
 // means another tab may have already cleared or merged this cart.
@@ -49,3 +49,11 @@ export const guestCartSelections = (cart) => (cart.items || []).map((item) => ({
   quantity: item.quantity,
   selectedAttributes: item.selectedAttributes || []
 }));
+
+export function remainingGuestItems(cart, purchased) {
+  const lines = new Map(purchased.map(line => [buildCartItemMutationKey(line), line.quantity]));
+  return cart.items.filter(item => {
+    const line = { productId: item.product?._id || item.product, selectedAttributes: item.selectedAttributes };
+    return lines.get(buildCartItemMutationKey(line)) !== item.quantity;
+  });
+}

@@ -132,7 +132,7 @@ router.post(
   '/checkout/direct',
   requireCountryContext,
   idempotencyMiddleware(),
-  validate(Joi.object({ directItems: guestItems.min(1) }).unknown(true)),
+  validate(Joi.object({ directItems: guestItems.min(1), cartSelection: Joi.boolean() }).unknown(true)),
   prepareDirectCheckout,
   validate(schemas.orderCheckout),
   userCheckoutOrder

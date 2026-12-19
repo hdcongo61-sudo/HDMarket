@@ -9,7 +9,7 @@ import { useCountry } from '../context/CountryContext';
 import { useAppSettings } from '../context/AppSettingsContext';
 import { paymentDestination } from '../utils/paymentDestination';
 import { LEGAL_VERSION } from '../config/legalPolicy';
-import { clearGuestCart, guestCartSelections, readGuestCart } from '../utils/guestCart';
+import { clearGuestCart, guestCartSelections, readGuestCart, remainingGuestItems, writeGuestCart } from '../utils/guestCart';
 import { formatPriceWithStoredSettings as money } from '../utils/priceFormatter';
 import api from '../services/api';
 
@@ -38,7 +38,7 @@ export default function GuestOrders({ tracking = false }) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const { user } = useContext(AuthContext);
-  const { cart, refresh, loading, direct, buyId, error: selectionError } = useCheckoutSelection(tracking);
+  const { cart, refresh, loading, direct, partial, buyId, error: selectionError } = useCheckoutSelection(tracking);
   const signedInPath = direct ? '/orders/checkout?buy=' + encodeURIComponent(buyId) : '/orders/checkout';
   const { country } = useCountry();
   const { cities = [], communes = [], loading: settingsLoading } = useAppSettings();
@@ -117,13 +117,14 @@ export default function GuestOrders({ tracking = false }) {
     if (!reviewed || !accepted) return;
     const currentCart = readGuestCart(countryId);
     if (session.countryId !== countryId ||
+        (partial && remainingGuestItems(currentCart, selection.items).length !== currentCart.items.length - selection.items.length) ||
         (!direct && JSON.stringify(guestCartSelections(currentCart)) !== JSON.stringify(selection.items))) {
       setQuote(null);
       await refresh();
       setError('Votre panier a changé. Vérifiez les articles avant de payer.');
       return;
     }
-    const saved = { ...session, mergeId: direct ? null : currentCart.mergeId, buyId: direct ? buyId : null };
+    const saved = { ...session, mergeId: direct && !partial ? null : currentCart.mergeId, purchased: partial ? selection.items : null, buyId: direct ? buyId : null };
     try { sessionStorage.setItem(storageKey, JSON.stringify(saved)); }
     catch { /* Recovery by reference remains available. */ }
     let result;
@@ -154,7 +155,10 @@ export default function GuestOrders({ tracking = false }) {
         if (next.orders.length) {
           if (session.buyId) finishBuyNow(session.buyId);
           if (!user && session.mergeId && session.countryId === countryId) {
-            clearGuestCart(countryId, session.mergeId);
+            const current = readGuestCart(countryId);
+            if (current.mergeId === session.mergeId && session.purchased) {
+              writeGuestCart(countryId, { ...current, items: remainingGuestItems(current, session.purchased) });
+            } else clearGuestCart(countryId, session.mergeId);
             void refresh();
           }
         } else if (!next.needsReview && !['NOT_STARTED', 'EXPIRED', 'FAILED', 'CANCELLED'].includes(next.status) && ++attempts < 24) {
@@ -183,7 +187,7 @@ export default function GuestOrders({ tracking = false }) {
       <Link to="/cart" className="inline-flex min-h-10 items-center gap-2 font-semibold"><ArrowLeftIcon className="h-4 w-4" /> Panier</Link>
       <h1 className="text-2xl font-black">{tracking ? 'Suivre ma commande' : 'Commander sans compte'}</h1>
       {!tracking && !session && <>
-        {direct && <p className="text-sm font-semibold">Achat immédiat · Votre panier reste inchangé.</p>}
+        {direct && <p className="text-sm font-semibold">{partial ? 'Seuls les articles cochés seront commandés.' : 'Achat immédiat · Votre panier reste inchangé.'}</p>}
         {!direct && previous?.mergeId && previous.mergeId === readGuestCart(countryId).mergeId &&
           <Link className="block rounded-xl bg-orange-50 p-3 font-bold text-orange-900" to="/guest/track">
             Vérifier le paiement précédent · {previous.reference}

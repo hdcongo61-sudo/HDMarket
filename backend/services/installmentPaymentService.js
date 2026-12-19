@@ -242,7 +242,7 @@ export const completeInstallmentCheckout = async ({ checkout, userId, action, ma
     await order.save({ session });
     operation.orderIds = [order._id];
     await operation.save({ session });
-    if (!snapshot.directPurchase) await Cart.updateOne({ user: userId }, { $pull: { items: { product: order.items[0].product, selectionKey: snapshot.selectionKey } } }, { session });
+    if (!snapshot.directPurchase) await Cart.updateOne({ user: userId, countryId: snapshot.countryId }, { $pull: { items: { product: order.items[0].product, selectionKey: snapshot.selectionKey, quantity: order.items[0].quantity } } }, { session });
     return { order, created: true };
   });
 };

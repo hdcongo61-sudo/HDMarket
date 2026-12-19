@@ -1,3 +1,5 @@
+import { startCartCheckout } from '../utils/buyNow';
+import { guestCartSelections } from '../utils/guestCart';
 import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import RecentlyViewedShelf from '../components/RecentlyViewedShelf';
 import ProductCard from '../components/ProductCard';
@@ -83,7 +85,19 @@ const UndoIcon = ({ className }) => (
 
 const formatPrice = (value) => formatPriceWithStoredSettings(value);
 
+const lineKey = item => buildCartItemMutationKey({
+  productId: item.product?._id || item.product, selectedAttributes: item.selectedAttributes
+});
+
 export default function Cart() {
+  const { country } = useCountry();
+  const { user } = useContext(AuthContext);
+  const countryId = country?.id || country?._id;
+  const scope = 'hdmarket:saved:' + (user?._id || user?.id || 'guest') + ':' + countryId;
+  return <CartContent key={scope} scope={scope} countryId={countryId} />;
+}
+
+function CartContent({ scope, countryId }) {
   const navigate = useNavigate();
   const { cart, loading, error, addItem, updateItem, removeItem, clearCart } = useContext(CartContext);
   const { user } = useContext(AuthContext);
@@ -104,10 +118,60 @@ export default function Cart() {
   }, []);
 
   const items = cart.items || [];
-  const totals = cart.totals || { quantity: 0, subtotal: 0 };
+  const [excluded, setExcluded] = useState([]);
+  const [saved, setSaved] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(scope)) || []; } catch { return []; }
+  });
+  const [preview, setPreview] = useState(null);
+  const [retry, setRetry] = useState(0);
+  const chosen = useMemo(() => items.filter(item => !excluded.includes(lineKey(item))), [items, excluded]);
+  const partial = chosen.length > 0 && chosen.length < items.length;
+  const request = partial ? JSON.stringify(guestCartSelections({ items: chosen })) : '';
+  useEffect(() => {
+    if (!request) { setPreview(null); return; }
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const lines = JSON.parse(request);
+        const { data } = await api.post('/cart/preview', { items: lines }, { signal: controller.signal });
+        if (data.rejected?.length || data.items?.length !== lines.length || !data.totals) throw new Error();
+        if (!controller.signal.aborted) setPreview({ request, data });
+      } catch {
+        if (!controller.signal.aborted) setPreview({ request, error: true });
+      }
+    }, 180);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [request, retry]);
+  const quote = partial && preview?.request === request ? preview : null;
+  const pricing = partial && !quote?.data;
+  const priced = partial ? quote?.data?.items || [] : chosen;
+  const totals = (partial ? quote?.data : chosen.length ? cart : null)?.totals || { quantity: 0, subtotal: 0 };
+  const changeSaved = next => {
+    localStorage.setItem(scope, JSON.stringify(next));
+    setSaved(next);
+  };
+  const moveSaved = async (item, restore) => {
+    const key = lineKey(item);
+    const rest = saved.filter(entry => lineKey(entry) !== key);
+    setRestoring(true);
+    try {
+      if (restore) {
+        await addItem(item.product._id, item.quantity, item.selectedAttributes);
+        changeSaved(rest);
+        setExcluded(prev => prev.filter(id => id !== key));
+      } else {
+        const { _id, title, slug } = item.product;
+        changeSaved([...rest, { product: { _id, title, slug }, quantity: item.quantity, selectedAttributes: item.selectedAttributes || [] }]);
+        try { await removeItem(_id, item.selectedAttributes || [], item.selectionKey || ''); }
+        catch (err) { changeSaved(saved); throw err; }
+      }
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Impossible de déplacer cet article.', { variant: 'error' });
+    } finally { setRestoring(false); }
+  };
   const incompleteOptionItems = useMemo(
     () =>
-      items.filter((item) => {
+      chosen.filter((item) => {
         const attributes = item?.product?.attributes || [];
         if (!Array.isArray(attributes) || attributes.length === 0) return false;
         return !validateSelectedAttributes({
@@ -115,7 +179,7 @@ export default function Cart() {
           selectedAttributes: item?.selectedAttributes || []
         }).valid;
       }),
-    [items]
+    [chosen]
   );
   const buyerCity = useMemo(() => (user?.city || '').trim(), [user?.city]);
   const getCartItemKey = (item) =>
@@ -127,7 +191,7 @@ export default function Cart() {
     const cityMap = new Map();
     const mismatched = new Set();
 
-    items.forEach(({ product }) => {
+    chosen.forEach(({ product }) => {
       const rawCity = (product?.user?.city || product?.city || '').toString().trim();
       if (!rawCity) return;
       const normalized = normalize(rawCity);
@@ -145,7 +209,7 @@ export default function Cart() {
       uniqueCities: Array.from(cityMap.values()),
       mismatchedCities: Array.from(mismatched).map((key) => cityMap.get(key) || key)
     };
-  }, [items, buyerCity]);
+  }, [chosen, buyerCity]);
 
   const changeQuantity = async (item, quantity) => {
     const productId = item?.product?._id;
@@ -237,9 +301,19 @@ export default function Cart() {
     }
   };
 
-  const updatingCart = loading || Object.values(pending).some(Boolean) || Object.keys(qtyPending).length > 0;
+  const updatingCart = restoring || loading || Object.values(pending).some(Boolean) || Object.keys(qtyPending).length > 0;
+  const checkoutDisabled = updatingCart || pricing || !chosen.length;
+  const openCheckout = () => {
+    if (checkoutDisabled) return;
+    if (!partial) return navigate(user ? '/orders/checkout' : '/guest/checkout');
+    try {
+      navigate(startCartCheckout(JSON.parse(request), user?._id || user?.id, countryId));
+    } catch {
+      showToast('Impossible de préparer la sélection. Vérifiez le stockage du navigateur.', { variant: 'error' });
+    }
+  };
   const handleCheckoutClick = () => {
-    if (updatingCart) return;
+    if (checkoutDisabled) return;
     if (incompleteOptionItems.length > 0) {
       const firstItem = incompleteOptionItems[0];
       showToast(
@@ -255,12 +329,12 @@ export default function Cart() {
       setShowDistanceWarning(true);
       return;
     }
-    navigate(user ? '/orders/checkout' : '/guest/checkout');
+    openCheckout();
   };
 
   const handleProceedCheckout = () => {
     setShowDistanceWarning(false);
-    navigate(user ? '/orders/checkout' : '/guest/checkout');
+    openCheckout();
   };
 
   const handleCancelCheckout = () => {
@@ -268,17 +342,17 @@ export default function Cart() {
     setShowDistanceWarning(false);
   };
 
-  const disableAll = Boolean(pending.all);
+  const disableAll = restoring || Boolean(pending.all);
 
   // Calculate savings
-  const totalSavings = items.reduce((sum, item) => {
+  const totalSavings = priced.reduce((sum, item) => {
     if (item.variantPriceApplied) return sum;
     const discount = item.product.discount || 0;
     const originalPrice = item.product.priceBeforeDiscount || item.product.price;
     const savings = discount > 0 ? (originalPrice - item.product.price) * item.quantity : 0;
     return sum + savings;
   }, 0);
-  const totalWholesaleSavings = items.reduce(
+  const totalWholesaleSavings = priced.reduce(
     (sum, item) => sum + Number(item?.wholesale?.savingsAmount || 0),
     0
   );
@@ -304,6 +378,19 @@ export default function Cart() {
         <Link className="font-bold underline" to="/guest/track">Suivre ma commande</Link>
       </div>}
 
+      {items.length > 0 && <div className="sticky top-16 z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-orange-100 bg-white p-3 shadow-sm">
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold">
+          <input type="checkbox" className="h-5 w-5 accent-orange-700" checked={chosen.length === items.length}
+            ref={node => { if (node) node.indeterminate = partial; }}
+            onChange={e => setExcluded(e.target.checked ? [] : items.map(lineKey))} />
+          Tout ({chosen.length}/{items.length})
+        </label>
+        <span aria-live="polite" className="text-sm font-bold tabular-nums">
+          {quote?.error ? <button onClick={() => { setPreview(null); setRetry(n => n + 1); }} className="text-orange-800 underline">Recalculer</button>
+            : pricing ? 'Calcul…' : <><span className="sr-only">Sous-total sélectionné </span>{formatPrice(totals.subtotal)}</>}
+        </span>
+        <button disabled={checkoutDisabled} onClick={handleCheckoutClick} className="min-h-11 rounded-full bg-orange-700 px-4 text-sm font-bold text-white disabled:opacity-50">Commander</button>
+      </div>}
       {/* Clear Cart Confirmation Modal Enhanced */}
       <BaseModal
         isOpen={showClearConfirm}
@@ -402,6 +489,20 @@ export default function Cart() {
         </div>
       )}
 
+      {saved.length > 0 && <details open={!items.length} className="rounded-2xl border bg-white p-4">
+        <summary className="cursor-pointer text-sm font-bold">Pour plus tard ({saved.length}) · sur cet appareil</summary>
+        {saved.map(item => <div key={lineKey(item)} className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
+          <div><Link className="font-bold" to={buildProductPath(item.product)}>{item.product.title} × {item.quantity}</Link>
+            <SelectedAttributesList selectedAttributes={item.selectedAttributes} compact /></div>
+          <div className="flex gap-3">
+            <button disabled={updatingCart} className="min-h-11 font-bold text-orange-800" onClick={() => moveSaved(item, true)}>Remettre au panier</button>
+            <button disabled={updatingCart} className="min-h-11" onClick={() => {
+              try { changeSaved(saved.filter(entry => lineKey(entry) !== lineKey(item))); }
+              catch { showToast('Suppression impossible.', { variant: 'error' }); }
+            }}>Retirer</button>
+          </div>
+        </div>)}
+      </details>}
       {loading && items.length === 0 ? (
         <RoutePageSkeleton />
       ) : items.length === 0 ? (
@@ -451,10 +552,11 @@ export default function Cart() {
               </div>
             )}
             {items.map((item) => {
-              const { product, quantity, lineTotal, unitPrice } = item;
+              const display = quote?.data?.items.find(line => lineKey(line) === lineKey(item)) || item;
+              const { product, quantity, lineTotal, unitPrice } = display;
               const discount = product.discount || 0;
-              const bundleApplied = Boolean(item.bundle?.applied);
-              const bundleDiscountPercent = Number(item.bundle?.discountPercent || 0);
+              const bundleApplied = Boolean(display.bundle?.applied);
+              const bundleDiscountPercent = Number(display.bundle?.discountPercent || 0);
               const wholesaleEligible = Boolean(item.wholesale?.eligible) && !item.variantPriceApplied;
               const wholesaleApplied = wholesaleEligible && Boolean(item.wholesale?.applied);
               const wholesaleTier = wholesaleApplied ? item.wholesale?.tier : null;
@@ -472,6 +574,18 @@ export default function Cart() {
                   key={cartItemKey}
                   className={`group relative rounded-2xl border border-gray-200 bg-white p-3 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-sm sm:p-5 ${isRemoving ? 'pointer-events-none opacity-50' : ''}`}
                 >
+                  <div className="mb-2 flex min-h-11 flex-wrap items-center justify-between gap-1 pr-10 text-xs font-bold">
+                    <label className="flex min-h-11 cursor-pointer items-center gap-2">
+                      <input type="checkbox" className="h-5 w-5 accent-orange-700" aria-label={'Sélectionner ' + product.title}
+                        checked={!excluded.includes(lineKey(item))}
+                        onChange={e => {
+                          const checked = e.target.checked;
+                          setExcluded(prev => checked ? prev.filter(key => key !== lineKey(item)) : [...prev, lineKey(item)]);
+                        }} />
+                      {excluded.includes(lineKey(item)) ? 'Non retenu' : 'Sélectionné'}
+                    </label>
+                    <button disabled={updatingCart} className="min-h-11 text-orange-800" onClick={() => moveSaved(item, false)}>Garder pour plus tard</button>
+                  </div>
                   {/* One-tap remove — always visible in the corner */}
                   <button
                     type="button"
@@ -673,7 +787,7 @@ export default function Cart() {
                 {/* Items Count Enhanced */}
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-[#6b6459]">{t('cartPage.subtotal', 'Sous-total')} ({totals.quantity} {t(totals.quantity > 1 ? 'cartPage.items' : 'cartPage.item', totals.quantity > 1 ? 'articles' : 'article')})</span>
-                  <span className="whitespace-nowrap text-base font-black tabular-nums text-[#231f1b] sm:text-lg">{formatPrice(totals.subtotal)}</span>
+                  <span className="whitespace-nowrap text-base font-black tabular-nums text-[#231f1b] sm:text-lg">{pricing ? '—' : formatPrice(totals.subtotal)}</span>
                 </div>
 
                 {/* Savings Enhanced */}
@@ -695,7 +809,7 @@ export default function Cart() {
                   <p className="text-xs text-gray-500">Économies déjà incluses dans le sous-total.</p>
                 )}
 
-                <CartDeliveryEstimate key={cart.countryId} items={items} subtotal={totals.subtotal} />
+                {priced.length > 0 && <CartDeliveryEstimate key={cart.countryId} items={priced} subtotal={totals.subtotal} />}
 
                 {/* Info Note Enhanced */}
                 <div className="border-t border-[#f0ebe4] pt-4">
@@ -722,7 +836,7 @@ export default function Cart() {
                   <button
                     type="button"
                     onClick={handleCheckoutClick}
-                    disabled={updatingCart}
+                    disabled={checkoutDisabled}
                     aria-busy={updatingCart}
                     className={`block min-h-[52px] w-full rounded-full py-4 text-center font-black ${
                       incompleteOptionItems.length > 0

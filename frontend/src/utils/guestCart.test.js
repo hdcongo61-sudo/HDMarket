@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearGuestCart, readGuestCart, writeGuestCart } from './guestCart';
+import { remainingGuestItems, guestCartSelections, clearGuestCart, readGuestCart, writeGuestCart } from './guestCart';
 
 const cart = quantity => ({ items: [{ product: { _id: 'product', price: 100 }, quantity }] });
 let stored;
@@ -14,6 +14,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Guest cart storage', () => {
+  it('removes only the paid variant and preserves a later quantity change', () => {
+    const line = value => ({ product: { _id: 'C' }, quantity: 2, selectedAttributes: [{ name: 'Size', value }] });
+    const items = [line('S'), line('L'), { product: { _id: 'B' }, quantity: 1 }];
+    const paid = guestCartSelections({ items: [line('S')] });
+    expect(remainingGuestItems({ items }, paid)).toEqual(items.slice(1));
+    items[0].quantity++;
+    expect(remainingGuestItems({ items }, paid)).toEqual(items);
+  });
   it('does not resurrect a cart cleared in another tab', () => {
     writeGuestCart('CG', cart(2));
     stored.clear();

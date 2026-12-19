@@ -93,9 +93,9 @@ export default function OrderCheckout() {
 
 function OrderCheckoutContent() {
   const { cart, clearCart, loading: cartLoading, error: cartError, refresh: refreshCart,
-    direct, directItems, buyId } = useCheckoutSelection();
+    direct, partial, directItems, buyId } = useCheckoutSelection();
   const checkoutEndpoint = direct ? '/orders/checkout/direct' : '/orders/checkout';
-  const selectionPayload = direct ? { directItems } : {};
+  const selectionPayload = direct ? { directItems, cartSelection: partial } : {};
   const { user } = useContext(AuthContext);
   const { country } = useCountry();
   const draftUserId = String(user?._id || user?.id || '') + (direct ? ':' + buyId : '');
@@ -959,7 +959,7 @@ function OrderCheckoutContent() {
   const pawaPayActionContext = isInstallmentPayment
     ? {
         kind: 'INSTALLMENT_CHECKOUT',
-        ...(direct && { directPurchase: true }),
+        ...(direct && !partial && { directPurchase: true }),
         productId: installmentProduct?._id,
         quantity: Number(items[0]?.quantity || 1),
         selectedAttributes: items[0]?.selectedAttributes || [],
@@ -970,6 +970,7 @@ function OrderCheckoutContent() {
       }
     : {
         kind: 'ORDER_CHECKOUT',
+        ...(partial && { cartSelection: true }),
         items: items.map((item) => ({
           productId: item.product?._id || item.product,
           quantity: item.quantity,
@@ -1132,7 +1133,7 @@ function OrderCheckoutContent() {
         const { data } = await api.post(
           '/orders/installment/checkout',
           {
-            ...(direct && { directPurchase: true }),
+            ...(direct && !partial && { directPurchase: true }),
             productId: installmentProduct._id,
             quantity: Number(items[0]?.quantity || 1),
             selectedAttributes: items[0]?.selectedAttributes || [],
@@ -1579,7 +1580,7 @@ function OrderCheckoutContent() {
   return (
     <div className="hd-order-flow hd-commerce-shell min-h-screen bg-[#f5f5f5] pb-56 dark:bg-black lg:pb-8">
       <div className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:px-5 sm:py-6 lg:px-8">
-      {direct && <p className="rounded-xl bg-orange-50 p-3 text-sm font-semibold text-orange-900">Achat immédiat · Seule votre sélection sera commandée. Votre panier reste inchangé.</p>}
+      {direct && <p className="rounded-xl bg-orange-50 p-3 text-sm font-semibold text-orange-900">{partial ? 'Seuls les articles cochés seront commandés.' : 'Achat immédiat · Votre panier reste inchangé.'}</p>}
       <header className="flex min-h-[64px] items-center gap-3 rounded-2xl border border-[#e2dcd2] bg-white px-3 shadow-sm sm:px-5">
           <Link
             to="/cart"
