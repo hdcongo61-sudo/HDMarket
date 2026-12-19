@@ -302,6 +302,24 @@ const resolveGuestItems = async (items, countryContext) => {
   return { accepted, rejected };
 };
 
+export const prepareDirectCheckout = asyncHandler(async (req, res, next) => {
+  const items = req.body.directItems;
+  if (new Set(items.map(item => item.productId)).size !== 1) {
+    return res.status(400).json({ message: 'Choisissez un seul produit.' });
+  }
+  const { accepted, rejected } = await resolveGuestItems(items, req.countryContext);
+  if (rejected.length || accepted.length !== items.length) {
+    return res.status(400).json({ message: 'Sélection indisponible ou en double.' });
+  }
+  delete req.body.directItems;
+  req.directCart = {
+    items: accepted.map(({ product, quantity, selectedAttributes }) => ({
+      product: product._id, quantity, selectedAttributes
+    }))
+  };
+  next();
+});
+
 export const previewGuestCart = asyncHandler(async (req, res) => {
   const { accepted, rejected } = await resolveGuestItems(req.body.items, req.countryContext);
   const cart = await formatCart({ items: accepted, countryId: req.countryContext.countryId, currency: req.countryContext.currency.code });

@@ -1,3 +1,5 @@
+import { startBuyNow } from '../utils/buyNow';
+import { useCountry } from '../context/CountryContext';
 import { Capacitor } from '@capacitor/core';
 import { detectMobilePlatform } from '../utils/mobilePlatform';
 import './productMobile.css';
@@ -65,6 +67,7 @@ export default function ProductDetails() {
   const { slug } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const { country: checkoutCountry } = useCountry();
   const authContextValue = useContext(AuthContext);
   const user = authContextValue?.user;
   const updateUser = authContextValue?.updateUser;
@@ -1540,46 +1543,18 @@ export default function ProductDetails() {
     }
   };
 
-  const handleBuyNow = async () => {
-    if (!product) return;
-    if (addingToCart || isPurchaseOutOfStock) return;
-    const safeQty = normalizedQuantity;
-    const selectedCombinations = requireSelectedProductOptionCombinations();
-    if (!selectedCombinations) return;
-
-    if (inCart) {
-      navigate('/orders/checkout');
-      return;
-    }
-
-    setAddingToCart(true);
-    setCartFeedback('');
+  const handleBuyNow = () => {
+    if (!product || addingToCart || isPurchaseOutOfStock) return;
+    const selections = requireSelectedProductOptionCombinations();
+    if (!selections) return;
     try {
-      const cartSelectionKeys = new Set(
-        (cart?.items || [])
-          .filter((item) => String(item?.product?._id || '') === String(product._id))
-          .map((item) => item?.selectionKey || buildSelectedAttributesSelectionKey(item?.selectedAttributes || []))
-      );
-      const combinationsToAdd = selectedCombinations.filter(
-        (attributes) => !cartSelectionKeys.has(buildSelectedAttributesSelectionKey(attributes))
-      );
-      for (const attributes of combinationsToAdd) {
-        await addItem(product._id, safeQty, attributes);
-      }
-      setCartFeedback('✅ Sélection ajoutée. Redirection...');
-      navigate('/orders/checkout');
-    } catch (err) {
-      if (err.response?.status === 401) {
-        handleSessionExpired();
-        return;
-      }
-      setCartFeedback('❌ Erreur lors de l\'ajout');
-    } finally {
-      setAddingToCart(false);
+      navigate(startBuyNow(product._id, normalizedQuantity, selections,
+        user?._id || user?.id, checkoutCountry?.id || checkoutCountry?._id));
+    } catch {
+      setCartFeedback("Impossible de préparer l'achat. Vérifiez le stockage du navigateur.");
     }
   };
 
-  // ❤️ GESTION FAVORIS
   const handleFavoriteToggle = async () => {
     if (!product) return;
 
@@ -2000,8 +1975,6 @@ export default function ProductDetails() {
         : 'Ajouter au panier';
   const buyNowButtonLabel = isPurchaseOutOfStock
     ? 'Rupture'
-    : inCart
-    ? 'Passer la commande'
     : addingToCart
       ? 'Traitement...'
       : 'Acheter maintenant';
@@ -2195,12 +2168,11 @@ export default function ProductDetails() {
 
   const renderRetailQuantity = () => {
     if (isOwnProduct || isPurchaseOutOfStock || quantityLimit <= 1) return null;
-    if (inCart) return <p className="text-sm font-semibold text-emerald-700">Quantité modifiable dans le panier</p>;
     return (
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-3">
         <div>
           <p className="text-sm font-bold text-gray-800">Quantité</p>
-          {!isOptionSelectionBlocked && !matchingCartLines?.length && (
+          {!isOptionSelectionBlocked && (
             <p aria-live="polite" className="text-sm font-bold text-orange-700">
               Total · {formatPriceWithStoredSettings(displayUnitPrice * normalizedQuantity)}
             </p>
@@ -3301,8 +3273,8 @@ export default function ProductDetails() {
                 className="product-buy-button flex min-h-12 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#e85d00] px-3 text-sm font-black text-white disabled:opacity-50">
                 {isPurchaseOutOfStock ? <BellIcon className="h-4 w-4 shrink-0" /> : <BoltIcon className="h-4 w-4 shrink-0" />}
                 <span className="flex min-w-0 flex-col items-center leading-tight">
-                  <span>{isPurchaseOutOfStock ? (isInFavorites ? 'Suivi' : 'Me prévenir') : addingToCart ? 'Ajout...' : isOptionSelectionBlocked ? 'Choisir les options' : inCart ? 'Commander' : 'Acheter maintenant'}</span>
-                  {!isPurchaseOutOfStock && !isOptionSelectionBlocked && !matchingCartLines?.length ? (
+                  <span>{isPurchaseOutOfStock ? (isInFavorites ? 'Suivi' : 'Me prévenir') : addingToCart ? 'Ajout...' : isOptionSelectionBlocked ? 'Choisir les options' : 'Acheter maintenant'}</span>
+                  {!isPurchaseOutOfStock && !isOptionSelectionBlocked ? (
                     <span className="text-xs font-bold text-white" aria-live="polite">
                       {normalizedQuantity > 1 && 'Total · '}
                       {formatPriceWithStoredSettings(displayUnitPrice * normalizedQuantity)}
@@ -3369,11 +3341,7 @@ export default function ProductDetails() {
                 <p className={`mt-1 text-xs font-semibold ${hasSelectedOutOfStockOption ? 'text-red-600' : 'text-gray-500'}`}>
                   {selectedOptionStockMessage || stockStatus.label}
                 </p>
-                {inCart ? (
-                  <p className="mt-2 text-xs font-bold text-emerald-700">Quantité modifiable dans le panier</p>
-                ) : (
-                  <div className="mt-2">{renderQuantityControls()}</div>
-                )}
+                <div className="mt-2">{renderQuantityControls()}</div>
               </div>
             </div>
             {/* Toutes les options */}
@@ -3451,7 +3419,7 @@ export default function ProductDetails() {
                   className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-3 text-sm font-black transition active:scale-[0.97] disabled:active:scale-100 ${isPurchaseOutOfStock || isOptionSelectionBlocked
                     ? 'bg-gray-200 text-gray-400'
                     : 'bg-[#FF5000] text-white shadow-sm'}`}>
-                  {isPurchaseOutOfStock ? 'Rupture' : addingToCart ? '...' : inCart ? 'Commander' : 'Acheter'}
+                  {isPurchaseOutOfStock ? 'Rupture' : addingToCart ? '...' : 'Acheter'}
                 </button>
               </div>
             )}

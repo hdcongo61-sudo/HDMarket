@@ -1,3 +1,6 @@
+import Joi from 'joi';
+import { guestItems } from './cartRoutes.js';
+import { prepareDirectCheckout } from '../controllers/cartController.js';
 import express from 'express';
 import { requireCountryContext } from '../middlewares/countryMiddleware.js';
 import { protect } from '../middlewares/authMiddleware.js';
@@ -124,6 +127,15 @@ router.post(
   idempotencyMiddleware(),
   validate(schemas.installmentCheckout),
   checkoutInstallmentOrder
+);
+router.post(
+  '/checkout/direct',
+  requireCountryContext,
+  idempotencyMiddleware(),
+  validate(Joi.object({ directItems: guestItems.min(1) }).unknown(true)),
+  prepareDirectCheckout,
+  validate(schemas.orderCheckout),
+  userCheckoutOrder
 );
 router.post(
   '/checkout',

@@ -1646,7 +1646,7 @@ export const userCheckoutOrder = asyncHandler(async (req, res) => {
     sponsorRequestGroupId = new mongoose.Types.ObjectId().toString();
   }
 
-  const cart = await Cart.findOne({ user: userId, ...buildCountryDataFilter(req.countryContext) }).lean();
+  const cart = req.directCart || await Cart.findOne({ user: userId, ...buildCountryDataFilter(req.countryContext) }).lean();
   if (!cart || !Array.isArray(cart.items) || cart.items.length === 0) {
     return res.status(400).json({ message: 'Votre panier est vide.' });
   }
@@ -1839,7 +1839,7 @@ export const userCheckoutOrder = asyncHandler(async (req, res) => {
   }
 
   // Delete existing draft orders for this user when confirming
-  await Order.deleteMany({ customer: userId, isDraft: true });
+  if (!req.directCart) await Order.deleteMany({ customer: userId, isDraft: true });
 
   const consumedPromos = [];
   let orderPayloads = [];
@@ -1965,7 +1965,7 @@ export const userCheckoutOrder = asyncHandler(async (req, res) => {
       orderPayloads.map(({ sellerId, ...payload }) => payload)
     );
 
-    await Cart.updateOne({ _id: cart._id, user: userId }, { $set: { items: [] } });
+    if (!req.directCart) await Cart.updateOne({ _id: cart._id, user: userId }, { $set: { items: [] } });
   } catch (error) {
     if (consumedPromos.length) {
       await Promise.all(

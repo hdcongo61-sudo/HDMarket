@@ -910,6 +910,7 @@ export const schemas = {
     transactionCode: transactionCodeSchema.allow('', null)
   }),
 	  installmentCheckout: Joi.object({
+    directPurchase: Joi.boolean().optional(),
 	    productId: Joi.string().hex().length(24).required(),
 	    quantity: Joi.number().integer().min(1).default(1),
 	    firstPaymentAmount: Joi.number().positive().required(),

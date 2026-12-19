@@ -7,6 +7,11 @@ import {
 } from './PawaPayReturn';
 
 describe('PawaPay return references', () => {
+  it('resumes only a valid direct purchase after cancellation', () => {
+    const checkout = { status: 'CANCELLED', purpose: 'CHECKOUT_FUNDING', returnPath: '/orders/checkout?buy=buy-a-b' };
+    expect(getPawaPayCancelPath(checkout)).toBe(checkout.returnPath);
+    expect(getPawaPayCancelPath({ ...checkout, returnPath: '//example.com' })).toBe('/cart');
+  });
   it('resolves checkoutCode through the corresponding local checkout', () => {
     expect(
       getPawaPayCheckoutStatusPath({

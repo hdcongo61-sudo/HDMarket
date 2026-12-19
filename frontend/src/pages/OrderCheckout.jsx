@@ -4,7 +4,7 @@ import FormSteps from '../components/FormSteps';
 import { PLACEHOLDER_IMAGE } from '../utils/placeholderImage';
 import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import CartContext from '../context/CartContext';
+import useCheckoutSelection from '../hooks/useCheckoutSelection';
 import AuthContext from '../context/AuthContext';
 import api, { isApiPossiblyCommittedError, isApiTimeoutError, verifyTransactionCodeAvailability } from '../services/api';
 import { useToast } from '../context/ToastContext';
@@ -83,18 +83,22 @@ const extractFirstOrderId = (payload) => {
 };
 
 export default function OrderCheckout() {
+  const { search } = useLocation();
   const { country, loading, error } = useCountry();
   const { user } = useContext(AuthContext);
   if (loading && !error) return <RoutePageSkeleton />;
   if (!country || loading) return <div role="status" className="px-6 py-12 text-center">{error || 'Chargement de votre pays…'}</div>;
-  return <OrderCheckoutContent key={`${user?._id || user?.id}:${country.id || country._id}`} />;
+  return <OrderCheckoutContent key={`${user?._id || user?.id}:${country.id || country._id}:${search}`} />;
 }
 
 function OrderCheckoutContent() {
-  const { cart, clearCart, loading: cartLoading, error: cartError, refresh: refreshCart } = useContext(CartContext);
+  const { cart, clearCart, loading: cartLoading, error: cartError, refresh: refreshCart,
+    direct, directItems, buyId } = useCheckoutSelection();
+  const checkoutEndpoint = direct ? '/orders/checkout/direct' : '/orders/checkout';
+  const selectionPayload = direct ? { directItems } : {};
   const { user } = useContext(AuthContext);
   const { country } = useCountry();
-  const draftUserId = String(user?._id || user?.id || '');
+  const draftUserId = String(user?._id || user?.id || '') + (direct ? ':' + buyId : '');
   const draftCountryId = String(country?.id || country?._id || '');
   const [savedDraft] = useState(() => readCheckoutDraft(draftUserId, draftCountryId));
   const [deliveryPreference] = useState(() => readDeliveryPreference(draftCountryId));
@@ -189,7 +193,8 @@ function OrderCheckoutContent() {
   const handlePawaPayResult = (result) => {
     if (result.status === 'completed') {
       clearCheckoutDraft(draftUserId, draftCountryId);
-      void refreshCart();
+      if (direct) clearCart();
+      else void refreshCart();
     }
     navigate(result.path, { state: createPawaPayRouteState(result) });
   };
@@ -954,6 +959,7 @@ function OrderCheckoutContent() {
   const pawaPayActionContext = isInstallmentPayment
     ? {
         kind: 'INSTALLMENT_CHECKOUT',
+        ...(direct && { directPurchase: true }),
         productId: installmentProduct?._id,
         quantity: Number(items[0]?.quantity || 1),
         selectedAttributes: items[0]?.selectedAttributes || [],
@@ -1039,8 +1045,9 @@ function OrderCheckoutContent() {
       setCheckoutStatus('Envoi de la demande...');
       try {
         const { data } = await api.post(
-          '/orders/checkout',
+          checkoutEndpoint,
           {
+            ...selectionPayload,
             paymentMode: 'STANDARD',
             deliveryMode,
             shippingAddress,
@@ -1125,6 +1132,7 @@ function OrderCheckoutContent() {
         const { data } = await api.post(
           '/orders/installment/checkout',
           {
+            ...(direct && { directPurchase: true }),
             productId: installmentProduct._id,
             quantity: Number(items[0]?.quantity || 1),
             selectedAttributes: items[0]?.selectedAttributes || [],
@@ -1276,8 +1284,9 @@ function OrderCheckoutContent() {
 
     try {
       const { data } = await api.post(
-        '/orders/checkout',
+        checkoutEndpoint,
         {
+          ...selectionPayload,
           paymentMode: isFullPaymentSelected ? 'FULL_PAYMENT' : 'STANDARD',
           checkoutPromotionApplied: isFullPaymentSelected,
           deliveryMode,
@@ -1474,7 +1483,7 @@ function OrderCheckoutContent() {
 
   // Load draft payments if available
   useEffect(() => {
-    if (!user || !items.length) return;
+    if (direct || !user || !items.length) return;
 
     const loadDraftPayments = async () => {
       try {
@@ -1507,11 +1516,11 @@ function OrderCheckoutContent() {
     };
 
     loadDraftPayments();
-  }, [user, items.length]);
+  }, [direct, user, items.length]);
 
   // Save draft order when user leaves without confirming
   useEffect(() => {
-    if (!user || !items.length || loading || orderConfirmed || isInstallmentPayment) return;
+    if (direct || !user || !items.length || loading || orderConfirmed || isInstallmentPayment) return;
 
     const saveDraft = async () => {
       try {
@@ -1538,7 +1547,7 @@ function OrderCheckoutContent() {
         saveDraft();
       }
     };
-  }, [user, items.length, sellerGroups, payments, loading, orderConfirmed, isInstallmentPayment]);
+  }, [direct, user, items.length, sellerGroups, payments, loading, orderConfirmed, isInstallmentPayment]);
 
   if (cartLoading) return <RoutePageSkeleton />;
   if (cartError && !items.length) {
@@ -1570,6 +1579,7 @@ function OrderCheckoutContent() {
   return (
     <div className="hd-order-flow hd-commerce-shell min-h-screen bg-[#f5f5f5] pb-56 dark:bg-black lg:pb-8">
       <div className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:px-5 sm:py-6 lg:px-8">
+      {direct && <p className="rounded-xl bg-orange-50 p-3 text-sm font-semibold text-orange-900">Achat immédiat · Seule votre sélection sera commandée. Votre panier reste inchangé.</p>}
       <header className="flex min-h-[64px] items-center gap-3 rounded-2xl border border-[#e2dcd2] bg-white px-3 shadow-sm sm:px-5">
           <Link
             to="/cart"
@@ -2434,7 +2444,7 @@ function OrderCheckoutContent() {
                   amount={Math.max(10, Math.ceil(pawaPayRequiredAmount))}
                   purpose={isInstallmentPayment ? 'INSTALLMENT_FUNDING' : 'CHECKOUT_FUNDING'}
                   actionContext={pawaPayActionContext}
-                  returnPath="/orders/checkout"
+                  returnPath={direct ? '/orders/checkout' + location.search : '/orders/checkout'}
                   onBusyChange={setPaymentBusy}
                   onResult={handlePawaPayResult}
                   disabled={loading || deliveryEstimatePending}

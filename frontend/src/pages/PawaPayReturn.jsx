@@ -5,6 +5,7 @@ import { ArrowPathIcon, CheckCircleIcon, ClockIcon, XCircleIcon } from '@heroico
 import api from '../services/api';
 import AuthContext from '../context/AuthContext';
 import { useCountry } from '../context/CountryContext';
+import { finishBuyNow } from '../utils/buyNow';
 import { clearCheckoutDraft } from '../utils/checkoutDraft';
 import { clearPawaPayAttemptByCheckout } from '../utils/pawapayAttempt';
 import { captureConfirmedPayment } from '../services/productMonitoring';
@@ -53,10 +54,13 @@ const SHOPPING_CANCEL_PURPOSES = new Set(['CHECKOUT_FUNDING', 'INSTALLMENT_FUNDI
 
 // When the buyer cancels a cart/checkout payment at PawaPay, send them back to
 // their cart so nothing is lost. Non-shopping payments keep their own flow.
+const buyNowId = checkout => /^\/orders\/checkout\?buy=(buy-[a-z0-9-]+)$/.exec(checkout?.returnPath)?.[1];
+
 export const getPawaPayCancelPath = (checkout) => {
   if (String(checkout?.status || '').toUpperCase() !== 'CANCELLED') return null;
   const purpose = String(checkout?.purpose || '').toUpperCase();
-  return SHOPPING_CANCEL_PURPOSES.has(purpose) ? '/cart' : null;
+  if (!SHOPPING_CANCEL_PURPOSES.has(purpose)) return null;
+  return buyNowId(checkout) ? checkout.returnPath : '/cart';
 };
 
 export const getPawaPayCheckoutStatusPath = ({ checkoutCode = '', checkoutId = '' } = {}) => {
@@ -172,7 +176,7 @@ export default function PawaPayReturn() {
   const cancelPath = cancelled ? getPawaPayCancelPath(checkout) : null;
   const errorPath = cancelPath || getPawaPayErrorPath(checkout);
   const failureMessage = cancelled
-    ? 'Paiement annulé. Vous pouvez reprendre votre panier.'
+    ? 'Paiement annulé. Vous pouvez reprendre votre commande.'
     : creditFailed
       ? failure.message
       : checkout?.autoValidationError || failure.message || 'Le paiement PawaPay a échoué.';
@@ -181,7 +185,9 @@ export default function PawaPayReturn() {
     if (!completed) return undefined;
     clearPawaPayAttemptByCheckout(resolvedCheckoutId);
     if (['ORDER_CHECKOUT', 'INSTALLMENT_CHECKOUT'].includes(checkout?.actionKind)) {
-      clearCheckoutDraft(user?._id || user?.id, country?.id || country?._id);
+      const id = buyNowId(checkout);
+      if (id) finishBuyNow(id);
+      clearCheckoutDraft(String(user?._id || user?.id || '') + (id ? ':' + id : ''), country?.id || country?._id);
     }
     if (isPawaPayCheckoutWindow()) {
       publishPawaPayResult({
@@ -294,7 +300,7 @@ export default function PawaPayReturn() {
               }
               className="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-[#0b6b4f] px-4 text-sm font-black text-white"
             >
-              {completed ? 'Continuer dans HDMarket' : creditFailed ? 'Retourner dans HDMarket' : cancelled && cancelPath ? 'Retourner au panier' : 'Réessayer le paiement'}
+              {completed ? 'Continuer dans HDMarket' : creditFailed ? 'Retourner dans HDMarket' : cancelled && cancelPath === '/cart' ? 'Retourner au panier' : 'Réessayer le paiement'}
             </Link>
           ) : (
             <button

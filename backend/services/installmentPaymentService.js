@@ -81,6 +81,7 @@ export const quoteNewInstallment = async ({ userId, action, amount, session = nu
   if (schedule.some(entry => entry.amount > 1000000)) fail('Le montant d’une tranche dépasse la limite de paiement.', 400);
   const eligibilityScore = await calculateInstallmentEligibilityScore(userId, session);
   const snapshot = {
+    directPurchase: action.directPurchase === true,
     countryId: String(country.countryId), currency: 'XAF', firstPaymentAmount: firstPayment, selectionKey: attrs.selectionKey,
     order: {
       customer: user._id, createdBy: user._id, countryId: country.countryId, currency: 'XAF',
@@ -241,7 +242,7 @@ export const completeInstallmentCheckout = async ({ checkout, userId, action, ma
     await order.save({ session });
     operation.orderIds = [order._id];
     await operation.save({ session });
-    await Cart.updateOne({ user: userId }, { $pull: { items: { product: order.items[0].product, selectionKey: snapshot.selectionKey } } }, { session });
+    if (!snapshot.directPurchase) await Cart.updateOne({ user: userId }, { $pull: { items: { product: order.items[0].product, selectionKey: snapshot.selectionKey } } }, { session });
     return { order, created: true };
   });
 };

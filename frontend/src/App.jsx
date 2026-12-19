@@ -960,7 +960,7 @@ function AppContent() {
             path="/orders/checkout"
             element={
               !authLoading && !user
-                ? <Navigate to="/guest/checkout" replace />
+                ? <Navigate to={'/guest/checkout' + location.search} replace />
                 : <ProtectedRoute><OrderCheckout /></ProtectedRoute>
             }
           />

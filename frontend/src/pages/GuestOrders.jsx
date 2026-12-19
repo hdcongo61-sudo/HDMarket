@@ -3,7 +3,8 @@ import React, { useContext, useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { ShieldCheckIcon, ArrowLeftIcon, CheckCircleIcon } from '@heroicons/react/24/outline';
 import AuthContext from '../context/AuthContext';
-import CartContext from '../context/CartContext';
+import useCheckoutSelection from '../hooks/useCheckoutSelection';
+import { finishBuyNow } from '../utils/buyNow';
 import { useCountry } from '../context/CountryContext';
 import { useAppSettings } from '../context/AppSettingsContext';
 import { paymentDestination } from '../utils/paymentDestination';
@@ -37,7 +38,8 @@ export default function GuestOrders({ tracking = false }) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const { user } = useContext(AuthContext);
-  const { cart, refresh, loading } = useContext(CartContext);
+  const { cart, refresh, loading, direct, buyId, error: selectionError } = useCheckoutSelection(tracking);
+  const signedInPath = direct ? '/orders/checkout?buy=' + encodeURIComponent(buyId) : '/orders/checkout';
   const { country } = useCountry();
   const { cities = [], communes = [], loading: settingsLoading } = useAppSettings();
   const countryId = String(country?.id || country?._id || '');
@@ -115,13 +117,13 @@ export default function GuestOrders({ tracking = false }) {
     if (!reviewed || !accepted) return;
     const currentCart = readGuestCart(countryId);
     if (session.countryId !== countryId ||
-        JSON.stringify(guestCartSelections(currentCart)) !== JSON.stringify(selection.items)) {
+        (!direct && JSON.stringify(guestCartSelections(currentCart)) !== JSON.stringify(selection.items))) {
       setQuote(null);
       await refresh();
       setError('Votre panier a changé. Vérifiez les articles avant de payer.');
       return;
     }
-    const saved = { ...session, mergeId: currentCart.mergeId };
+    const saved = { ...session, mergeId: direct ? null : currentCart.mergeId, buyId: direct ? buyId : null };
     try { sessionStorage.setItem(storageKey, JSON.stringify(saved)); }
     catch { /* Recovery by reference remains available. */ }
     let result;
@@ -150,6 +152,7 @@ export default function GuestOrders({ tracking = false }) {
         setError('');
         setStatus(next);
         if (next.orders.length) {
+          if (session.buyId) finishBuyNow(session.buyId);
           if (!user && session.mergeId && session.countryId === countryId) {
             clearGuestCart(countryId, session.mergeId);
             void refresh();
@@ -163,8 +166,9 @@ export default function GuestOrders({ tracking = false }) {
     return () => { active = false; clearTimeout(timer); };
   }, [tracking, session, reload, countryId, user?._id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!tracking && user) return <Navigate to="/orders/checkout" replace />;
+  if (!tracking && user) return <Navigate to={signedInPath} replace />;
   if (!tracking && loading && !items.length) return <RoutePageSkeleton />;
+  if (direct && selectionError) return <div role="alert" className="p-6 text-center">{selectionError} <button className={secondary} onClick={refresh}>Réessayer</button></div>;
   if (!tracking && !loading && !items.length) return <Navigate to="/cart" replace />;
 
   const changeOrder = (id, action) => run(async () => {
@@ -179,11 +183,12 @@ export default function GuestOrders({ tracking = false }) {
       <Link to="/cart" className="inline-flex min-h-10 items-center gap-2 font-semibold"><ArrowLeftIcon className="h-4 w-4" /> Panier</Link>
       <h1 className="text-2xl font-black">{tracking ? 'Suivre ma commande' : 'Commander sans compte'}</h1>
       {!tracking && !session && <>
-        {previous?.mergeId && previous.mergeId === readGuestCart(countryId).mergeId &&
+        {direct && <p className="text-sm font-semibold">Achat immédiat · Votre panier reste inchangé.</p>}
+        {!direct && previous?.mergeId && previous.mergeId === readGuestCart(countryId).mergeId &&
           <Link className="block rounded-xl bg-orange-50 p-3 font-bold text-orange-900" to="/guest/track">
             Vérifier le paiement précédent · {previous.reference}
           </Link>}
-        <Link className={secondary} to="/login" state={{ from: '/orders/checkout' }}>Se connecter pour commander</Link>
+        <Link className={secondary} to="/login" state={{ from: signedInPath }}>Se connecter pour commander</Link>
       </>}
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-red-800">{error}</p>}
       {!session ? (
