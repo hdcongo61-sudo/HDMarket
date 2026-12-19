@@ -1,3 +1,4 @@
+import { advanceToPayment } from './fixtures/checkoutSteps';
 import { test, expect } from '@playwright/test';
 const fixture = '/e2e/fixtures/conversion.html';
 const productId = '111111111111111111111111';
@@ -64,6 +65,8 @@ test('PawaPay-only checkout offers an enabled sponsor and charges delivery when 
   await page.route('**/api/cart', route => route.fulfill({ json: { items: [{ product, quantity: 1, unitPrice: 10000, lineTotal: 10000 }], totals: { quantity: 1, subtotal: 10000 } } }));
   await page.route('**/api/cart/delivery-estimate', route => route.fulfill({ json: { subtotal: 10000, deliveryFeeTotal: 750, total: 10750, bySeller: { [sellerId]: { fee: 750, source: 'COMMUNE_FIXED' } } } }));
   await page.goto(`${fixture}?screen=checkout`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Retrait', exact: true }).click();
+  await advanceToPayment(page);
   await expect(page.getByText('Un proche paie', { exact: true })).toBeVisible();
   await page.getByText('Un proche paie', { exact: true }).click();
   await expect(page.getByText(/Numéro du proche/).first()).toBeVisible();
@@ -74,6 +77,7 @@ test('PawaPay-only checkout offers an enabled sponsor and charges delivery when 
     sessionStorage.removeItem('hdmarket:delivery-preference:cccccccccccccccccccccccc');
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await advanceToPayment(page);
   await expect(page.getByRole('button', { name: /payer.*10\s*750/i }).last()).toBeVisible();
   await expect(page.getByText('Paiement intégral — livraison offerte.')).toHaveCount(0);
 });

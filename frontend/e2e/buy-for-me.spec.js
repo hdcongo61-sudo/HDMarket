@@ -45,7 +45,7 @@ test('blocks stale estimates and submits the refreshed price', async ({ page }) 
 test('shows pending refunds and blocks confirmation while a dispute is open', async ({ page }) => {
   await page.route('**/api/buy-for-me/mine/*', route => route.fulfill({ json: order({ disputeOpen: true,
     refundDue: 2000, transfers: [{ _id: 'refund', type: 'REFUND', amount: 2000, status: 'PROCESSING' }], disputes: [{ _id: 'd', status: 'OPEN', reason: 'Article manquant' }] }) }));
-  await page.goto('/e2e/fixtures/buy-for-me.html?screen=detail');
+  await page.goto('/e2e/fixtures/buy-for-me.html?screen=detail', { waitUntil: 'domcontentloaded' });
   await expect(page.getByText(/Les achats et le règlement sont suspendus/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Confirmer la bonne réception' })).toHaveCount(0);
   await expect(page.getByText(/En cours · vers le compte Mobile Money ayant payé/)).toBeVisible();
@@ -54,7 +54,7 @@ test('submits a customer dispute and preserves order details', async ({ page }) 
   let disputed = false;
   await page.route('**/api/buy-for-me/mine/*', route => route.fulfill({ json: order({ disputeOpen: disputed }) }));
   await page.route('**/api/buy-for-me/mine/*/disputes', route => { disputed = true; return route.fulfill({ json: { _id: 'dispute' } }); });
-  await page.goto('/e2e/fixtures/buy-for-me.html?screen=detail');
+  await page.goto('/e2e/fixtures/buy-for-me.html?screen=detail', { waitUntil: 'domcontentloaded' });
   await page.getByLabel('Décrivez le problème').fill('Un article est manquant');
   await page.getByRole('button', { name: 'Signaler et suspendre la demande' }).click();
   await expect(page.getByText(/Les achats et le règlement sont suspendus/)).toBeVisible();
@@ -66,7 +66,7 @@ test('reads receipt images through the authenticated API', async ({ page }) => {
   } }) }));
   await page.route('**/api/buy-for-me/media/*', route => route.fulfill({ contentType: 'image/png',
     body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aO2kAAAAASUVORK5CYII=', 'base64') }));
-  await page.goto('/e2e/fixtures/buy-for-me.html?screen=detail');
+  await page.goto('/e2e/fixtures/buy-for-me.html?screen=detail', { waitUntil: 'domcontentloaded' });
   await expect(page.getByAltText('Reçu du magasin')).toHaveAttribute('src', /^blob:/);
 });
 test('admin can review a dispute and request safe transfer recovery', async ({ page }) => {
@@ -75,7 +75,7 @@ test('admin can review a dispute and request safe transfer recovery', async ({ p
   await page.route('**/api/buy-for-me/admin/transfers', route => route.fulfill({ json: { items: [{ _id: 't', orderId: id, type: 'REFUND', amount: 12000, status: 'NEEDS_ATTENTION' }] } }));
   await page.route('**/api/buy-for-me/admin/disputes/d', route => { actions.push(route.request().postDataJSON()); return route.fulfill({ json: {} }); });
   await page.route('**/api/buy-for-me/admin/transfers/t/retry', route => { actions.push('retry'); return route.fulfill({ json: {} }); });
-  await page.goto('/e2e/fixtures/buy-for-me.html?screen=admin');
+  await page.goto('/e2e/fixtures/buy-for-me.html?screen=admin', { waitUntil: 'domcontentloaded' });
   await page.getByLabel('Décision expliquée au client').fill('Nous examinons le reçu.');
   await page.getByRole('button', { name: 'Prendre en charge' }).click();
   await expect.poll(() => actions[0]?.status).toBe('IN_REVIEW');
@@ -85,7 +85,7 @@ test('admin can review a dispute and request safe transfer recovery', async ({ p
 test('courier notification selects its job and shows payouts', async ({ page }) => {
   await page.route('**/api/buy-for-me/courier/jobs*', route => route.fulfill({ json: { items: new URL(route.request().url()).searchParams.has('orderId') ? [order({ status: 'SHOPPING', claimable: false, disputeOpen: true })] : [] } }));
   await page.route('**/api/buy-for-me/courier/transfers', route => route.fulfill({ json: { items: [{ _id: 't', orderId: id, amount: 9500, status: 'WAITING_ACCOUNT' }], payoutAccount: {} } }));
-  await page.goto('/e2e/fixtures/buy-for-me.html?screen=courier');
+  await page.goto('/e2e/fixtures/buy-for-me.html?screen=courier', { waitUntil: 'domcontentloaded' });
   await expect(page.getByText('Liste du client')).toBeVisible();
   await expect(page.getByText('Mission suspendue pendant l’examen du litige.')).toBeVisible();
   await expect(page.getByText(/Compte Mobile Money à configurer/)).toBeVisible();

@@ -17,7 +17,7 @@ for (const mobile of [false, true]) {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1440, height: 1050 });
-    await page.goto(`/e2e/fixtures/product-form.html${mobile ? '?embedded' : ''}`);
+    await page.goto(`/e2e/fixtures/product-form.html${mobile ? '?embedded' : ''}`, { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'Continuer', exact: true }).click();
     await expect(page.getByLabel('Titre de l’annonce')).toBeFocused();
     await expect(page.getByRole('alert')).toContainText('4 champs');
@@ -35,7 +35,7 @@ for (const mobile of [false, true]) {
     await page.getByRole('button', { name: 'Continuer', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Publier mon annonce' })).toBeVisible();
     await expect(page.locator('.pf-review-details')).toContainText('Commode en bois clair');
-    await page.getByRole('navigation', { name: 'Étapes de l’annonce' }).getByRole('button', { name: '01 Produit' }).click();
+    await page.getByRole('navigation', { name: 'Étapes de l’annonce' }).getByRole('button', { name: 'Produit' }).click();
     await expect(page.getByLabel('Titre de l’annonce')).toHaveValue('Commode en bois clair');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     expect(errors).toEqual([]);
@@ -50,7 +50,7 @@ test('editing preserves a photo-specific price and only submits at the review st
     savedBody = route.request().postData() || '';
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ _id: 'test-product' }) });
   });
-  await page.goto('/e2e/fixtures/product-form.html?edit');
+  await page.goto('/e2e/fixtures/product-form.html?edit', { waitUntil: 'domcontentloaded' });
   await expect(page.getByLabel('Titre de l’annonce')).toHaveValue('Commode en bois clair');
   await page.getByLabel('Titre de l’annonce').press('Enter');
   expect(savedBody).toBe('');
@@ -58,18 +58,18 @@ test('editing preserves a photo-specific price and only submits at the review st
   await expect(page.locator('.pf-step-intro h2')).toHaveText('Photos & médias');
   await expect(page.locator('.pf-panel:not([hidden]) input[type="number"]').first()).toHaveValue('45000');
   await page.screenshot({ path: '/tmp/hdmarket-product-form-photos.png', fullPage: true, animations: 'disabled' });
-  await page.getByRole('navigation').getByRole('button', { name: '03 Vente' }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Vente' }).click();
   await page.getByRole('switch', { name: 'Activer la garantie' }).click();
   // Repeated errors must reopen their step even if the message is unchanged.
   for (let attempt = 0; attempt < 2; attempt++) {
-    await page.getByRole('navigation').getByRole('button', { name: '04 Vérification' }).click();
+    await page.getByRole('navigation').getByRole('button', { name: 'Vérification' }).click();
     await page.getByRole('button', { name: 'Enregistrer les modifications' }).click();
     await expect(page.locator('.pf-step-intro h2')).toHaveText('Options de vente');
     await expect(page.getByText('Indiquez une période de garantie entre 1 et 120.')).toBeVisible();
     expect(savedBody).toBe('');
   }
   await page.getByRole('switch', { name: 'Activer la garantie' }).click();
-  await page.getByRole('navigation').getByRole('button', { name: '04 Vérification' }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Vérification' }).click();
   await page.getByRole('button', { name: 'Enregistrer les modifications' }).click();
   await expect.poll(() => savedBody).toContain('optionPrices');
   expect(savedBody).toContain('45000');
@@ -87,7 +87,7 @@ test('an older draft opens all steps and a new photo retains its unnamed price',
     savedBody = route.request().postData() || '';
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ _id: 'new-product' }) });
   });
-  await page.goto('/e2e/fixtures/product-form.html?embedded');
+  await page.goto('/e2e/fixtures/product-form.html?embedded', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Reprendre', exact: true }).click();
   await expect(page.getByLabel('Titre de l’annonce')).toHaveValue('Miroir rond');
   await page.getByRole('button', { name: 'Continuer', exact: true }).click();
@@ -103,7 +103,7 @@ test('an older draft opens all steps and a new photo retains its unnamed price',
   await page.getByRole('button', { name: 'Retour', exact: true }).click();
   await expect(page.getByLabel('Prix de cette option', { exact: true })).toHaveValue('42000');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.getByRole('navigation').getByRole('button', { name: '04 Vérification' }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Vérification' }).click();
   await page.getByRole('button', { name: 'Publier mon annonce' }).click();
   await expect.poll(() => savedBody).toContain('"photo 1":42000');
   await expect.poll(() => page.evaluate(() => window.formSaved)).toBe(true);

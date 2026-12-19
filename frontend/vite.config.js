@@ -1,12 +1,22 @@
+import { execFileSync } from 'node:child_process';
 import { defineConfig } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import autoprefixer from 'autoprefixer';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
 
-const buildId =
-  process.env.VITE_APP_BUILD_ID ||
-  process.env.npm_package_version ||
-  new Date().toISOString().replace(/[-:.TZ]/g, '');
+function resolveRevision() {
+  const commit = [process.env.RENDER_GIT_COMMIT, process.env.VERCEL_GIT_COMMIT_SHA,
+    process.env.COMMIT_REF, process.env.GITHUB_SHA].find(value => /^[a-f0-9]{40}$/i.test(value || ''));
+  if (commit) return commit;
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return '';
+  }
+}
+
+const revision = resolveRevision();
+const buildId = process.env.VITE_APP_BUILD_ID || revision || String(Date.now());
 
 // Sourcemap upload needs a write-scoped auth token, which only exists in CI or
 // on a release machine — never in a normal `npm run dev`/`npm run build`. When
@@ -23,6 +33,13 @@ export default defineConfig({
     __HDMARKET_BUILD_ID__: JSON.stringify(buildId)
   },
   plugins: [
+    {
+      name: 'release-metadata',
+      apply: 'build',
+      transformIndexHtml() {
+        return [{ tag: 'meta', attrs: { name: 'hdmarket-revision', content: revision || 'unknown' }, injectTo: 'head' }];
+      }
+    },
     {
       name: 'local-development-manifest',
       apply: 'serve',

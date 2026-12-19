@@ -16,7 +16,7 @@ test('open payment pages refresh the commission automatically and support zero f
   let rate = 3;
   await page.route('**/api/settings/public*', (route) => route.fulfill({ json: { runtime: { commission_rate: rate }, app: { commissionRate: 3 } } }));
   await page.clock.install();
-  await page.goto('/e2e/fixtures/publication-payment.html');
+  await page.goto('/e2e/fixtures/publication-payment.html', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('rate')).toHaveText('3');
   await expect(page.getByRole('button', { name: /Confirmer et payer avec PawaPay/ })).toContainText(/5\s*700/);
   rate = 0.1;
@@ -36,7 +36,7 @@ test('verification displays amountPaid consistently even if the legacy amount is
     transactionNumber: 'confirmed-checkout', paymentMethod: 'pawapay', status: 'verified',
     product: { _id: 'listing', title: 'Commode', price: 190000 }, user: { name: 'Vendeur' }
   }] }));
-  await page.goto('/e2e/fixtures/publication-payment.html?verify&status=verified');
+  await page.goto('/e2e/fixtures/publication-payment.html?verify&status=verified', { waitUntil: 'domcontentloaded' });
   const paid = page.getByText('Payé', { exact: true }).locator('..');
   await expect(paid).toContainText('190');
 });

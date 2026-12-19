@@ -359,7 +359,7 @@ self.addEventListener('activate', (event) => {
         names
           .filter(
             (name) =>
-              ![CACHE_NAME, STATIC_CACHE_NAME, API_CACHE_NAME, SEARCH_HISTORY_CACHE, MEDIA_CACHE_NAME].includes(name)
+              name.startsWith('hdmarket-') && ![CACHE_NAME, STATIC_CACHE_NAME, API_CACHE_NAME, SEARCH_HISTORY_CACHE, MEDIA_CACHE_NAME].includes(name)
           )
           .map((name) => caches.delete(name))
       )
@@ -515,7 +515,7 @@ const handleStaticRequest = async (request) => {
 
   if (isNavigation) {
     try {
-      const networkResponse = await fetchWithTimeout(request);
+      const networkResponse = await fetchWithTimeout(request, { cache: 'no-cache' });
       if (networkResponse.ok) return networkResponse;
       const fallbackIndex = await staticCache.match('/index.html');
       return fallbackIndex || networkResponse;

@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => {
     if (path.endsWith('/by-color')) return route.fulfill({ json: { results: [], hasMore: false } });
     return route.fulfill({ json: {} });
   });
-  await page.goto('/e2e/fixtures/ai-search.html');
+  await page.goto('/e2e/fixtures/ai-search.html', { waitUntil: 'domcontentloaded' });
 });
 test('voice intent is reviewed and preserves the budget when searching', async ({ page }) => {
   await page.getByRole('button', { name: 'Recherche vocale', exact: true }).click();

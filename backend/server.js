@@ -397,7 +397,11 @@ app.use(
 
 app.get('/', (req, res) => res.json({ ok: true, name: 'HDMarket API' }));
 app.get('/api/private-attachments/:kind/:filename', protect, downloadPrivateAttachment);
-app.get('/api/health', (req, res) => res.json({ ok: true, timestamp: new Date().toISOString() }));
+const releaseRevision = process.env.RENDER_GIT_COMMIT || process.env.GITHUB_SHA || '';
+app.get('/api/health', (req, res) => res.set('Cache-Control', 'no-store').json({
+  ok: true, timestamp: new Date().toISOString(),
+  revision: /^[a-f0-9]{40}$/i.test(releaseRevision) ? releaseRevision : null
+}));
 
 app.get('/api/health/details', protect, admin, async (req, res) => {
   const memory = process.memoryUsage();

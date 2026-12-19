@@ -66,12 +66,14 @@ function Screen({ signIn }) {
   </>;
 }
 function Fixture() {
+  const productRoute = new URLSearchParams(window.location.search).get('screen') === 'product';
+  const fixtureRoute = productRoute ? '/e2e/fixtures/:slug' : '/e2e/fixtures/:orderId';
   const [user, setUser] = useState(() => localStorage.getItem('test-auth') ? userProfile : null);
   return <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <BrowserRouter><AuthContext.Provider value={{ user, loading: false, login: async () => setUser(userProfile), updateUser: setUser, logout: () => setUser(null) }}>
       <CountryContext.Provider value={{ country, countries: [country], changeCountry: async () => {} }}>
         <AppSettingsContext.Provider value={settings}><ToastProvider><AlertDialogProvider><CartProvider>
-          <Routes>{['/e2e/fixtures/:orderId', '*'].map(path => <Route key={path} path={path} element={<Screen signIn={() => { localStorage.setItem('test-auth', '1'); setUser(userProfile); }} />} />)}</Routes>
+          <Routes>{[fixtureRoute, '*'].map(path => <Route key={path} path={path} element={<Screen signIn={() => { localStorage.setItem('test-auth', '1'); setUser(userProfile); }} />} />)}</Routes>
         </CartProvider></AlertDialogProvider></ToastProvider></AppSettingsContext.Provider>
       </CountryContext.Provider>
     </AuthContext.Provider></BrowserRouter>

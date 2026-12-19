@@ -1,6 +1,6 @@
 # HDMarket e-commerce improvement roadmap
 
-**Audit date** 19 December 2026 · **Status** In progress · **Next task** 04.1
+**Audit date** 19 December 2026 · **Status** In progress · **Next task** 04.2
 
 **Acheter facilement. Vendre rapidement. Commander en confiance.**
 
@@ -90,7 +90,9 @@ Start in `frontend/src/pages/ProductDetails.jsx`, `frontend/src/pages/Cart.jsx`,
 
 ### 04 · Release reliability
 
-- [ ] **04.1** Review current frontend and backend dependency audits, browser tests and build logs. Record exact failures and affected packages.
+See [release checks and remaining risks](release-checks.md) for test results and deployment verification.
+
+- [x] **04.1** Review current frontend and backend dependency audits, browser tests and build logs. Record exact failures and affected packages.
 - [ ] **04.2** Apply compatible fixes individually and rerun the relevant tests, production build and audits. Document anything still blocked.
 - [ ] **04.3** Verify the deployed revision and fresh versus cached app behavior. Confirm the public site serves the expected changes after a release.
 
@@ -201,3 +203,4 @@ Start in `frontend/src/components/ProductForm.jsx` and `frontend/src/components/
 | 2026-12-19 | 02.1–02.3 | Implemented | Separate Buy Now selection for guest and signed-in checkout. Verify real payment returns, delivery totals and cart persistence end to end in staging. | 39 focused tests and production build passed |
 | 2026-12-19 | 02.4 | Locally verified | Selected lines, live subtotal and browser-local saved items scoped by account and country. Chrome at 390px with mocked API verified guest checkout selection and save, reload and restore. Verify persisted orders and payment callbacks in staging. | 65 focused tests and production build passed |
 | 2026-12-19 | 03.1–03.3 | Locally verified | Synthetic login references matched private stages. Tested country-aware recovery, guest cart merging, expiry and account changes. Chrome at 390px preserved the checkout destination through recovery with mocked API responses. Check live SMS, offline sign-out, shared-device logout and push delivery on a second device in staging. | 76 focused tests and production build passed |
+| 2026-12-19 | 04.1–04.3 | In progress | Updated compatible dependencies, repaired browser fixtures and added build revision checks. Critical findings remain. See the release checks for details. | Pending release verification |

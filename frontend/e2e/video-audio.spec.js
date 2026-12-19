@@ -82,7 +82,7 @@ test('mute produces a playable file with no audio and supports cancellation', as
 test('seller videos offer only mute and apply the silent file', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto('/e2e/fixtures/product-form.html?videos');
+  await page.goto('/e2e/fixtures/product-form.html?videos', { waitUntil: 'domcontentloaded' });
   const bytes = await createVideo(page);
   await page.getByRole('combobox').selectOption('test-product');
   await page.locator('input[type="file"]').setInputFiles({ name: 'original.mp4', mimeType: 'video/mp4', buffer: Buffer.from(bytes) });
@@ -105,9 +105,9 @@ test('product form retains only the mute toggle and sends the mute choice', asyn
     body = route.request().postData() || '';
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ _id: 'test-product' }) });
   });
-  await page.goto('/e2e/fixtures/product-form.html?edit');
+  await page.goto('/e2e/fixtures/product-form.html?edit', { waitUntil: 'domcontentloaded' });
   const bytes = await createVideo(page);
-  await page.getByRole('navigation').getByRole('button', { name: '02 Photos' }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Photos' }).click();
   await page.locator('#product-form-video-input').setInputFiles({ name: 'original.mp4', mimeType: 'video/mp4', buffer: Buffer.from(bytes) });
   await expect(page.locator('input[accept="audio/*"]')).toHaveCount(0);
   await expect(page.getByText('Modifier le son', { exact: true })).toHaveCount(0);
@@ -117,7 +117,7 @@ test('product form retains only the mute toggle and sends the mute choice', asyn
   await page.getByRole('button', { name: 'Activer le son', exact: true }).click();
   await expect(page.locator('video').first()).toHaveJSProperty('muted', false);
   await page.getByRole('button', { name: 'Couper le son', exact: true }).click();
-  await page.getByRole('navigation').getByRole('button', { name: '04 Vérification' }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Vérification' }).click();
   await page.getByRole('button', { name: 'Enregistrer les modifications' }).click();
   await expect.poll(() => page.evaluate(() => window.formSaved)).toBe(true);
   expect(body).toMatch(/name="videoMuted"\r\n\r\ntrue/);

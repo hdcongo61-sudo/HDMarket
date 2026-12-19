@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import path from 'node:path';
 import fs from 'node:fs/promises';
 import Complaint from '../models/complaintModel.js';
 import Dispute from '../models/disputeModel.js';
@@ -28,7 +29,7 @@ describe('private evidence downloads', () => {
     const res = response(), next = vi.fn();
     await downloadPrivateAttachment({ params: { kind: 'disputes', filename: 'receipt.pdf' }, user: { id } }, res, next);
     expect(next).not.toHaveBeenCalled();
-    expect(res.download).toHaveBeenCalledWith(expect.stringContaining('/private-uploads/disputes/receipt.pdf'), 'Reçu.pdf', { cacheControl: false }, expect.any(Function));
+    expect(res.download).toHaveBeenCalledWith(expect.stringContaining(path.normalize('/private-uploads/disputes/receipt.pdf')), 'Reçu.pdf', { cacheControl: false }, expect.any(Function));
     expect(res.set).toHaveBeenCalledWith(expect.objectContaining({ 'Cache-Control': 'private, no-store' }));
   });
   it('denies other users and admins from another country before touching disk', async () => {
@@ -56,7 +57,7 @@ describe('private evidence downloads', () => {
       .mockResolvedValue({ isFile: () => true, isSymbolicLink: () => false });
     const res = response();
     await downloadPrivateAttachment({ params: { kind: 'complaints', filename: 'receipt.pdf' }, user: { id: 'buyer' } }, res, vi.fn());
-    expect(res.download.mock.calls[0][0]).toContain('/uploads/complaints/receipt.pdf');
+    expect(res.download.mock.calls[0][0]).toContain(path.normalize('/uploads/complaints/receipt.pdf'));
   });
   it.each(['../secret', 'receipt%2fpdf', '.env', 'a\\secret'])('rejects unsafe filename %s', async filename => {
     const res = response();

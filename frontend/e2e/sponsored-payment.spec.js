@@ -23,10 +23,14 @@ for (const kind of ['SPONSORSHIP_ACCEPT', 'SPONSORSHIP_PAY_SELF']) {
         paidAmount: completed ? expectedAmount : 0, remainingAmount: completed ? 21502 - expectedAmount : 21502 });
       await context.route('**/api/orders/sponsor/incoming', route => route.fulfill({ json: { requests: self ? [] : [group()] } }));
       await context.route('**/api/orders/sponsor/sent', route => route.fulfill({ json: { requests: self ? [group()] : [] } }));
+      await context.route('https://checkout.example/sponsored', route => route.fulfill({
+        contentType: 'text/html',
+        body: '<script>location.replace("http://127.0.0.1:4174' + path + '?screen=return&checkoutId=sponsored-test")</script>'
+      }));
       await context.route('**/api/payments/pawapay/checkouts', route => {
         submitted = route.request().postDataJSON();
         return route.fulfill({ json: { checkoutId: 'sponsored-test',
-          redirectUrl: `http://127.0.0.1:4174${path}?screen=return&checkoutId=sponsored-test` } });
+          redirectUrl: 'https://checkout.example/sponsored' } });
       });
       await context.route('**/api/payments/pawapay/checkouts/sponsored-test', route => {
         completed = true;

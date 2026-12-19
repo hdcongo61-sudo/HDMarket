@@ -1,3 +1,4 @@
+import { advanceToPayment } from './fixtures/checkoutSteps';
 import { expect, test } from '@playwright/test';
 const countryId = 'cccccccccccccccccccccccc';
 const sellerId = 'aaaaaaaaaaaaaaaaaaaaaaaa';
@@ -69,10 +70,14 @@ test('guest cart shows destination delivery and the full estimated total', async
 
 test('a blocked popup falls back to the same tab with the original checkout', async ({ page }) => {
   let payments = 0;
+  const returnUrl = new URL(path + '?screen=return&checkoutId=checkout-test', 'http://127.0.0.1:4174');
+  await page.route('https://checkout.example/pay', route => route.fulfill({
+    contentType: 'text/html', body: '<script>location.replace(' + JSON.stringify(returnUrl.href) + ')</script>'
+  }));
   await page.addInitScript(() => { window.open = () => null; localStorage.setItem('test-auth', '1'); });
   await page.route('**/api/payments/pawapay/checkouts', (route) => {
     payments++;
-    return route.fulfill({ json: { checkoutId: 'checkout-test', redirectUrl: `${path}?screen=return&checkoutId=checkout-test` } });
+    return route.fulfill({ json: { checkoutId: 'checkout-test', redirectUrl: 'https://checkout.example/pay' } });
   });
   await page.route('**/api/payments/pawapay/checkouts/checkout-test', (route) => route.fulfill({ json: { checkoutId: 'checkout-test', status: 'WAITING_PAYMENT', paymentState: 'PENDING' } }));
   await page.goto(`${path}?screen=payment`, { waitUntil: 'domcontentloaded' });
@@ -94,8 +99,8 @@ test('checkout recovers delivery details after reload and does not allow unknown
   await page.route('**/api/cart/delivery-estimate', (route) => route.fulfill({ status: 503, json: { message: 'Estimation temporairement indisponible.' } }));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('input[value="Adresse de test"]')).toBeVisible();
+  await advanceToPayment(page, () => expect(page.getByText('Estimation temporairement indisponible.', { exact: false }).first()).toBeVisible());
   await expect(page.getByRole('button', { name: /Total à confirmer/ }).last()).toBeDisabled();
-  await expect(page.getByText('Estimation temporairement indisponible.', { exact: false }).first()).toBeVisible();
 });
 
 test('registration reaches submission without address or gender fields', async ({ page }) => {

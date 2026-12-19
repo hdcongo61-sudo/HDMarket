@@ -36,7 +36,8 @@ export const registerServiceWorker = async () => {
       const nativeQuery = isNativeApp() ? '&native=1' : '';
       const swScriptUrl = `/sw.js?v=${encodeURIComponent(SW_BUILD_ID)}${nativeQuery}`;
       const registration = await navigator.serviceWorker.register(swScriptUrl, {
-        scope: '/'
+        scope: '/',
+        updateViaCache: 'none'
       });
       
       if (shouldLogSwDebug) {
@@ -45,7 +46,10 @@ export const registerServiceWorker = async () => {
       // Ensure new SW takes control immediately so users don't stay on stale UI bundles.
       let hasReloadedForControllerChange = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (hasReloadedForControllerChange) return;
+        const controller = navigator.serviceWorker.controller;
+        // The first install and the worker for this page's own build need no reload.
+        if (!controller || hasReloadedForControllerChange ||
+            new URL(controller.scriptURL).searchParams.get('v') === SW_BUILD_ID) return;
         hasReloadedForControllerChange = true;
         window.location.reload();
       });

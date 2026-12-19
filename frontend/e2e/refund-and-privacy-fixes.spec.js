@@ -14,7 +14,7 @@ test('a buyer can select an undelivered order and submit the non-receipt reason'
   await page.route('**/api/disputes/eligible-orders', route => route.fulfill({ json: [{ _id: orderId, status: 'out_for_delivery', totalAmount: 3000, allowedDisputeReasons: ['not_received'] }] }));
   let submitted = '';
   await page.route('**/api/disputes', route => { submitted = route.request().postData() || ''; return route.fulfill({ status: 201, json: {} }); });
-  await page.goto(`${fixture}?screen=complaints&orderId=${orderId}`);
+  await page.goto(`${fixture}?screen=complaints&orderId=${orderId}`, { waitUntil: 'domcontentloaded' });
   await expect(page.locator('select').nth(1)).toHaveValue('not_received');
   await expect(page.locator('select').nth(1).locator('option')).toHaveText(['Non reçu']);
   await page.locator('textarea').fill('Ma commande reste en livraison et je ne l’ai pas reçue.');
@@ -31,7 +31,7 @@ test('evidence downloads use the authenticated endpoint and never the public URL
     authorization = route.request().headers().authorization;
     return route.fulfill({ contentType: 'application/octet-stream', body: 'test document', headers: { 'Cache-Control': 'private, no-store' } });
   });
-  await page.goto(`${fixture}?screen=complaints`);
+  await page.goto(`${fixture}?screen=complaints`, { waitUntil: 'domcontentloaded' });
   const downloadEvent = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Reçu.pdf' }).click();
   const download = await downloadEvent;
@@ -44,7 +44,7 @@ test('a closed dispute exposes a refund retry without resubmitting the decision'
   let retryCount = 0, decisionCount = 0;
   await page.route(`**/api/disputes/admin/${disputeId}/decision`, route => { decisionCount++; return route.fulfill({ json: {} }); });
   await page.route(`**/api/disputes/admin/${disputeId}/retry-refund`, route => { retryCount++; return route.fulfill({ json: { message: 'Remboursement en cours de vérification.', refund: { status: 'PROCESSING' } } }); });
-  await page.goto(`${fixture}?screen=admin-complaints`);
+  await page.goto(`${fixture}?screen=admin-complaints`, { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Relancer / vérifier le remboursement' }).click();
   await expect.poll(() => retryCount).toBe(1);
   expect(decisionCount).toBe(0);
@@ -56,7 +56,7 @@ test('clearing personal location submits empty city and commune fields', async (
     fields = route.request().postData();
     return route.fulfill({ json: { _id: 'bbbbbbbbbbbbbbbbbbbbbbbb', name: 'Test Buyer', email: 'test@example.invalid', accountType: 'person', city: '', commune: '' } });
   });
-  await page.goto(`${fixture}?screen=profile`);
+  await page.goto(`${fixture}?screen=profile`, { waitUntil: 'domcontentloaded' });
   await expect(page.locator('select[name="city"]')).toHaveValue('Brazzaville');
   await page.locator('select[name="city"]').selectOption('');
   await page.getByRole('button', { name: 'Sauvegarder les modifications' }).click();

@@ -1,3 +1,4 @@
+import { advanceToPayment } from './fixtures/checkoutSteps';
 import { expect, test } from '@playwright/test';
 const path = '/e2e/fixtures/conversion.html';
 const countryId = 'cccccccccccccccccccccccc', sellerId = 'aaaaaaaaaaaaaaaaaaaaaaaa', productId = '111111111111111111111111';
@@ -29,8 +30,8 @@ test('installment checkout includes delivery in the balance and sends the exact 
     return route.fulfill({ status: 400, json: { message: 'Arrêt du test avant prestataire.' } });
   });
   await page.goto(`${path}?screen=checkout`, { waitUntil: 'domcontentloaded' });
-  await expect(page.getByText(/13\s*500/).first()).toBeVisible();
-  await expect(page.getByText(/10\s*500/).first()).toBeVisible();
+  await advanceToPayment(page, () => expect(page.getByText(/13\s*500/).first()).toBeVisible());
+  await expect(page.getByText(/Reste estimé.*10\s*500/)).toBeVisible();
   const pay = page.getByRole('button', { name: /Payer.*3\s*000|Confirmer.*3\s*000/ }).last();
   await pay.click();
   await expect.poll(() => submitted).toMatchObject({ amount: 3000, purpose: 'INSTALLMENT_FUNDING', actionContext: { kind: 'INSTALLMENT_CHECKOUT', firstPaymentAmount: 3000, deliveryMode: 'DELIVERY' } });
@@ -40,6 +41,7 @@ test('installment checkout includes delivery in the balance and sends the exact 
 test('unknown delivery fees block installment checkout', async ({ page, context }) => {
   await context.route('**/api/cart/delivery-estimate', route => route.fulfill({ status: 503, json: { message: 'Estimation indisponible.' } }));
   await page.goto(`${path}?screen=checkout`, { waitUntil: 'domcontentloaded' });
+  await advanceToPayment(page);
   await expect(page.getByRole('button', { name: /Total à confirmer/ }).last()).toBeDisabled();
 });
 
@@ -54,6 +56,7 @@ test('a small delivery balance is included in the first payment instead of creat
     return route.fulfill({ status: 400, json: { message: 'Arrêt du test avant prestataire.' } });
   });
   await page.goto(`${path}?screen=checkout`, { waitUntil: 'domcontentloaded' });
+  await advanceToPayment(page);
   await page.getByRole('button', { name: /Payer.*12\s*005|Confirmer.*12\s*005/ }).last().click();
   await expect.poll(() => submitted).toMatchObject({ amount: 12005, actionContext: { firstPaymentAmount: 12005 } });
 });
@@ -61,6 +64,7 @@ test('a small delivery balance is included in the first payment instead of creat
 test('the disabled flag removes the new installment payment option', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('test-flags', JSON.stringify({ enable_installments: false })));
   await page.goto(`${path}?screen=checkout`, { waitUntil: 'domcontentloaded' });
+  await advanceToPayment(page);
   await expect(page.getByTestId('cart-loading')).toHaveText('false');
   await expect(page.getByRole('button', { name: /Paiement par tranche/ })).toHaveCount(0);
 });
