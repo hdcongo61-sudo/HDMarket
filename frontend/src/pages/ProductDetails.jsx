@@ -2496,7 +2496,7 @@ export default function ProductDetails() {
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.28, ease: "easeOut" }}
-      className="product-detail-page min-h-screen bg-[#F6F6F6] pb-32 dark:bg-neutral-950"
+      className="product-detail-page min-h-screen bg-[#F6F6F6] dark:bg-neutral-950"
     >
       {/* ── STICKY HEADER ── */}
       <header className="sticky top-0 z-40 bg-white border-b border-gray-100 dark:border-neutral-800 dark:bg-neutral-950">
@@ -3694,7 +3694,7 @@ export default function ProductDetails() {
         </div>
       </nav>
 
-      <div className="product-detail-container max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-24 md:pb-8">
+      <div className="product-detail-container max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8">
         {/* 🍞 BREADCRUMB ENHANCED */}
         <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-gray-600 mb-6 sm:mb-8">
           <Link to="/" className="hover:text-neutral-800 transition-colors font-medium">Accueil</Link>

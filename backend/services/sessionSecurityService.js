@@ -10,7 +10,7 @@ const toUnixSeconds = (value) => {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 };
 
-const hashToken = (token = '') => crypto.createHash('sha256').update(String(token)).digest('hex');
+export const hashToken = (token = '') => crypto.createHash('sha256').update(String(token)).digest('hex');
 
 const getTokenBlacklistKey = (token = '') => `${TOKEN_BLACKLIST_PREFIX}${hashToken(token)}`;
 

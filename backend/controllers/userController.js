@@ -1,3 +1,5 @@
+import { pushSessionFields, sessionDeviceFilter } from '../services/pushSession.js';
+import { isTokenBlacklisted as pushSessionRevoked } from '../services/sessionSecurityService.js';
 import asyncHandler from 'express-async-handler';
 import mongoose from 'mongoose';
 import { refreshBuyerCredibilityIfStale } from '../services/buyerCredibilityService.js';
@@ -893,6 +895,7 @@ export const registerPushToken = asyncHandler(async (req, res) => {
     { token },
     {
       user: userId,
+      ...pushSessionFields(req),
       platform,
       deviceId,
       deviceInfo,
@@ -904,6 +907,14 @@ export const registerPushToken = asyncHandler(async (req, res) => {
     },
     { new: true, upsert: true, setDefaultsOnInsert: true }
   );
+  // A logout can finish while the registration write is in flight.
+  if (await pushSessionRevoked(req.authToken)) {
+    await PushToken.updateOne(
+      { token, ...sessionDeviceFilter(req) },
+      { $set: { isActive: false, disabledReason: 'user_logout' } }
+    );
+    return res.status(401).json({ code: 'SESSION_INVALIDATED' });
+  }
   res.json({ token: saved.token, platform: saved.platform });
 });
 

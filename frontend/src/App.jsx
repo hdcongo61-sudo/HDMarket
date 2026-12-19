@@ -634,6 +634,7 @@ function AppContent() {
       <NetworkStatusBanner />
       <main
         id="main-content"
+        data-has-footer={routeHierarchy.showFooter || undefined}
         tabIndex={-1}
         className={!routeHierarchy.showGlobalNav
           // .main-content reserves bottom padding for the mobile tab bar —
@@ -658,6 +659,7 @@ function AppContent() {
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={pageTransitionKey}
+            className="route-content"
             initial={reduceMotion ? false : { opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={reduceMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: -6 }}

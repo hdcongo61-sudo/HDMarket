@@ -1,3 +1,5 @@
+import { pushSessionFields, sessionDeviceFilter } from '../services/pushSession.js';
+import { isTokenBlacklisted as pushSessionRevoked } from '../services/sessionSecurityService.js';
 import asyncHandler from 'express-async-handler';
 import DeviceToken from '../models/deviceTokenModel.js';
 import { isPushConfigured } from '../utils/pushService.js';
@@ -26,6 +28,7 @@ export const registerDeviceToken = asyncHandler(async (req, res) => {
     { token },
     {
       user: userId,
+      ...pushSessionFields(req),
       token,
       platform,
       deviceId,
@@ -39,6 +42,14 @@ export const registerDeviceToken = asyncHandler(async (req, res) => {
     { new: true, upsert: true, setDefaultsOnInsert: true }
   );
 
+  // A logout can finish while the registration write is in flight.
+  if (await pushSessionRevoked(req.authToken)) {
+    await DeviceToken.updateOne(
+      { token, ...sessionDeviceFilter(req) },
+      { $set: { isActive: false, disabledReason: 'user_logout' } }
+    );
+    return res.status(401).json({ code: 'SESSION_INVALIDATED' });
+  }
   res.json({
     success: true,
     device: {
@@ -70,18 +81,20 @@ export const getPushStatus = asyncHandler(async (req, res) => {
     getRuntimeConfig('push_when_online', { fallback: false }),
     getRuntimeConfig('push_for_priority_high_only', { fallback: false }),
     DeviceToken.find({ user: userId })
-      .select('platform isActive lastSeenAt lastDeliveredAt disabledReason createdAt')
+      .select('platform isActive sessionExpiresAt lastSeenAt lastDeliveredAt disabledReason createdAt')
       .sort({ updatedAt: -1 })
       .lean()
   ]);
 
+  const now = new Date();
+  const isActive = (item) => item.isActive && item.sessionExpiresAt > now;
   const tokensByPlatform = tokens.reduce((acc, item) => {
     const platform = String(item?.platform || 'unknown');
     if (!acc[platform]) {
       acc[platform] = { total: 0, active: 0 };
     }
     acc[platform].total += 1;
-    if (item?.isActive !== false) acc[platform].active += 1;
+    if (isActive(item)) acc[platform].active += 1;
     return acc;
   }, {});
 
@@ -95,7 +108,7 @@ export const getPushStatus = asyncHandler(async (req, res) => {
     },
     tokenStats: {
       total: tokens.length,
-      active: tokens.filter((item) => item?.isActive !== false).length,
+      active: tokens.filter(isActive).length,
       byPlatform: tokensByPlatform
     }
   });

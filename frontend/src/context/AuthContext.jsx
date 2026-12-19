@@ -1,3 +1,4 @@
+import { disconnectPush } from '../utils/disconnectPush';
 import { setRecentViewsUser } from '../utils/recentViews';
 import React, { createContext, useEffect, useLayoutEffect, useState } from 'react';
 import api, { abortPendingRequests, clearAllCache } from '../services/api';
@@ -35,6 +36,7 @@ const readPersistedUser = async () => {
 
     const payload = jwtDecode(token);
     if (isJwtExpired(payload)) {
+      void disconnectPush().catch(() => {});
       await storage.remove('qm_token');
       await storage.remove('qm_user');
       return null;
@@ -133,6 +135,7 @@ export const AuthProvider = ({ children }) => {
       headers: { Authorization: 'Bearer ' + logoutToken }
     };
     const tasks = [
+      disconnectPush(),
       clearAllCache(),
       clearSearchCache(),
       indexedDB.clear(STORES.PRODUCTS),

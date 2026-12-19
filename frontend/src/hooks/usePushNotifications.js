@@ -79,7 +79,8 @@ export default function usePushNotifications(user) {
         };
         try {
           await api.post('/devices/register', payload);
-        } catch {
+        } catch (error) {
+          if (!active || ![404, 405].includes(error?.response?.status)) throw error;
           // backward-compatible fallback
           await api.post('/users/push-tokens', payload);
         }
@@ -87,7 +88,7 @@ export default function usePushNotifications(user) {
         return true;
       } catch (err) {
         if (debugPush) console.warn('[HDMarket] Push token API error:', err?.response?.status ?? err.message);
-        if (active && retryCount < PUSH_TOKEN_MAX_RETRIES) {
+        if (active && ![401, 403].includes(err?.response?.status) && retryCount < PUSH_TOKEN_MAX_RETRIES) {
           scheduleRetry(() => {
             sendTokenToServer(tokenValue, platform, retryCount + 1);
           }, PUSH_TOKEN_RETRY_DELAY_MS);
@@ -107,7 +108,7 @@ export default function usePushNotifications(user) {
             return;
           }
         }
-        await PushNotifications.register();
+        if (active) await PushNotifications.register();
       };
 
       register().catch((err) => {
@@ -124,10 +125,11 @@ export default function usePushNotifications(user) {
       });
 
       const receivedListener = PushNotifications.addListener('pushNotificationReceived', (notification) => {
-        dispatchNotificationEvents(notification, user);
+        if (active) dispatchNotificationEvents(notification, user);
       });
 
       const actionListener = PushNotifications.addListener('pushNotificationActionPerformed', (notification) => {
+        if (!active) return;
         const link = resolveNotificationLink(notification?.notification, user);
         if (link && typeof window !== 'undefined') {
           window.location.assign(link);
@@ -138,10 +140,10 @@ export default function usePushNotifications(user) {
 
       return () => {
         active = false;
-        registrationListener.remove();
-        registrationErrorListener.remove();
-        receivedListener.remove();
-        actionListener.remove();
+        clearRetryTimers();
+        for (const listener of [registrationListener, registrationErrorListener, receivedListener, actionListener]) {
+          Promise.resolve(listener).then((handle) => handle.remove()).catch(() => {});
+        }
       };
     }
 
@@ -200,9 +202,11 @@ export default function usePushNotifications(user) {
         }
         const tokenOptions = { serviceWorkerRegistration: registration };
         if (vapidKey) tokenOptions.vapidKey = vapidKey;
+        if (!active) return;
         const token = await getToken(messaging, tokenOptions);
         if (!active || !token) return;
         await sendTokenToServer(token, 'web');
+        if (!active) return;
 
         const unsubscribe = onMessage(messaging, (payload) => {
           if (!active) return;

@@ -4,6 +4,9 @@ const pushTokenSchema = new mongoose.Schema(
   {
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     token: { type: String, required: true, unique: true, trim: true },
+    sessionHash: { type: String, select: false },
+    sessionIssuedAt: Date,
+    sessionExpiresAt: Date,
     platform: {
       type: String,
       enum: ['ios', 'android', 'web', 'unknown'],

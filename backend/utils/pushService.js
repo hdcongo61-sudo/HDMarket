@@ -1,3 +1,4 @@
+import { activePushFilter } from '../services/pushSession.js';
 import admin from 'firebase-admin';
 import PushToken from '../models/pushTokenModel.js';
 import User from '../models/userModel.js';
@@ -320,7 +321,7 @@ export const isPushConfigured = () => Boolean(getFirebaseApp());
 
 const loadPushRecipient = async (userId) =>
   User.findById(userId)
-    .select('role accountType notificationPreferences')
+    .select('role accountType notificationPreferences isActive isLocked isBlocked sessionsInvalidatedAt')
     .lean();
 
 const NOTIFICATION_PREFERENCE_ALIASES = Object.freeze({
@@ -873,10 +874,11 @@ export const sendPushNotification = async ({
   }
 
   const recipientUser = await loadPushRecipient(notification.user);
+  if (!recipientUser?.isActive || recipientUser.isBlocked || recipientUser.isLocked) return null;
   const shouldSend = shouldSendForPreference(recipientUser, notification.type);
   if (!shouldSend) return null;
 
-  const tokenFilter = { user: notification.user, isActive: { $ne: false } };
+  const tokenFilter = activePushFilter(recipientUser);
   const tokens = await PushToken.find(tokenFilter).select('_id token platform failureCount').lean();
   if (!tokens.length) return null;
 
@@ -1008,10 +1010,9 @@ export const sendPushNotification = async ({
   });
   if (succeededTokenIds.length) {
     await PushToken.updateMany(
-      { _id: { $in: succeededTokenIds } },
+      { ...tokenFilter, _id: { $in: succeededTokenIds } },
       {
         $set: {
-          isActive: true,
           lastDeliveredAt: new Date(),
           lastSeenAt: new Date(),
           lastFailureAt: null,

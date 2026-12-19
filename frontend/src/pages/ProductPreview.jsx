@@ -1,4 +1,6 @@
 import React, { useContext, useEffect, useMemo, useState } from 'react';
+import { Swiper, SwiperSlide } from 'swiper/react';
+import 'swiper/css';
 import { PLACEHOLDER_IMAGE } from '../utils/placeholderImage';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeftIcon, BoltIcon, BuildingStorefrontIcon, ChatBubbleLeftIcon, ChevronRightIcon, EyeIcon, MapPinIcon, ShieldCheckIcon, SparklesIcon, StarIcon } from '@heroicons/react/24/outline';
@@ -74,6 +76,7 @@ export default function ProductPreview() {
   const authContextValue = useContext(AuthContext);
   const user = authContextValue?.user;
   const authLoading = Boolean(authContextValue?.loading);
+  const [photoIndex, setPhotoIndex] = useState(0);
   const [product, setProduct] = useState(null);
   const [relatedPicks, setRelatedPicks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -285,7 +288,8 @@ export default function ProductPreview() {
     });
   }, [relatedPicks, product]);
 
-  const primaryImage = product?.images?.[0] || PLACEHOLDER_IMAGE;
+  const photos = Array.isArray(product?.images) ? product.images.filter(Boolean) : [];
+  if (!photos.length) photos.push(PLACEHOLDER_IMAGE);
   const hasProductDiscount = product?.discount > 0 && product?.priceBeforeDiscount > product?.price;
   const shopName = product?.user?.shopName || product?.shop?.name || '';
   const cityLabel = [product?.commune, product?.city].filter(Boolean).join(' - ');
@@ -354,19 +358,35 @@ export default function ProductPreview() {
             <section className="overflow-hidden rounded-2xl bg-white shadow-sm">
               <Link to={productLink} state={{ previewBackPath }} className="group block">
                 <div className="relative aspect-[4/3] overflow-hidden bg-gray-100">
-                  <img
-                    src={primaryImage}
-                    alt={product.title}
-                    className="h-full w-full object-cover transition duration-700 group-active:scale-[1.02]"
-                  />
-                  <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/35 to-transparent" />
+                  <Swiper
+                    key={slug}
+                    className="h-full w-full"
+                    aria-label="Photos du produit"
+                    watchOverflow
+                    threshold={8}
+                    onSwiper={(gallery) => setPhotoIndex(gallery.activeIndex)}
+                    onSlideChange={(gallery) => setPhotoIndex(gallery.activeIndex)}
+                  >
+                    {photos.map((src, index) => (
+                      <SwiperSlide key={index}>
+                        <img
+                          src={src}
+                          alt={product.title + ' (' + (index + 1) + '/' + photos.length + ')'}
+                          draggable={false}
+                          loading={index === 0 ? 'eager' : 'lazy'}
+                          className="h-full w-full select-none object-contain"
+                        />
+                      </SwiperSlide>
+                    ))}
+                  </Swiper>
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-24 bg-gradient-to-t from-black/35 to-transparent" />
                   {hasProductDiscount ? (
-                    <span className="absolute left-3 top-3 rounded-full bg-[#e85d00] px-2.5 py-1 text-xs font-black text-white shadow-sm">
+                    <span className="pointer-events-none absolute left-3 top-3 z-10 rounded-full bg-[#e85d00] px-2.5 py-1 text-xs font-black text-white shadow-sm">
                       -{product.discount}%
                     </span>
                   ) : null}
-                  <span className="absolute bottom-3 right-3 rounded-full bg-black/55 px-2.5 py-1 text-xs font-black text-white">
-                    Aperçu
+                  <span aria-live="polite" className="pointer-events-none absolute bottom-3 right-3 z-10 rounded-full bg-black/60 px-2.5 py-1 text-xs font-black text-white">
+                    {photos.length > 1 ? (photoIndex + 1) + ' / ' + photos.length : 'Aperçu'}
                   </span>
                 </div>
 

@@ -1,3 +1,5 @@
+import PushToken from '../models/pushTokenModel.js';
+import { sessionDeviceFilter } from '../services/pushSession.js';
 import asyncHandler from 'express-async-handler';
 import { LEGAL_VERSION, LEGAL_JURISDICTION } from '../config/legalPolicy.js';
 import jwt from 'jsonwebtoken';
@@ -930,5 +932,9 @@ export const logoutSession = asyncHandler(async (req, res) => {
     exp: req.authDecoded?.exp,
     reason: 'user_logout'
   });
+  await PushToken.updateMany(
+    sessionDeviceFilter(req),
+    { $set: { isActive: false, disabledReason: 'user_logout' } }
+  );
   res.json({ success: true });
 });

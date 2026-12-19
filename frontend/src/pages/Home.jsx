@@ -1405,7 +1405,7 @@ const loadDiscountProducts = async () => {
     const stopPromoAutoplay = () => setPromoInteracted(true);
 
     return (
-      <div className="mx-auto flex max-w-7xl flex-col gap-5 bg-[#f5f5f5] px-5 pb-24 pt-0 text-[#1b1d22] max-[375px]:gap-4 max-[375px]:px-4">
+      <div className="mx-auto flex max-w-7xl flex-col gap-5 bg-[#f5f5f5] px-5 pt-0 text-[#1b1d22] max-[375px]:gap-4 max-[375px]:px-4">
         {/* Pour Vous — AI Recommendations (shown after the hero so returning buyers can resume quickly) */}
         <div className="order-[-23] empty:hidden">
           <PourVousSection
@@ -2667,7 +2667,7 @@ const loadDiscountProducts = async () => {
         </Link>
 
         {/* Discover More Quick Links */}
-        <section className="order-[4] pb-2">
+        <section className="order-[4]">
           <h3 className="mb-3 text-[18px] font-black tracking-[-0.02em] text-[#1b1d22]">{t('home.discoverMore', 'Découvrir plus')}</h3>
           <div className="grid grid-cols-3 gap-3">
             <Link
@@ -2799,7 +2799,7 @@ const loadDiscountProducts = async () => {
           : 'grid-cols-1';
 
     return (
-      <div className="max-w-[1440px] mx-auto px-6 lg:px-8 py-6 space-y-7">
+      <div className="max-w-[1440px] mx-auto px-6 lg:px-8 pt-6 space-y-7">
         <div className="flex items-center justify-between gap-4 border-b border-neutral-200 pb-4 dark:border-neutral-800">
           <p className="text-sm font-medium text-neutral-600 dark:text-neutral-300">Votre prochaine trouvaille commence ici.</p>
           <div className="flex items-center gap-5 text-sm font-semibold">
