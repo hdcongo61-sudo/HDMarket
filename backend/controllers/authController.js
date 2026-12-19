@@ -507,10 +507,20 @@ export const login = asyncHandler(async (req, res) => {
       }
       await user.save();
     }
+    // Generate our own reference rather than logging client-provided headers.
+    const reference = crypto.randomBytes(8).toString('hex');
+    console.warn(JSON.stringify({
+      event: 'login_rejected',
+      reference,
+      method: isEmailIdentifier ? 'email' : 'phone',
+      stage: user ? 'password_check' : 'account_lookup',
+      revision: process.env.RENDER_GIT_COMMIT?.match(/^[a-f0-9]{7,40}$/i)?.[0].slice(0, 12)
+    }));
     return res.status(401).json({
       message:
         "L’adresse email, le numéro de téléphone ou le mot de passe est incorrect, ou ce compte n’existe pas.",
-      code: 'INVALID_CREDENTIALS'
+      code: 'INVALID_CREDENTIALS',
+      reference
     });
   }
 
