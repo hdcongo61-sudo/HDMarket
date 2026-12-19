@@ -39,12 +39,11 @@ const chatTemplateSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-chatTemplateSchema.pre('validate', function onValidate(next) {
+chatTemplateSchema.pre('validate', function onValidate() {
   if (!this.title && this.question) this.title = this.question;
   if (!this.question && this.title) this.question = this.title;
   if (!this.content && this.response) this.content = this.response;
   if (!this.response && this.content) this.response = this.content;
-  next();
 });
 
 chatTemplateSchema.index({ parentId: 1, order: 1, priority: -1 });

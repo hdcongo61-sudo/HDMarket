@@ -75,7 +75,7 @@ boostRequestSchema.index({ countryId: 1, boostType: 1, city: 1, status: 1 });
 boostRequestSchema.index({ productIds: 1, status: 1, endDate: 1 });
 boostRequestSchema.index({ paymentTransactionId: 1 });
 
-boostRequestSchema.pre('validate', function validateBoostRequest(next) {
+boostRequestSchema.pre('validate', function validateBoostRequest() {
   if (typeof this.city === 'string') {
     const normalized = this.city.trim();
     this.city = normalized ? normalized : null;
@@ -98,13 +98,13 @@ boostRequestSchema.pre('validate', function validateBoostRequest(next) {
   }
   if (this.isNew && this.paymentMethod !== 'pawapay') {
     if (!this.paymentOperator) {
-      return next(new Error('L’opérateur Mobile Money est requis.'));
+      throw new Error('L’opérateur Mobile Money est requis.');
     }
     if (!this.paymentSenderName) {
-      return next(new Error('Le nom de l’expéditeur est requis.'));
+      throw new Error('Le nom de l’expéditeur est requis.');
     }
     if (!/^\d{10}$/.test(this.paymentTransactionId)) {
-      return next(new Error('L’ID de transaction doit contenir exactement 10 chiffres.'));
+      throw new Error('L’ID de transaction doit contenir exactement 10 chiffres.');
     }
   }
   if (
@@ -112,18 +112,17 @@ boostRequestSchema.pre('validate', function validateBoostRequest(next) {
     this.endDate instanceof Date &&
     this.startDate.getTime() >= this.endDate.getTime()
   ) {
-    return next(new Error('La date de fin doit être postérieure à la date de début.'));
+    throw new Error('La date de fin doit être postérieure à la date de début.');
   }
   if (
     ['PRODUCT_BOOST', 'LOCAL_PRODUCT_BOOST', 'HOMEPAGE_FEATURED'].includes(this.boostType) &&
     (!Array.isArray(this.productIds) || this.productIds.length === 0)
   ) {
-    return next(new Error('Au moins un produit est requis pour ce type de boost.'));
+    throw new Error('Au moins un produit est requis pour ce type de boost.');
   }
   if (this.boostType === 'SHOP_BOOST') {
     this.productIds = [];
   }
-  next();
 });
 
 export { BOOST_TYPES, BOOST_REQUEST_STATUSES };

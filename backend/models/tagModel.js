@@ -41,21 +41,16 @@ tagSchema.index({ type: 1, status: 1, createdBy: 1, createdAt: -1 });
 tagSchema.index({ aliases: 1 });
 tagSchema.index({ name: 'text', aliases: 'text', description: 'text' });
 
-tagSchema.pre('validate', async function normalizeTag(next) {
+tagSchema.pre('validate', async function normalizeTag() {
   this.normalizedName = String(this.name || '').trim().toLocaleLowerCase('fr');
   this.aliases = Array.from(
     new Set((this.aliases || []).map((value) => String(value).trim().toLocaleLowerCase('fr')).filter(Boolean))
   ).slice(0, 30);
   if (this.campaignStartsAt && this.campaignEndsAt && this.campaignEndsAt <= this.campaignStartsAt) {
-    return next(new Error('Campaign end date must be after its start date.'));
+    throw new Error('Campaign end date must be after its start date.');
   }
-  if (this.slug && !this.isModified('name')) return next();
-  try {
-    this.slug = await generateUniqueSlug(this.constructor, this.name, this._id, 'slug');
-    return next();
-  } catch (error) {
-    return next(error);
-  }
+  if (this.slug && !this.isModified('name')) return;
+  this.slug = await generateUniqueSlug(this.constructor, this.name, this._id, 'slug');
 });
 
 tagSchema.methods.isPubliclyAvailable = function isPubliclyAvailable(now = new Date()) {

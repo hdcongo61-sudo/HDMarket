@@ -22,7 +22,7 @@ const seasonalPricingSchema = new mongoose.Schema(
 
 seasonalPricingSchema.index({ isActive: 1, startDate: 1, endDate: 1 });
 
-seasonalPricingSchema.pre('validate', function validateSeasonalCampaign(next) {
+seasonalPricingSchema.pre('validate', function validateSeasonalCampaign() {
   if (!Number.isFinite(this.multiplier) || this.multiplier <= 0) {
     this.multiplier = 1;
   }
@@ -31,9 +31,8 @@ seasonalPricingSchema.pre('validate', function validateSeasonalCampaign(next) {
     this.endDate instanceof Date &&
     this.startDate.getTime() >= this.endDate.getTime()
   ) {
-    return next(new Error('La date de fin doit être postérieure à la date de début.'));
+    throw new Error('La date de fin doit être postérieure à la date de début.');
   }
-  next();
 });
 
 export default mongoose.model('SeasonalPricing', seasonalPricingSchema);

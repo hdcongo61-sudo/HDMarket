@@ -643,7 +643,7 @@ orderSchema.pre('validate', async function ensureCountryAndPricingSnapshot() {
   }
 });
 
-orderSchema.pre('save', function orderStatusTracking(next) {
+orderSchema.pre('save', function orderStatusTracking() {
   if (this.paymentType === 'installment' && this.installmentPlan &&
     ['paidAmount', 'totalAmount', 'installmentPayments'].every(path => this.isSelected(path))) syncInstallmentAmounts(this);
   this.$locals.wasNewOrder = this.isNew;
@@ -683,7 +683,6 @@ orderSchema.pre('save', function orderStatusTracking(next) {
     this.paymentStatus = paid <= 0 ? 'PENDING' : paid >= total ? 'PAID_FULL' : 'PARTIAL';
     if (paid >= total && total > 0 && !this.paymentCompletedAt) this.paymentCompletedAt = new Date();
   }
-  next();
 });
 
 // Compare the version read by document writers with atomic financial updates.

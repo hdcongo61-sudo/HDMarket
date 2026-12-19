@@ -256,42 +256,28 @@ const assignSocialCode = async (doc) => {
   throw new Error('Impossible de générer un code social unique pour ce produit.');
 };
 
-productSchema.pre('validate', async function (next) {
+productSchema.pre('validate', async function () {
   // Never regenerate the slug on documents loaded with a projection that
   // excludes it — "unselected" is not "missing", and regenerating here would
   // overwrite the real slug on save.
   const slugKnown = this.isNew || typeof this.isSelected !== 'function' || this.isSelected('slug');
   if ((slugKnown && !this.slug) || this.isModified('title')) {
-    try {
-      const source = this.title || String(this._id);
-      this.slug = await generateUniqueSlug(this.constructor, source, this._id, 'slug');
-    } catch (error) {
-      return next(error);
-    }
+    const source = this.title || String(this._id);
+    this.slug = await generateUniqueSlug(this.constructor, source, this._id, 'slug');
   }
   if (!this.confirmationNumber) {
-    try {
-      await assignConfirmationNumber(this);
-    } catch (error) {
-      return next(error);
-    }
+    await assignConfirmationNumber(this);
   }
-  try {
-    await assignSocialCode(this);
-  } catch (error) {
-    return next(error);
-  }
-  next();
+  await assignSocialCode(this);
 });
 
-productSchema.pre('save', function (next) {
+productSchema.pre('save', function () {
   if (this.isModified('status') && this.status === 'approved') {
     this.validationDate = new Date();
   }
   if (!this.validationDate && this.status === 'approved') {
     this.validationDate = new Date();
   }
-  next();
 });
 
 export default mongoose.model('Product', productSchema);

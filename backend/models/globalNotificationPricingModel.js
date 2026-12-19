@@ -12,12 +12,11 @@ const globalNotificationPricingSchema = new mongoose.Schema(
 
 globalNotificationPricingSchema.index({ city: 1 }, { unique: true });
 
-globalNotificationPricingSchema.pre('validate', function normalizeCity(next) {
+globalNotificationPricingSchema.pre('validate', function normalizeCity() {
   if (typeof this.city === 'string') {
     const normalized = this.city.trim();
     this.city = normalized ? normalized : null;
   }
-  next();
 });
 
 export default mongoose.model('GlobalNotificationPricing', globalNotificationPricingSchema);

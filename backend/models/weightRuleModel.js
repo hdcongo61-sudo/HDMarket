@@ -15,11 +15,10 @@ const weightRuleSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-weightRuleSchema.pre('validate', function validateWeightRange(next) {
+weightRuleSchema.pre('validate', function validateWeightRange() {
   if (this.maxKg < this.minKg) {
-    return next(new Error('Le poids maximum doit être supérieur ou égal au poids minimum.'));
+    throw new Error('Le poids maximum doit être supérieur ou égal au poids minimum.');
   }
-  next();
 });
 
 weightRuleSchema.index({ isActive: 1, minKg: 1 });

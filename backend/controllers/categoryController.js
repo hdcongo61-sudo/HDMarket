@@ -571,7 +571,8 @@ const executeProductReassignment = async ({ sourceId, targetId, includeChildren 
           category: targetPayload.category
         }
       }
-    ]
+    ],
+    { updatePipeline: true }
   );
 
   return { result, sourceIds, targetPayload };

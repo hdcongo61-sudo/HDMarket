@@ -40,7 +40,7 @@ const boostPricingSchema = new mongoose.Schema(
 boostPricingSchema.index({ countryId: 1, type: 1, city: 1 }, { unique: true });
 boostPricingSchema.index({ countryId: 1, type: 1, isActive: 1, city: 1 });
 
-boostPricingSchema.pre('validate', function normalizePricingCity(next) {
+boostPricingSchema.pre('validate', function normalizePricingCity() {
   if (typeof this.city === 'string') {
     const normalized = this.city.trim();
     this.city = normalized ? normalized : null;
@@ -48,7 +48,6 @@ boostPricingSchema.pre('validate', function normalizePricingCity(next) {
   if (!Number.isFinite(this.multiplier) || this.multiplier <= 0) {
     this.multiplier = 1;
   }
-  next();
 });
 
 export { BOOST_TYPES, SUPPORTED_CITIES };

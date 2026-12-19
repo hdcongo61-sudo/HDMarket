@@ -50,12 +50,11 @@ globalNotificationRequestSchema.index({ countryId: 1, status: 1, createdAt: -1 }
 globalNotificationRequestSchema.index({ sellerId: 1, createdAt: -1 });
 globalNotificationRequestSchema.index({ paymentTransactionId: 1 });
 
-globalNotificationRequestSchema.pre('validate', function normalizeGlobalNotificationRequest(next) {
+globalNotificationRequestSchema.pre('validate', function normalizeGlobalNotificationRequest() {
   if (typeof this.audienceCity === 'string') {
     const normalized = this.audienceCity.trim();
     this.audienceCity = normalized ? normalized : null;
   }
-  next();
 });
 
 export { GLOBAL_NOTIFICATION_STATUSES, GLOBAL_NOTIFICATION_GENDERS };

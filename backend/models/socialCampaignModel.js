@@ -38,22 +38,17 @@ socialCampaignSchema.index({ shopId: 1, createdAt: -1 });
 // uppercase (schema `uppercase: true`), so a lowercase existence check would
 // never see a real collision. Same retry shape as Product's
 // confirmationNumber/socialCode generators.
-socialCampaignSchema.pre('validate', async function assignCampaignCode(next) {
-  if (this.campaignCode) return next();
-  try {
-    const base = slugifyUpper(`${this.channel || 'SOCIAL'}-${this.name || this._id}`) || `CAMPAIGN-${Date.now()}`;
-    const Model = this.constructor;
-    let candidate = base;
-    let suffix = 0;
-    while (await Model.exists({ campaignCode: candidate, _id: { $ne: this._id } })) {
-      suffix += 1;
-      candidate = `${base}-${suffix}`;
-    }
-    this.campaignCode = candidate;
-    next();
-  } catch (error) {
-    next(error);
+socialCampaignSchema.pre('validate', async function assignCampaignCode() {
+  if (this.campaignCode) return;
+  const base = slugifyUpper(`${this.channel || 'SOCIAL'}-${this.name || this._id}`) || `CAMPAIGN-${Date.now()}`;
+  const Model = this.constructor;
+  let candidate = base;
+  let suffix = 0;
+  while (await Model.exists({ campaignCode: candidate, _id: { $ne: this._id } })) {
+    suffix += 1;
+    candidate = `${base}-${suffix}`;
   }
+  this.campaignCode = candidate;
 });
 
 export default mongoose.models.SocialCampaign || mongoose.model('SocialCampaign', socialCampaignSchema);

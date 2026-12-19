@@ -18,10 +18,9 @@ tagAssignmentSchema.index({ tag: 1, entityType: 1, entityId: 1 }, { unique: true
 tagAssignmentSchema.index({ entityType: 1, entityId: 1, source: 1, createdAt: -1 });
 tagAssignmentSchema.index({ tag: 1, entityType: 1, createdAt: -1 });
 
-tagAssignmentSchema.pre('validate', function normalizeAssignment(next) {
+tagAssignmentSchema.pre('validate', function normalizeAssignment() {
   this.entityType = normalizeEntityType(this.entityType);
-  if (!this.entityType) return next(new Error('Entity type is required.'));
-  return next();
+  if (!this.entityType) throw new Error('Entity type is required.');
 });
 
 export default mongoose.model('TagAssignment', tagAssignmentSchema);

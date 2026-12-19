@@ -328,7 +328,8 @@ const updateOrderPlatformDeliveryState = async ({
               clientDeliveryConfirmedAt: { $ifNull: ['$clientDeliveryConfirmedAt', '$$NOW'] }
             }
           }
-        ]
+        ],
+        { updatePipeline: true }
       ),
       // Installment orders keep status "completed" and use installmentSaleStatus for delivery state.
       Order.updateOne(
@@ -351,7 +352,8 @@ const updateOrderPlatformDeliveryState = async ({
               clientDeliveryConfirmedAt: { $ifNull: ['$clientDeliveryConfirmedAt', '$$NOW'] }
             }
           }
-        ]
+        ],
+        { updatePipeline: true }
       )
     ]);
     const refreshed = await Order.findById(orderId)
@@ -402,7 +404,8 @@ const updateOrderPlatformDeliveryState = async ({
           shippedAt: { $ifNull: ['$shippedAt', '$$NOW'] }
         }
       }
-    ]
+    ],
+    { updatePipeline: true }
   );
 
   const refreshed = await Order.findById(orderId)

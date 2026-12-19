@@ -18,11 +18,10 @@ const landmarkSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-landmarkSchema.pre('validate', function normalizeLandmarkAliases(next) {
+landmarkSchema.pre('validate', function normalizeLandmarkAliases() {
   this.aliases = Array.from(
     new Set((this.aliases || []).map((alias) => String(alias || '').trim().toLowerCase()).filter(Boolean))
   );
-  next();
 });
 
 landmarkSchema.index({ cityId: 1, status: 1 });

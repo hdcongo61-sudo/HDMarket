@@ -85,7 +85,7 @@ countrySchema.index(
   { unique: true, partialFilterExpression: { isDefault: true }, name: 'one_default_country' }
 );
 
-countrySchema.pre('validate', function normalizeCountry(next) {
+countrySchema.pre('validate', function normalizeCountry() {
   this.code = String(this.code || '').trim().toUpperCase();
   this.iso3 = String(this.iso3 || '').trim().toUpperCase();
   this.phoneCode = String(this.phoneCode || '').replace(/\s+/g, '');
@@ -101,7 +101,6 @@ countrySchema.pre('validate', function normalizeCountry(next) {
     seen.add(code);
     return true;
   });
-  next();
 });
 
 export default mongoose.models.Country || mongoose.model('Country', countrySchema);

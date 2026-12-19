@@ -27,16 +27,15 @@ const bundleSchema = new mongoose.Schema(
 bundleSchema.index({ sellerId: 1, productIdsKey: 1, source: 1 }, { unique: true });
 bundleSchema.index({ sellerId: 1, active: 1 });
 
-bundleSchema.pre('validate', function normalizeBundle(next) {
+bundleSchema.pre('validate', function normalizeBundle() {
   const sortedIds = Array.from(
     new Set((Array.isArray(this.productIds) ? this.productIds : []).map((id) => String(id)))
   ).sort();
   if (sortedIds.length < 2) {
-    return next(new Error('Un lot doit contenir au moins 2 produits.'));
+    throw new Error('Un lot doit contenir au moins 2 produits.');
   }
   this.productIds = sortedIds;
   this.productIdsKey = sortedIds.join(',');
-  next();
 });
 
 export default mongoose.model('Bundle', bundleSchema);

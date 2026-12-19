@@ -71,13 +71,13 @@ marketplacePromoCodeSchema.index({ code: 1 });
 marketplacePromoCodeSchema.index({ boutiqueId: 1, code: 1 }, { unique: true });
 marketplacePromoCodeSchema.index({ boutiqueId: 1, isActive: 1, endDate: 1 });
 
-marketplacePromoCodeSchema.pre('validate', function (next) {
+marketplacePromoCodeSchema.pre('validate', function () {
   if (this.code) {
     this.code = this.code.trim().toUpperCase();
   }
 
   if (this.appliesTo === 'product' && !this.productId) {
-    return next(new Error('productId est requis pour un code promo produit.'));
+    throw new Error('productId est requis pour un code promo produit.');
   }
   if (this.appliesTo === 'boutique') {
     this.productId = null;
@@ -85,10 +85,10 @@ marketplacePromoCodeSchema.pre('validate', function (next) {
 
   if (this.discountType === 'percentage') {
     if (!Number.isFinite(this.discountValue) || this.discountValue <= 0 || this.discountValue > 100) {
-      return next(new Error('discountValue doit être compris entre 0 et 100 pour un pourcentage.'));
+      throw new Error('discountValue doit être compris entre 0 et 100 pour un pourcentage.');
     }
   } else if (!Number.isFinite(this.discountValue) || this.discountValue <= 0) {
-    return next(new Error('discountValue doit être supérieur à 0 pour une remise fixe.'));
+    throw new Error('discountValue doit être supérieur à 0 pour une remise fixe.');
   }
 
   if (
@@ -96,14 +96,12 @@ marketplacePromoCodeSchema.pre('validate', function (next) {
     this.endDate instanceof Date &&
     this.startDate.getTime() >= this.endDate.getTime()
   ) {
-    return next(new Error('endDate doit être postérieure à startDate.'));
+    throw new Error('endDate doit être postérieure à startDate.');
   }
 
   if (Number(this.usedCount || 0) > Number(this.usageLimit || 0)) {
-    return next(new Error('usedCount ne peut pas dépasser usageLimit.'));
+    throw new Error('usedCount ne peut pas dépasser usageLimit.');
   }
-
-  return next();
 });
 
 export default mongoose.model('MarketplacePromoCode', marketplacePromoCodeSchema);

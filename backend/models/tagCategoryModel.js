@@ -19,14 +19,9 @@ const tagCategorySchema = new mongoose.Schema(
 
 tagCategorySchema.index({ isActive: 1, deletedAt: 1, order: 1, name: 1 });
 
-tagCategorySchema.pre('validate', async function assignSlug(next) {
-  if (this.slug && !this.isModified('name')) return next();
-  try {
-    this.slug = await generateUniqueSlug(this.constructor, this.name, this._id, 'slug');
-    return next();
-  } catch (error) {
-    return next(error);
-  }
+tagCategorySchema.pre('validate', async function assignSlug() {
+  if (this.slug && !this.isModified('name')) return;
+  this.slug = await generateUniqueSlug(this.constructor, this.name, this._id, 'slug');
 });
 
 export default mongoose.model('TagCategory', tagCategorySchema);

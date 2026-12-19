@@ -425,7 +425,7 @@ userSchema.index(
   { unique: true, partialFilterExpression: { email: { $type: 'string' } } }
 );
 
-userSchema.pre('validate', async function (next) {
+userSchema.pre('validate', async function () {
   if (typeof this.email === 'string') {
     const trimmed = this.email.trim().toLowerCase();
     // Never persist '' — an unset email is null, matching every other
@@ -444,75 +444,58 @@ userSchema.pre('validate', async function (next) {
     this.isModified('shopName') ||
     this.isModified('name') ||
     !this.shopName && this.isModified('name');
-  if (!needsSlug) return next();
-  try {
-    const base = this.shopName || this.name || String(this._id);
+  if (!needsSlug) return;
+  const base = this.shopName || this.name || String(this._id);
+  // eslint-disable-next-line no-await-in-loop
+  this.slug = await generateUniqueSlug(this.constructor, base, this._id, 'slug');
+});
+
+userSchema.pre('validate', async function () {
+  if (this.accountType !== 'shop') return;
+  if (!this.shopName) return;
+  if (!this.isNew && !this.isModified('shopName') && !this.isModified('accountType')) return;
+
+  const matcher = new RegExp(`^${escapeRegex(this.shopName)}$`, 'i');
+  const conflict = await this.constructor.findOne({
+    _id: { $ne: this._id },
+    accountType: 'shop',
+    shopName: { $regex: matcher }
+  })
+    .select('_id')
+    .lean();
+  if (conflict) {
+    throw new Error('Ce nom de boutique est déjà utilisé.');
+  }
+});
+
+userSchema.pre('validate', async function () {
+  if (this.referralCode) return;
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I to avoid ambiguity
+  let candidate = '';
+  let attempts = 0;
+  do {
+    candidate = Array.from({ length: 6 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join('');
     // eslint-disable-next-line no-await-in-loop
-    this.slug = await generateUniqueSlug(this.constructor, base, this._id, 'slug');
-  } catch (error) {
-    return next(error);
-  }
-  next();
+    const conflict = await this.constructor.findOne({ referralCode: candidate }).select('_id').lean();
+    if (!conflict) break;
+    attempts += 1;
+  } while (attempts < 10);
+  this.referralCode = candidate;
 });
 
-userSchema.pre('validate', async function (next) {
-  if (this.accountType !== 'shop') return next();
-  if (!this.shopName) return next();
-  if (!this.isNew && !this.isModified('shopName') && !this.isModified('accountType')) return next();
-
-  try {
-    const matcher = new RegExp(`^${escapeRegex(this.shopName)}$`, 'i');
-    const conflict = await this.constructor.findOne({
-      _id: { $ne: this._id },
-      accountType: 'shop',
-      shopName: { $regex: matcher }
-    })
-      .select('_id')
-      .lean();
-    if (conflict) {
-      return next(new Error('Ce nom de boutique est déjà utilisé.'));
-    }
-  } catch (error) {
-    return next(error);
-  }
-
-  return next();
-});
-
-userSchema.pre('validate', async function (next) {
-  if (this.referralCode) return next();
-  try {
-    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I to avoid ambiguity
-    let candidate = '';
-    let attempts = 0;
-    do {
-      candidate = Array.from({ length: 6 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join('');
-      // eslint-disable-next-line no-await-in-loop
-      const conflict = await this.constructor.findOne({ referralCode: candidate }).select('_id').lean();
-      if (!conflict) break;
-      attempts += 1;
-    } while (attempts < 10);
-    this.referralCode = candidate;
-  } catch (error) {
-    return next(error);
-  }
-  next();
-});
-
-userSchema.pre('save', async function (next) {
+userSchema.pre('save', async function () {
   if (this.isModified('role') && this.role === 'founder') {
     const existingFounder = await this.constructor.countDocuments({
       role: 'founder',
       _id: { $ne: this._id }
     });
     if (existingFounder > 0) {
-      return next(new Error('Un seul compte fondateur est autorisé.'));
+      throw new Error('Un seul compte fondateur est autorisé.');
     }
   }
-  if (!this.isModified('password')) return next();
+  if (!this.isModified('password')) return;
   const salt = await bcrypt.genSalt(12);
   this.password = await bcrypt.hash(this.password, salt);
-  next();
 });
 
 userSchema.methods.matchPassword = async function (entered) {

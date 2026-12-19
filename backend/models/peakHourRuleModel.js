@@ -21,14 +21,13 @@ const peakHourRuleSchema = new mongoose.Schema(
 
 const isValidTime = (value) => !value || /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 
-peakHourRuleSchema.pre('validate', function validatePeakHourTimes(next) {
+peakHourRuleSchema.pre('validate', function validatePeakHourTimes() {
   if (!isValidTime(this.startTime) || !isValidTime(this.endTime)) {
-    return next(new Error('Heure invalide (format HH:mm attendu).'));
+    throw new Error('Heure invalide (format HH:mm attendu).');
   }
   this.daysOfWeek = Array.from(
     new Set((this.daysOfWeek || []).map((day) => Number(day)).filter((day) => Number.isInteger(day) && day >= 0 && day <= 6))
   );
-  next();
 });
 
 peakHourRuleSchema.index({ isActive: 1, order: 1 });

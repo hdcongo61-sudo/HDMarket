@@ -331,7 +331,7 @@ paymentSchema.statics.assertCanReview = function assertCanReview(user) {
   return true;
 };
 
-paymentSchema.pre('validate', function normalizePayment(next) {
+paymentSchema.pre('validate', function normalizePayment() {
   if (!this.paymentReference) {
     this.paymentReference = generatePaymentReference();
   }
@@ -381,10 +381,9 @@ paymentSchema.pre('validate', function normalizePayment(next) {
     this.currency = 'XAF';
   }
 
-  next();
 });
 
-paymentSchema.pre('save', function normalizePaymentStatus(next) {
+paymentSchema.pre('save', function normalizePaymentStatus() {
   if (this.transactionId) {
     this.transactionId = normalizeTransactionId(this.transactionId);
   }
@@ -397,7 +396,7 @@ paymentSchema.pre('save', function normalizePaymentStatus(next) {
   const usesLegacyListingStatus = this.paymentType === 'LISTING_FEE' && ['waiting', 'verified', 'rejected'].includes(String(this.status || ''));
 
   if (usesLegacyListingStatus) {
-    return next();
+    return;
   }
 
   if (hasComparableAmounts && paid !== expected) {
@@ -414,7 +413,6 @@ paymentSchema.pre('save', function normalizePaymentStatus(next) {
     this.rejectedAt = new Date();
   }
 
-  next();
 });
 
 export { PAYMENT_STATUSES };

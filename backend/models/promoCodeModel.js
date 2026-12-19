@@ -99,7 +99,7 @@ const promoCodeSchema = new mongoose.Schema(
 promoCodeSchema.index({ code: 1 }, { unique: true });
 promoCodeSchema.index({ isActive: 1, endDate: 1 });
 
-promoCodeSchema.pre('validate', function (next) {
+promoCodeSchema.pre('validate', function () {
   if (this.code) {
     this.code = this.code.trim().toUpperCase();
   }
@@ -110,7 +110,7 @@ promoCodeSchema.pre('validate', function (next) {
 
   if (this.discountType === 'percentage') {
     if (!Number.isFinite(this.discountValue) || this.discountValue <= 0 || this.discountValue > 100) {
-      return next(new Error('discountValue must be between 0 and 100 for percentage discounts.'));
+      throw new Error('discountValue must be between 0 and 100 for percentage discounts.');
     }
   }
 
@@ -119,14 +119,12 @@ promoCodeSchema.pre('validate', function (next) {
     this.endDate instanceof Date &&
     this.startDate.getTime() >= this.endDate.getTime()
   ) {
-    return next(new Error('endDate must be after startDate.'));
+    throw new Error('endDate must be after startDate.');
   }
 
   if (Number(this.usedCount || 0) > Number(this.usageLimit || 0)) {
-    return next(new Error('usedCount cannot exceed usageLimit.'));
+    throw new Error('usedCount cannot exceed usageLimit.');
   }
-
-  return next();
 });
 
 export default mongoose.model('PromoCode', promoCodeSchema);

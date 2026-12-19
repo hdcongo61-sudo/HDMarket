@@ -2,30 +2,35 @@
 
 ## Dependency audit
 
-The counts include development dependencies. Both lockfiles still fail the critical audit threshold in CI.
+The audits include development dependencies. Both dependency trees now pass the critical severity threshold.
 
-| Package tree | Before | After | Remaining critical | Remaining high |
+| Package tree | Initial findings | Current findings | Critical | High |
 | --- | ---: | ---: | ---: | ---: |
-| Frontend | 65 | 57 | 2 | 31 |
-| Backend | 67 | 61 | 4 | 14 |
+| Frontend | 65 | 54 | 0 | 31 |
+| Backend | 67 | 55 | 0 | 13 |
 
-Updated Capacitor core and native platforms together, Vite, Axios, DOMPurify, React Router, Mongoose, Joi, compression, proxy-addr, cross-spawn and websocket-driver within the existing dependency ranges. The broader automatic fix proposed a BullMQ downgrade and the registry intermittently reset requests. The committed lockfiles use targeted updates.
+Vitest 4.1.12 replaces Vitest 3 and removes the affected tinypool dependency. Mongoose 9.13.6 uses MongoDB driver 7.9.1. Use Node 20.19 or newer with a version supported by Vite and MongoDB. The release checks keep the critical audit threshold unchanged.
 
-- Both audit trees still flag Vitest and tinypool. Test the runner upgrade with the CI Node version and Vite configuration before changing majors.
-- The backend also flags MongoDB and Mongoose. Verify the driver and ODM upgrade together against a disposable replica set, including order transactions, payment callbacks and guest cart merges.
-- Remaining high findings include ExcelJS, Firebase and Lighthouse CI dependency trees. Keep native Android and iOS smoke tests in the release plan after syncing Capacitor.
+- The earlier targeted updates covered Capacitor core and native platforms, Vite, Axios, DOMPurify, React Router, Joi, compression, proxy-addr, cross-spawn and websocket-driver. Check native Android and iOS builds separately.
+- Remaining high findings include ExcelJS, Firebase and Lighthouse CI dependency trees. Review each dependency path before changing majors.
+- Mongoose pre-validation and pre-save hooks now return normally or throw. Category reassignment and courier delivery updates opt into server-defined aggregation pipelines individually. Existing uses of the deprecated new option and validateSync still need cleanup before Mongoose 10.
+
+## Database regression checks
+
+Run against an isolated local MongoDB replica set. These tests drop their own databases. Never supply a shared database. The model suite uses MODEL_TEST_MONGO_URI with a database named hdmarket_model_test_hooks and checks password hashing, listing identifiers and bundle validation. The transaction suites use separate ORDER_TEST_MONGO_URI, ORDER_PROCESS_MONGO_URI, REFUND_TEST_MONGO_URI, LISTING_TEST_MONGO_URI, SHOPPING_TEST_MONGO_URI and INSTALLMENT_TEST_MONGO_URI values. The order process suite expects mongodb://127.0.0.1:28764/hdmarket_order_process_test.
 
 ## Local verification
 
+- After the Mongoose and Vitest upgrades, all 355 frontend tests and 686 existing backend tests passed, including the 170 cases that require a disposable replica set. Two new model regression tests also passed against MongoDB 8.0.12.
 - The first backend run failed three private attachment assertions on Windows. The tests now use platform paths. The full rerun passed 516 tests with 170 skipped. After the final Joi and compression patches, 70 backend checks passed again.
 - All 355 frontend unit tests passed. The initial browser run failed 29 of 62 cases. Failures included fixtures with the wrong product route parameter, obsolete step labels, payment tests skipping delivery and review, rejected HTTP payment fixtures and waits for external resources. All 62 scenarios subsequently passed across reruns in Chrome. Payment redirects use an intercepted HTTPS test host.
 - Production builds emitted warnings about ignored module directives and large vendor assets. The HEIC bundle exceeded 2 MB before gzip. Check the mobile upload experience separately before changing chunk boundaries.
 
 ## Deployment observations
 
-- The storefront initially served an older entry asset and a worker versioned 1.0.0. A subsequent check on the canonical homepage verified commit eda7d48 on both fresh and returning visits. The second document came through the service worker with the same commit in its URL.
+- The storefront initially served an older entry asset and a worker versioned 1.0.0. A subsequent check on the canonical homepage verified commits eda7d48 and 28f52c0 on both fresh and returning visits. The second document came through the service worker with the same commit in its URL.
 - The backend health endpoint responded successfully without a revision. Check the backend host's deployment logs before assuming it serves the same commit.
-- GitHub Actions for eda7d48 stopped at the backend critical audit and frontend lint. The product card image size declaration now covers all layouts and frontend lint passed locally. The critical audit remains a release blocker.
+- GitHub Actions for eda7d48 stopped at the backend critical audit and frontend lint. The product card image size declaration now covers all layouts and frontend lint passed locally. The subsequent dependency migration cleared the critical findings.
 - After the last package updates, the Chrome run passed 59 cases immediately, two after a retry and failed video muting. The synthetic clip generator now measures duration from the recorder start event and draws a moving test pattern. All three video tests passed on three consecutive runs.
 
 ## Verify the deployed build

@@ -52,10 +52,10 @@ deliveryGuySchema.index({ cityId: 1, isActive: 1, updatedAt: -1 });
 deliveryGuySchema.index({ countryId: 1, isActive: 1, updatedAt: -1 });
 deliveryGuySchema.index({ communes: 1, isActive: 1, updatedAt: -1 });
 
-deliveryGuySchema.pre('validate', function syncDeliveryGuyLegacyFields(next) {
+deliveryGuySchema.pre('validate', function syncDeliveryGuyLegacyFields() {
   const resolvedName = String(this.fullName || this.name || '').trim();
   if (!resolvedName) {
-    return next(new Error('Le nom complet du livreur est requis.'));
+    throw new Error('Le nom complet du livreur est requis.');
   }
   this.fullName = resolvedName;
   this.name = resolvedName;
@@ -67,7 +67,6 @@ deliveryGuySchema.pre('validate', function syncDeliveryGuyLegacyFields(next) {
       : true;
   this.isActive = Boolean(resolvedActive);
   this.active = Boolean(resolvedActive);
-  next();
 });
 
 export default mongoose.model('DeliveryGuy', deliveryGuySchema);

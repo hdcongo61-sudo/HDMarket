@@ -166,7 +166,7 @@ deliveryRequestSchema.index({ 'dropoff.communeId': 1, status: 1, createdAt: -1 }
 deliveryRequestSchema.index({ 'pickup.cityId': 1, 'dropoff.cityId': 1, createdAt: -1 });
 deliveryRequestSchema.index({ currentLocation: '2dsphere' });
 
-deliveryRequestSchema.pre('validate', function syncSnapshots(next) {
+deliveryRequestSchema.pre('validate', function syncSnapshots() {
   const normalizeItems = (items = []) =>
     (Array.isArray(items) ? items : []).map((entry) => {
       const raw = entry?.toObject ? entry.toObject() : entry || {};
@@ -190,7 +190,6 @@ deliveryRequestSchema.pre('validate', function syncSnapshots(next) {
     this.productSnapshot = productSnapshot;
     this.itemsSnapshot = itemsSnapshot;
   }
-  next();
 });
 
 export default mongoose.model('DeliveryRequest', deliveryRequestSchema);
