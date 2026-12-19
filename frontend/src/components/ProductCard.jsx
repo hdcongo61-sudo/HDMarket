@@ -1,3 +1,4 @@
+import usePhotoFrame from '../hooks/usePhotoFrame';
 import QuickPreview from './product-card/QuickPreview';
 import { animateCartAddition } from '../utils/cartMotion';
 import React, { memo, useContext, useEffect, useMemo, useState, useRef, useCallback } from 'react';
@@ -114,6 +115,7 @@ function ProductCard({
   }, [p.images]);
 
   const hasMultipleImages = productImages.length > 1;
+  const [photoAspect, measureCover] = usePhotoFrame(productImages[0]);
   const galleryConfig = useMemo(() => resolveProductCardGalleryConfig({
     runtime,
     featureFlags,
@@ -672,10 +674,12 @@ function ProductCard({
               }
               handleProductClick?.(p);
             }}
-            className={`relative block overflow-hidden ${useHomeFeed ? 'bg-[#f1ece4]' : 'bg-neutral-100 dark:bg-neutral-900'} ${imageAspect}`}
+            style={isListCard ? undefined : { aspectRatio: photoAspect }}
+            className={`relative block shrink-0 overflow-hidden ${useHomeFeed ? 'bg-[#f1ece4]' : 'bg-neutral-100 dark:bg-neutral-900'} ${imageAspect}`}
           >
             {showMultiImageGallery ? (
               <ProductCardGallery
+                onCoverLoad={measureCover}
                 priority={priority}
                 images={productImages}
                 title={p.title || 'Produit'}
@@ -700,7 +704,10 @@ function ProductCard({
                   srcSet={imageError ? undefined : primaryImageSrcSet}
                   alt={p.title}
                   className="h-full w-full object-contain bg-white"
-                  onLoad={() => setImageLoaded(true)}
+                  onLoad={event => {
+                    if (!imageError) measureCover(event.currentTarget);
+                    setImageLoaded(true);
+                  }}
                   onError={() => setImageError(true)}
                   loading={priority ? "eager" : "lazy"}
                   decoding="async"

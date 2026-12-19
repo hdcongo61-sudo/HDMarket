@@ -55,6 +55,7 @@ const readPersistedUser = async () => {
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
+  const [loginPreview, setLoginPreview] = useState(null);
   useLayoutEffect(() => { setRecentViewsUser(user?._id || user?.id || null); }, [user?._id, user?.id]);
   const [loading, setLoading] = useState(true);
 
@@ -111,9 +112,11 @@ export const AuthProvider = ({ children }) => {
     const userData = normalizeUser(data);
     await persistUser(userData);
     setUser(userData);
+    setLoginPreview({ userId: userData._id || userData.id });
   };
 
   const logout = async () => {
+    setLoginPreview(null);
     const logoutToken = String(user?.token || '').trim();
 
     // 1. Clear UI state first (instant feedback)
@@ -200,7 +203,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, updateUser }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, updateUser, loginPreview, setLoginPreview }}>
       {children}
     </AuthContext.Provider>
   );

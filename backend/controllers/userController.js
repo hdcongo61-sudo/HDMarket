@@ -1944,10 +1944,11 @@ const resolveNotificationTitle = (notification, fallback = 'Notification') => {
 };
 
 export const getNotifications = asyncHandler(async (req, res) => {
+  const preview = req.query?.view === 'login';
   const [notifications, userDoc] = await Promise.all([
-    Notification.find(buildVisibleNotificationFilter(req.user.id))
-      .sort({ pinnedAt: -1, receivedAt: -1, createdAt: -1 })
-      .limit(50)
+    Notification.find(preview ? buildUnreadNotificationFilter(req.user.id) : buildVisibleNotificationFilter(req.user.id))
+      .sort(preview ? { receivedAt: -1, createdAt: -1, _id: -1 } : { pinnedAt: -1, receivedAt: -1, createdAt: -1 })
+      .limit(preview ? 4 : 50)
       .select(
         'actor product shop type metadata display snapshot priority audience channels deepLink actionLink actionRequired actionType actionStatus actionDueAt validationType entityType entityId readAt receivedAt pinnedAt snoozedUntil clickedAt clickCount createdAt updatedAt'
       )
@@ -2447,6 +2448,7 @@ export const getNotifications = asyncHandler(async (req, res) => {
     };
   });
 
+  if (preview) return res.set('Cache-Control', 'private, no-store').json({ alerts });
   const fallbackUnreadCount = alerts.filter((alert) => alert.isNew).length;
   let unreadCount = await getUnreadCount(req.user.id).catch(() => fallbackUnreadCount);
   if (Number(unreadCount || 0) < fallbackUnreadCount) {

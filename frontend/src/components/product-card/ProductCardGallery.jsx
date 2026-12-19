@@ -39,6 +39,7 @@ const getReducedMotion = () => (
 );
 
 function ProductCardGallery({
+  onCoverLoad,
   images,
   title,
   currentIndex,
@@ -396,7 +397,10 @@ function ProductCardGallery({
             srcSet={failed ? undefined : image.srcSet}
             alt={`${title} — photo ${index + 1} sur ${imageCount}`}
             className={`h-full w-full select-none object-contain bg-white motion-safe:transition-[opacity,transform] duration-200  ${loaded || failed ? 'blur-0 opacity-100' : 'opacity-0'} ${imageClassName}`}
-            onLoad={() => setImageStatus((previous) => ({ ...previous, [index]: 'loaded' }))}
+            onLoad={event => {
+              if (index === 0 && !failed) onCoverLoad?.(event.currentTarget);
+              setImageStatus(previous => ({ ...previous, [index]: 'loaded' }));
+            }}
             onError={() => setImageStatus((previous) => ({ ...previous, [index]: 'error' }))}
             loading={index === currentIndex ? 'eager' : 'lazy'}
             decoding="async"

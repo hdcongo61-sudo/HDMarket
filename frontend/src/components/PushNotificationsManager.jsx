@@ -3,9 +3,10 @@ import { Link } from 'react-router-dom';
 import { BellIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import AuthContext from '../context/AuthContext';
 import usePushNotifications from '../hooks/usePushNotifications';
+import LoginNotifications from './notifications/LoginNotifications';
 
 export default function PushNotificationsManager() {
-  const { user } = useContext(AuthContext);
+  const { user, loginPreview, setLoginPreview } = useContext(AuthContext);
   usePushNotifications(user);
   const [notice, setNotice] = useState(null);
   const userId = user?._id || user?.id;
@@ -25,6 +26,9 @@ export default function PushNotificationsManager() {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
+  if (userId && loginPreview?.userId === userId) {
+    return <LoginNotifications key={userId} user={user} session={loginPreview} setSession={setLoginPreview} />;
+  }
   if (!notice) return null;
   return (
     <aside aria-live="polite" className="fixed inset-x-3 top-[calc(env(safe-area-inset-top)+12px)] z-[1100] mx-auto flex max-w-md items-center rounded-2xl border border-orange-200 bg-white p-1 text-neutral-900 shadow-xl dark:bg-neutral-900 dark:text-white">

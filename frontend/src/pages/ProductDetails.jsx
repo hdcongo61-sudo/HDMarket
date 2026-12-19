@@ -53,6 +53,7 @@ import useIsMobile from "../hooks/useIsMobile";
 import useNetworkProfile from "../hooks/useNetworkProfile";
 import { loadOfflineSnapshot, saveOfflineSnapshot } from "../utils/offlineSnapshots";
 import { Swiper, SwiperSlide } from "swiper/react";
+import usePhotoFrame from '../hooks/usePhotoFrame';
 import { Pagination } from "swiper/modules";
 import { motion, AnimatePresence } from "framer-motion";
 import "swiper/css";
@@ -2020,14 +2021,14 @@ export default function ProductDetails() {
   const daysSince = publishedDate ? Math.floor((Date.now() - publishedDate.getTime()) / (1000 * 60 * 60 * 24)) : 0;
   const isNewProduct = daysSince <= 7;
 
-  // Inject Cloudinary 800x800 square transform for consistent rendering
-  const squareImageUrl = (url = '', size = 800) => {
+  // Limit download dimensions without cutting off the original edges.
+  const fittedImageUrl = (url = '', size = 1200) => {
     if (!url || typeof url !== 'string') return url;
     if (!url.includes('res.cloudinary.com') || !url.includes('/upload/')) return url;
-    return url.replace('/upload/', `/upload/c_fill,g_auto,w_${size},h_${size},q_auto,f_auto/`);
+    return url.replace('/upload/', `/upload/c_limit,w_${size},h_${size},q_auto,f_auto/`);
   };
 
-  const thumbImageUrl = (url = '') => squareImageUrl(url, 300);
+  const thumbImageUrl = (url = '') => fittedImageUrl(url, 300);
 
   const galleryImages = useMemo(() => {
     const base = Array.isArray(product?.images) ? product.images : [];
@@ -2041,7 +2042,7 @@ export default function ProductDetails() {
     // Images first, then video at the end if present
     const items = cleaned.slice(0, 10).map((item) => ({
       type: 'image',
-      src: squareImageUrl(item.src),
+      src: fittedImageUrl(item.src),
       description: item.description
     }));
     if (product?.video && String(product.video).trim()) {
@@ -2100,9 +2101,18 @@ export default function ProductDetails() {
     </button>
   ) : null;
   const hasMultipleGalleryImages = galleryImages.length > 1;
-  const mobileMainGalleryImageClass = hasMultipleGalleryImages
-    ? "h-full w-full object-contain bg-white"
-    : "h-full w-full object-cover";
+  const [mobileRatio, measurePhoto] = usePhotoFrame(galleryImages[0]?.src, 1.6);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const mobileFrame = { aspectRatio: mobileRatio || 1, maxHeight: '72svh' };
+  const mobileMainGalleryImageClass = "h-full w-full object-contain bg-white";
+  const renderMobilePhoto = (item, index) => (
+    <button type="button" className="block h-full w-full cursor-zoom-in"
+      aria-label={`Agrandir la photo ${index + 1}`} onClick={() => setViewerOpen(true)}>
+      <img src={item?.src || PLACEHOLDER_IMAGE} alt={`${product.title} - ${index + 1}`}
+        onLoad={index === 0 ? event => measurePhoto(event.currentTarget) : undefined}
+        className={mobileMainGalleryImageClass} />
+    </button>
+  );
   const desktopMainGalleryImageClass = "h-full w-full object-contain bg-white";
   const desktopGalleryLayoutClass = hasMultipleGalleryImages
     ? "grid gap-3 lg:grid-cols-[84px_minmax(0,1fr)]"
@@ -2485,7 +2495,8 @@ export default function ProductDetails() {
               spaceBetween={0}
               slidesPerView={1}
               onSlideChange={(swiper) => selectGalleryImage(swiper.activeIndex)}
-              className="w-full aspect-square"
+              className="w-full"
+              style={mobileFrame}
             >
               {galleryImages.map((item, index) => (
                 <SwiperSlide key={item.src || index}>
@@ -2494,20 +2505,18 @@ export default function ProductDetails() {
                       poster={galleryImages.find((g) => g.type === 'image')?.src}
                       className={mobileMainGalleryImageClass} onClick={(e) => e.stopPropagation()} />
                   ) : (
-                    <img src={item.src} alt={`${product.title} - ${index + 1}`}
-                      className={mobileMainGalleryImageClass} />
+                    renderMobilePhoto(item, index)
                   )}
                 </SwiperSlide>
               ))}
             </Swiper>
           ) : (
-            <div className="w-full aspect-square bg-white">
+            <div className="w-full bg-white" style={mobileFrame}>
               {galleryImages[0]?.type === 'video' ? (
                 <video src={galleryImages[0].src} controls playsInline preload="metadata"
                   className={mobileMainGalleryImageClass} onClick={(e) => e.stopPropagation()} />
               ) : (
-                <img src={galleryImages[0]?.src || PLACEHOLDER_IMAGE}
-                  alt={product.title} className={mobileMainGalleryImageClass} />
+                renderMobilePhoto(galleryImages[0], 0)
               )}
             </div>
           )}
@@ -2553,6 +2562,26 @@ export default function ProductDetails() {
             {displayedImageDescription}
           </p>
         )}
+        <BaseModal isOpen={viewerOpen} fullscreen onClose={() => setViewerOpen(false)}
+          ariaLabel="Photos du produit" panelClassName="!max-w-none !border-0">
+          <div className="flex h-full flex-col bg-black text-white pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+            <div className="flex items-center justify-between px-3 py-1">
+              <button type="button" aria-label="Fermer les photos" className="grid h-11 w-11 place-items-center"
+                onClick={() => setViewerOpen(false)}><XMarkIcon className="h-6 w-6" /></button>
+              <span className="pr-3 text-sm tabular-nums">{safeSelectedImage + 1} / {galleryImages.length}</span>
+            </div>
+            <Swiper className="min-h-0 w-full flex-1" initialSlide={safeSelectedImage}
+              onSlideChange={swiper => selectGalleryImage(swiper.activeIndex)}>
+              {galleryImages.map((item, index) => (
+                <SwiperSlide key={index}>
+                  {item.type === 'video'
+                    ? (index === safeSelectedImage && <video src={item.src} controls playsInline preload="none" className="h-full w-full object-contain" />)
+                    : <img src={item.src} alt={`${product.title} - ${index + 1}`} className="h-full w-full object-contain" />}
+                </SwiperSlide>
+              ))}
+            </Swiper>
+          </div>
+        </BaseModal>
         {/* Thumbnail rail */}
         {galleryImages.length > 1 && (
           <div className="flex gap-1.5 overflow-x-auto px-3 py-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-t border-gray-50">
@@ -3138,7 +3167,7 @@ export default function ProductDetails() {
                     className="home-anim-fade-up flex-shrink-0 w-32 rounded border border-gray-100 bg-white overflow-hidden active:scale-[0.97] transition-transform"
                     style={{ '--home-anim-delay': `${Math.min(rpIndex, 7) * 60}ms` }}>
                     <div className="aspect-square bg-gray-50 overflow-hidden">
-                      <img src={thumbImageUrl(rp.images?.[0])} alt={rp.title} className="w-full h-full object-cover" loading="lazy" />
+                      <img src={thumbImageUrl(rp.images?.[0])} alt={rp.title} className="w-full h-full object-contain" loading="lazy" />
                     </div>
                     <div className="p-2">
                       <p className="text-[11px] font-semibold text-gray-800 line-clamp-2 mb-1">{rp.title}</p>
@@ -4607,7 +4636,7 @@ className={`h-7 w-7 ${star <= userRating
                     <img
                       src={thumbImageUrl(relatedProduct.images?.[0]) || PLACEHOLDER_IMAGE}
                       alt={relatedProduct.title}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain"
                     />
                   </div>
                   <div className="p-3">
@@ -4737,7 +4766,7 @@ className={`h-7 w-7 ${star <= userRating
                     <img
                       src={thumbImageUrl(relatedProduct.images?.[0]) || PLACEHOLDER_IMAGE}
                       alt={relatedProduct.title}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain"
                     />
                   </div>
                   <div className="p-4">
