@@ -785,6 +785,24 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
     setIsMenuOpen(false);
     setBottomBarExpanded(false);
   };
+  const toggleNotifications = () => {
+    closeNavigation();
+    setShowQuickActions(null);
+
+    if (location.pathname === '/notifications') {
+      const returnTo = location.state?.from;
+      const safeReturnTo = typeof returnTo === 'string' && returnTo.startsWith('/') && !returnTo.startsWith('//')
+        ? returnTo
+        : '/';
+      navigate(safeReturnTo, { replace: true });
+    } else {
+      navigate('/notifications', {
+        state: { from: `${location.pathname}${location.search}${location.hash}` }
+      });
+    }
+
+    triggerHaptic('light');
+  };
   if (sellingEnabled) {
     const favoriteIndex = primaryItems.findIndex((item) => item.id === 'favorites');
     if (favoriteIndex >= 0) secondaryItems.unshift(...primaryItems.splice(favoriteIndex, 1));
@@ -3740,10 +3758,12 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
             <div className="flex items-center gap-1.5 lg:hidden">
               {isMobileLayout && <CountrySelector compact />}
               {user && (
-                <Link
-                  to="/notifications"
+                <button
+                  type="button"
+                  onClick={toggleNotifications}
                   className="relative flex items-center justify-center w-10 h-10 rounded-full bg-gray-100 text-gray-500 hover:bg-orange-100 transition-all duration-200 active:scale-95"
                   aria-label={t('nav.notifications', 'Notifications')}
+                  aria-expanded={location.pathname === '/notifications'}
                 >
                   <BellIcon className="h-[18px] w-[18px]" />
                   {commentAlerts > 0 && (
@@ -3751,7 +3771,7 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
                       {commentAlerts > 99 ? '99+' : commentAlerts}
                     </span>
                   )}
-                </Link>
+                </button>
               )}
               <button
                 onClick={() => {
@@ -4495,7 +4515,10 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
 
                   <NavLink
                     to="/notifications"
-                    onClick={() => setIsMenuOpen(false)}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      toggleNotifications();
+                    }}
                     className="relative flex items-center gap-3 px-4 py-3 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 font-medium hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
                   >
                     <BellIcon className="h-5 w-5" />
@@ -4966,7 +4989,12 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                         : "text-gray-600 hover:text-[#c2410c]"
                     }`
                   }
-                  onClick={() => {
+                  onClick={(event) => {
+                    if (item.id === 'notifications') {
+                      event.preventDefault();
+                      toggleNotifications();
+                      return;
+                    }
                     setIsMenuOpen(false);
                     setBottomBarExpanded(false);
                     triggerHaptic('light');
