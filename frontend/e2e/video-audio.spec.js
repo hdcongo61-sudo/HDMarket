@@ -29,10 +29,20 @@ async function createVideo(page) {
     const recorder = new MediaRecorder(stream, { mimeType: 'video/mp4' });
     const chunks = [];
     recorder.ondataavailable = event => chunks.push(event.data);
-    await new Promise(resolve => {
-      recorder.onstop = resolve; recorder.start();
-      const draw = setInterval(() => drawing.fillRect(0, 0, 160, 120), 33);
-      setTimeout(() => { clearInterval(draw); recorder.stop(); }, 1200);
+    await new Promise((resolve, reject) => {
+      // Count from the recorder start event, not the request to start recording.
+      // A busy browser can take longer than the entire clip to start its encoder.
+      let x = 0;
+      const draw = setInterval(() => {
+        drawing.fillStyle = 'red';
+        drawing.fillRect(0, 0, 160, 120);
+        drawing.fillStyle = 'orange';
+        drawing.fillRect(x++ % 140, 40, 20, 20);
+      }, 33);
+      recorder.onstart = () => setTimeout(() => recorder.stop(), 1600);
+      recorder.onstop = () => { clearInterval(draw); resolve(); };
+      recorder.onerror = event => { clearInterval(draw); reject(event.error); };
+      recorder.start();
     });
     tone.stop(); stream.getTracks().forEach(track => track.stop()); await context.close();
     return Array.from(new Uint8Array(await new Blob(chunks, { type: 'video/mp4' }).arrayBuffer()));

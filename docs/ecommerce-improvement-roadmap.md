@@ -94,7 +94,7 @@ See [release checks and remaining risks](release-checks.md) for test results and
 
 - [x] **04.1** Review current frontend and backend dependency audits, browser tests and build logs. Record exact failures and affected packages.
 - [ ] **04.2** Apply compatible fixes individually and rerun the relevant tests, production build and audits. Document anything still blocked.
-- [ ] **04.3** Verify the deployed revision and fresh versus cached app behavior. Confirm the public site serves the expected changes after a release.
+- [ ] **04.3** (Storefront eda7d48 verified on fresh and returning visits, backend revision pending) Verify the deployed revision and fresh versus cached app behavior. Confirm the public site serves the expected changes after a release.
 
 **Done when** release checks pass or outstanding risks are explicitly documented for a release decision. A successful Git push alone does not verify deployment.
 

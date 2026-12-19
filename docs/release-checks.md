@@ -21,6 +21,13 @@ Updated Capacitor core and native platforms together, Vite, Axios, DOMPurify, Re
 - All 355 frontend unit tests passed. The initial browser run failed 29 of 62 cases. Failures included fixtures with the wrong product route parameter, obsolete step labels, payment tests skipping delivery and review, rejected HTTP payment fixtures and waits for external resources. All 62 scenarios subsequently passed across reruns in Chrome. Payment redirects use an intercepted HTTPS test host.
 - Production builds emitted warnings about ignored module directives and large vendor assets. The HEIC bundle exceeded 2 MB before gzip. Check the mobile upload experience separately before changing chunk boundaries.
 
+## Deployment observations
+
+- The storefront initially served an older entry asset and a worker versioned 1.0.0. A subsequent check on the canonical homepage verified commit eda7d48 on both fresh and returning visits. The second document came through the service worker with the same commit in its URL.
+- The backend health endpoint responded successfully without a revision. Check the backend host's deployment logs before assuming it serves the same commit.
+- GitHub Actions for eda7d48 stopped at the backend critical audit and frontend lint. The product card image size declaration now covers all layouts and frontend lint passed locally. The critical audit remains a release blocker.
+- After the last package updates, the Chrome run passed 59 cases immediately, two after a retry and failed video muting. The synthetic clip generator now measures duration from the recorder start event and draws a moving test pattern. All three video tests passed on three consecutive runs.
+
 ## Verify the deployed build
 
 Run from the frontend directory with Playwright Chromium installed or PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH pointing to Chrome.

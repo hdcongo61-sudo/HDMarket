@@ -88,6 +88,7 @@ function ProductCard({
   const impressionTrackedRef = useRef(false);
   const isMobile = useIsMobile();
   const { rapid3GActive } = useNetworkProfile();
+  const imageSizes = singleColumn ? 'calc(100vw - 16px)' : '(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw';
   // ShopProfile already decides when compact mode must be enforced.
   const useCompactMobile = Boolean(compactMobile);
   const isShopProfileCompact = Boolean(useCompactMobile && shopProfileCompact);
@@ -562,7 +563,6 @@ function ProductCard({
     const sellerName = p.user?.shopName || p.shop?.name || p.user?.name;
     const stock = Number(p.stock ?? p.quantity ?? p.availableStock ?? NaN);
     const soldOut = singleColumn && Number.isFinite(stock) && stock <= 0;
-    const imageSizes = singleColumn ? 'calc(100vw - 16px)' : '(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw';
     const primaryImageOriginal = productImages[0] || PLACEHOLDER_IMAGE;
     const primaryImage = getProductCardImageUrl(primaryImageOriginal, {
       width: singleColumn ? 840 : isListCard ? 420 : categoryListing ? 520 : 640,
