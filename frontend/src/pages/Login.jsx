@@ -464,7 +464,7 @@ export default function Login() {
                         <label htmlFor="login-password" className="text-[13.5px] font-semibold text-[#57534e] dark:text-neutral-400">
                           {copy.passwordLabel}
                         </label>
-                        <Link to="/forgot-password" className="text-[13.5px] font-bold text-[#b3480a] transition hover:text-[#f45f00] dark:text-orange-200">
+                        <Link to="/forgot-password" state={{ from }} className="text-[13.5px] font-bold text-[#b3480a] transition hover:text-[#f45f00] dark:text-orange-200">
                           {copy.forgotPassword}
                         </Link>
                       </div>

@@ -1,3 +1,4 @@
+import { watchSession } from '../utils/watchSession';
 import { disconnectPush } from '../utils/disconnectPush';
 import { setRecentViewsUser } from '../utils/recentViews';
 import React, { createContext, useEffect, useLayoutEffect, useState } from 'react';
@@ -35,18 +36,18 @@ const readPersistedUser = async () => {
     if (!token) return null;
 
     const payload = jwtDecode(token);
-    if (isJwtExpired(payload)) {
+    if (!payload.id || isJwtExpired(payload)) {
       void disconnectPush().catch(() => {});
       await storage.remove('qm_token');
       await storage.remove('qm_user');
       return null;
     }
     const stored = await storage.get('qm_user');
-    if (!payload.id) return null;
     const matches = stored && (stored.id || stored._id) &&
       (!stored.id || stored.id === payload.id) && (!stored._id || stored._id === payload.id);
     return normalizeUser({ ...(matches ? stored : {}), id: payload.id, _id: payload.id, role: payload.role, token });
   } catch {
+    void disconnectPush().catch(() => {});
     await storage.remove('qm_token');
     await storage.remove('qm_user');
     return null;
@@ -115,7 +116,10 @@ export const AuthProvider = ({ children }) => {
     setLoginPreview({ userId: userData._id || userData.id });
   };
 
+  const signingOut = React.useRef(false);
   const logout = async () => {
+    if (signingOut.current) return;
+    signingOut.current = true;
     setLoginPreview(null);
     const logoutToken = String(user?.token || '').trim();
 
@@ -160,6 +164,24 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     if (!user?.token) return undefined;
+    return watchSession({
+      token: user.token, api, readToken: () => storage.get('qm_token'),
+      expire: logout,
+      changed: () => {
+        if (signingOut.current) return;
+        setLoginPreview(null);
+        setUser(null);
+        queryClient.clear();
+        abortPendingRequests('USER_CHANGED');
+        window.location.replace('/');
+      }
+    });
+    // The watcher belongs to one bearer session.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.token]);
+
+  useEffect(() => {
+    if (!user?.token) return undefined;
     let cancelled = false;
     const fetchProfile = async () => {
       if (cancelled || !user?.token) return;
@@ -169,9 +191,7 @@ export const AuthProvider = ({ children }) => {
         updateUser(data);
       } catch (e) {
         if (cancelled) return;
-        if (e.response?.status === 401) {
-          logout();
-        } else if (
+        if (
           e.response?.status === 403 &&
           ['ACCOUNT_BLOCKED', 'ACCOUNT_INACTIVE', 'ACCOUNT_LOCKED'].includes(
             e.response?.data?.code

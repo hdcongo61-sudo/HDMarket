@@ -273,9 +273,11 @@ export const schemas = {
     email: Joi.string().email().required()
   }),
   passwordForgotPhone: Joi.object({
+    ...authCountry,
     phone: Joi.string().min(5).max(30).required()
   }),
   passwordResetPhone: Joi.object({
+    ...authCountry,
     phone: Joi.string().min(5).max(30).required(),
     verificationCode: Joi.string().min(3).max(10).required(),
     newPassword: Joi.string().min(6).max(100).required()

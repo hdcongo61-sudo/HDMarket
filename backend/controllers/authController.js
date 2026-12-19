@@ -785,6 +785,8 @@ export const sendPasswordResetCode = asyncHandler(async (req, res) => {
   res.json({ message: 'Si un compte existe, un code a été envoyé par email.' });
 });
 
+const invalidRecoveryCode = res => res.status(400).json({ message: 'Code de vérification invalide ou expiré.' });
+
 export const resetPassword = asyncHandler(async (req, res) => {
   const { email, phone, verificationCode, newPassword } = req.body || {};
   let normalizedEmail = String(email || '').toLowerCase().trim();
@@ -809,19 +811,11 @@ export const resetPassword = asyncHandler(async (req, res) => {
   }
 
   const user = await User.findOne({ email: normalizedEmail });
-  if (!user) {
-    return res.status(404).json({ message: 'Compte introuvable.' });
-  }
-  
+  if (!user) return invalidRecoveryCode(res);
   const verificationCheck = await checkVerificationCode(normalizedEmail, verificationCode, 'password_reset');
-  if (verificationCheck?.status !== 'approved') {
-    return res.status(400).json({
-      message: verificationCheck?.message || 'Code de vérification invalide.'
-    });
-  }
-  
+  if (verificationCheck?.status !== 'approved') return invalidRecoveryCode(res);
+
   user.password = newPassword;
-  user.phoneVerified = true; // Keep for backward compatibility
   user.passwordResetToken = null;
   user.passwordResetExpires = null;
   user.sessionsInvalidatedAt = new Date();
@@ -832,6 +826,20 @@ export const resetPassword = asyncHandler(async (req, res) => {
 // Phone-first password recovery: Forgot Password → Phone Number → OTP → New
 // Password. Email recovery (sendPasswordResetCode/resetPassword above)
 // remains available separately for accounts that have added an email.
+// Resolve the same stored destination on both steps. Never send an OTP to
+// a caller-provided alias when two accounts match the number.
+async function phoneRecoveryAccount({ phone, countryId, countryCode }) {
+  const { country } = await resolveCountryContext({ requestedCountry: countryId || countryCode || null, user: null });
+  const candidates = accountPhoneCandidates(phone, country.phoneCode).filter(value =>
+    /^\+\d+$/.test(value) || /^2420?[1-9]\d{7}$/.test(value) ||
+    (country.phoneCode === '+242' && /^0?[1-9]\d{7}$/.test(value)));
+  const matches = await User.find({ phone: { $in: candidates } }).limit(2);
+  if (matches.length !== 1) return null;
+  const user = matches[0];
+  const destination = normalizePhone(user.phone, '+242');
+  return destination ? { user, destination } : null;
+}
+
 export const sendPasswordResetPhoneCode = asyncHandler(async (req, res) => {
   const { phone } = req.body || {};
   if (!phone || !String(phone).trim()) {
@@ -842,17 +850,8 @@ export const sendPasswordResetPhoneCode = asyncHandler(async (req, res) => {
       message: 'Le service SMS est temporairement indisponible.'
     });
   }
-  const normalizedPhone = normalizePhone(phone);
-  if (!normalizedPhone) {
-    return res.status(400).json({ message: 'Numéro de téléphone invalide.' });
-  }
-
-  // Avoid confirming/denying account existence in the response — same
-  // privacy posture as the email flow above.
-  const user = await User.findOne({ phone: { $in: buildPhoneCandidates(phone) } }).select('_id');
-  if (user) {
-    await sendPhoneVerificationCode(normalizedPhone, 'password_reset');
-  }
+  const account = await phoneRecoveryAccount(req.body);
+  if (account) await sendPhoneVerificationCode(account.destination, 'password_reset');
   res.json({ message: 'Si un compte existe, un code a été envoyé par SMS.' });
 });
 
@@ -861,22 +860,11 @@ export const resetPasswordWithPhoneCode = asyncHandler(async (req, res) => {
   if (!phone || !String(phone).trim()) {
     return res.status(400).json({ message: 'Numéro de téléphone manquant.' });
   }
-  const normalizedPhone = normalizePhone(phone);
-  if (!normalizedPhone) {
-    return res.status(400).json({ message: 'Numéro de téléphone invalide.' });
-  }
-
-  const user = await User.findOne({ phone: { $in: buildPhoneCandidates(phone) } });
-  if (!user) {
-    return res.status(404).json({ message: 'Compte introuvable.' });
-  }
-
-  const verificationCheck = await checkPhoneVerificationCode(normalizedPhone, verificationCode, 'password_reset');
-  if (verificationCheck?.status !== 'approved') {
-    return res.status(400).json({
-      message: verificationCheck?.message || 'Code de vérification invalide.'
-    });
-  }
+  const account = await phoneRecoveryAccount(req.body);
+  if (!account) return invalidRecoveryCode(res);
+  const { user, destination } = account;
+  const verificationCheck = await checkPhoneVerificationCode(destination, verificationCode, 'password_reset');
+  if (verificationCheck?.status !== 'approved') return invalidRecoveryCode(res);
 
   user.password = newPassword;
   user.passwordResetToken = null;

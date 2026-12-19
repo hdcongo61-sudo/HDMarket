@@ -1,6 +1,8 @@
 import FormSteps from '../components/FormSteps';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { authReturnPath } from '../utils/internalPath';
+import { useCountry } from '../context/CountryContext';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeftIcon, ArrowPathIcon, EnvelopeIcon, EyeIcon, EyeSlashIcon, LockClosedIcon, PhoneIcon, ShieldCheckIcon } from '@heroicons/react/24/outline';
 import api from '../services/api';
 import { useAppSettings } from '../context/AppSettingsContext';
@@ -62,6 +64,10 @@ const strengthLabelOf = (score) => {
 export default function ForgotPassword() {
   const { language } = useAppSettings();
   const navigate = useNavigate();
+  const location = useLocation();
+  const from = authReturnPath(location.state);
+  const { country } = useCountry();
+  const countryId = country?.id || country?._id;
   const [searchParams] = useSearchParams();
   const resetToken = String(searchParams.get('token') || '').trim();
   const tokenMode = resetToken.length >= 10;
@@ -74,13 +80,13 @@ export default function ForgotPassword() {
     subtitle: isFrench
       ? 'Recevez un code par SMS puis définissez un nouveau mot de passe sécurisé.'
       : 'Receive a code by SMS, then set a new secure password.',
-    channelPhone: isFrench ? 'Téléphone' : 'PhoneIcon',
+    channelPhone: isFrench ? 'Téléphone' : 'Phone',
     channelEmail: 'Email',
     stepCode: isFrench ? 'Code' : 'Code',
     stepReset: isFrench ? 'Réinitialiser' : 'Reset',
     email: isFrench ? 'Adresse email' : 'Email address',
     emailPlaceholder: isFrench ? 'nom@email.com' : 'name@email.com',
-    phone: isFrench ? 'Numéro de téléphone' : 'PhoneIcon number',
+    phone: isFrench ? 'Numéro de téléphone' : 'Phone number',
     phonePlaceholder: isFrench ? '060000000' : '060000000',
     sendCode: isFrench ? 'Envoyer le code' : 'Send code',
     resendCode: isFrench ? 'Renvoyer le code' : 'Resend code',
@@ -180,12 +186,12 @@ export default function ForgotPassword() {
   useEffect(() => {
     if (!success) return;
     redirectTimerRef.current = setTimeout(() => {
-      navigate('/login', { replace: true });
+      navigate('/login', { replace: true, state: { from } });
     }, 1500);
     return () => {
       if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
     };
-  }, [success, navigate]);
+  }, [success, navigate, from]);
 
   const sendCode = async () => {
     const isPhoneChannel = channel === 'phone';
@@ -208,7 +214,7 @@ export default function ForgotPassword() {
       // below — without it, a backend failure also raises the raw internal
       // error text as a global toast (e.g. leaking unconfigured env var names).
       if (isPhoneChannel) {
-        await api.post('/auth/password/forgot-phone', { phone: form.phone }, { silentGlobalError: true });
+        await api.post('/auth/password/forgot-phone', { phone: form.phone, countryId }, { silentGlobalError: true });
       } else {
         await api.post('/auth/password/forgot', { email: form.email }, { silentGlobalError: true });
       }
@@ -269,7 +275,7 @@ export default function ForgotPassword() {
         });
       } else if (isPhoneChannel) {
         await api.post('/auth/password/reset-phone', {
-          phone: form.phone,
+          phone: form.phone, countryId,
           verificationCode: form.verificationCode.trim(),
           newPassword: form.newPassword
         });
@@ -306,7 +312,7 @@ export default function ForgotPassword() {
                     key: 'go-login',
                     label: copy.signInNow,
                     primary: true,
-                    onClick: () => navigate('/login', { replace: true })
+                    onClick: () => navigate('/login', { replace: true, state: { from } })
                   }
                 ]}
               />
@@ -396,6 +402,9 @@ export default function ForgotPassword() {
                       />
                       <PhoneIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
                     </div>
+                    {country?.phoneCode && <p className="text-xs text-slate-600 dark:text-slate-300">
+                      {isFrench ? 'Indicatif local' : 'Local calling code'} {country.phoneCode} · {isFrench ? 'Pour un autre pays, utilisez le numéro international avec +.' : 'For another country, use the international number with +.'}
+                    </p>}
                   </div> : null}
 
                   {!tokenMode && channel === 'email' ? <div className="space-y-1.5">
@@ -601,7 +610,7 @@ export default function ForgotPassword() {
 
                 <footer className="mt-6 border-t border-white/35 pt-4 text-sm text-slate-600 dark:text-slate-300">
                   <Link
-                    to="/login"
+                    to="/login" state={{ from }}
                     className="inline-flex items-center gap-2 font-semibold text-slate-800 hover:underline dark:text-white"
                   >
                     <ArrowLeftIcon className="h-4 w-4" />

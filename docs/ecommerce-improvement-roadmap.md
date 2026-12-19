@@ -1,6 +1,6 @@
 # HDMarket e-commerce improvement roadmap
 
-**Audit date** 19 December 2026 · **Status** In progress · **Next task** 03.1
+**Audit date** 19 December 2026 · **Status** In progress · **Next task** 04.1
 
 **Acheter facilement. Vendre rapidement. Commander en confiance.**
 
@@ -82,9 +82,9 @@ Start in `frontend/src/pages/ProductDetails.jsx`, `frontend/src/pages/Cart.jsx`,
 
 ### 03 · Login, sessions and notifications
 
-- [ ] **03.1** Correlate a rejected login reference with its private diagnostic stage. Test email, local phone numbers, international numbers, country selection and password recovery with test accounts.
-- [ ] **03.2** Verify guest cart merging, return to the intended page after login, expired sessions and logout on a shared device.
-- [ ] **03.3** Test browser and native notification delivery after logout, expiry, switching accounts and offline sign-out. Confirm another valid device still receives the correct notifications.
+- [x] **03.1** Correlate a rejected login reference with its private diagnostic stage. Test email, local phone numbers, international numbers, country selection and password recovery with test accounts.
+- [ ] **03.2** (Local tests passed, shared-device check pending) Verify guest cart merging, return to the intended page after login, expired sessions and logout on a shared device.
+- [ ] **03.3** (Session checks implemented, device verification pending) Test browser and native notification delivery after logout, expiry, switching accounts and offline sign-out. Confirm another valid device still receives the correct notifications.
 
 **Done when** valid sign-ins restore the intended journey, rejected sign-ins preserve account privacy and old sessions receive no new account-specific pushes.
 
@@ -200,3 +200,4 @@ Start in `frontend/src/components/ProductForm.jsx` and `frontend/src/components/
 | 2026-12-19 | 01.5 | In progress | Eight catalog tests cover empty results, invalid responses, timeout, 503, network loss, scoped fallback, pagination and cancellation. Still check real offline cold starts, filter retention and service worker updates on a phone. | Pending |
 | 2026-12-19 | 02.1–02.3 | Implemented | Separate Buy Now selection for guest and signed-in checkout. Verify real payment returns, delivery totals and cart persistence end to end in staging. | 39 focused tests and production build passed |
 | 2026-12-19 | 02.4 | Locally verified | Selected lines, live subtotal and browser-local saved items scoped by account and country. Chrome at 390px with mocked API verified guest checkout selection and save, reload and restore. Verify persisted orders and payment callbacks in staging. | 65 focused tests and production build passed |
+| 2026-12-19 | 03.1–03.3 | Locally verified | Synthetic login references matched private stages. Tested country-aware recovery, guest cart merging, expiry and account changes. Chrome at 390px preserved the checkout destination through recovery with mocked API responses. Check live SMS, offline sign-out, shared-device logout and push delivery on a second device in staging. | 76 focused tests and production build passed |

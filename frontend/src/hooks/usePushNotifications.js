@@ -49,6 +49,8 @@ export default function usePushNotifications(user) {
 
   useEffect(() => {
     if (!user?.token) return;
+    const controller = new AbortController();
+    const request = { signal: controller.signal };
     let active = true;
     const retryTimers = new Set();
 
@@ -81,11 +83,11 @@ export default function usePushNotifications(user) {
           }
         };
         try {
-          await api.post('/devices/register', payload);
+          await api.post('/devices/register', payload, request);
         } catch (error) {
           if (!active || ![404, 405].includes(error?.response?.status)) throw error;
           // backward-compatible fallback
-          await api.post('/users/push-tokens', payload);
+          await api.post('/users/push-tokens', payload, request);
         }
         if (debugPush) console.log('[HDMarket] Push token registered', platform);
         return true;
@@ -104,6 +106,7 @@ export default function usePushNotifications(user) {
     if (Capacitor.isNativePlatform()) {
       const register = async () => {
         const permission = await PushNotifications.checkPermissions();
+        if (!active) return;
         if (permission.receive !== 'granted') {
           const request = await PushNotifications.requestPermissions();
           if (request.receive !== 'granted') {
@@ -143,6 +146,7 @@ export default function usePushNotifications(user) {
 
       return () => {
         active = false;
+        controller.abort();
         clearRetryTimers();
         for (const listener of [registrationListener, registrationErrorListener, receivedListener, actionListener]) {
           Promise.resolve(listener).then((handle) => handle.remove()).catch(() => {});
@@ -168,6 +172,7 @@ export default function usePushNotifications(user) {
         return;
       }
 
+      if (!active) return;
       let permission = Notification.permission;
       if (permission === 'default') {
         try {
@@ -192,6 +197,7 @@ export default function usePushNotifications(user) {
         } catch {
           registration = null;
         }
+        if (!active) return;
         if (!registration) {
           registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
         }
@@ -223,6 +229,7 @@ export default function usePushNotifications(user) {
 
     return () => {
       active = false;
+      controller.abort();
       clearRetryTimers();
       const unsub = webPushUnsubscribeRef.current;
       if (typeof unsub === 'function') {
