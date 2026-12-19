@@ -484,6 +484,16 @@ const handleSearchHistoryRequest = async (request) => {
 };
 
 const handleApiRequest = async (request, event, url) => {
+  // Catalog pages manage their own country-scoped fallback. An unlabelled
+  // cached 200 here would make stale prices appear fresh after a disconnect.
+  if (request.method === 'GET' && url.pathname === '/api/products/public' &&
+      request.headers.get('x-skip-cache') === '1') {
+    try {
+      return await fetchWithTimeout(request, { cache: 'no-store' });
+    } catch {
+      return offlineJson(503, 'Connexion indisponible.');
+    }
+  }
   if (isNetworkFirstApiRequest(request, url.pathname)) {
     return handleNetworkFirstDynamicApi(request);
   }

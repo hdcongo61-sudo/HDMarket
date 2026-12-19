@@ -2,7 +2,7 @@ import ShoppingAssistant from '../components/commerce-ai/ShoppingAssistant';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { AdjustmentsHorizontalIcon, CreditCardIcon, MagnifyingGlassIcon, ShieldCheckIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import api, { isApiCanceledError } from '../services/api';
+import { isApiCanceledError } from '../services/api';
 import ProductMasonryGrid from '../components/ProductMasonryGrid';
 import ProductCardSkeleton from '../components/ProductCardSkeleton';
 import useCategories from '../hooks/useCategories';
@@ -10,7 +10,8 @@ import { recordProductView } from '../utils/recentViews';
 import { dedupeProducts, mergeProducts } from '../utils/dedupeProducts';
 import NetworkFallbackCard from '../components/ui/NetworkFallbackCard';
 import useNetworkProfile from '../hooks/useNetworkProfile';
-import { loadOfflineSnapshot, saveOfflineSnapshot } from '../utils/offlineSnapshots';
+import { readCatalogPage } from '../utils/catalogPage';
+import { useCountry } from '../context/CountryContext';
 import { readRouteViewCache, writeRouteViewCache } from '../utils/routeViewCache';
 
 const SORT_OPTIONS = [
@@ -34,7 +35,9 @@ const wholesaleOnly = searchParams.has('wholesaleOnly') && ['', 'true', '1'].inc
 const quotationOnlyParam = searchParams.get('quotationOnly') === 'true';
 const [items, setItems] = useState([]);
   const [offlineSnapshotActive, setOfflineSnapshotActive] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const { country: catalogCountry } = useCountry();
+  const countryKey = catalogCountry?.id || catalogCountry?._id || catalogCountry?.code || 'unknown';
   const [error, setError] = useState('');
   const [loadMoreError, setLoadMoreError] = useState('');
   const [sort, setSort] = useState(() => {
@@ -56,8 +59,6 @@ const [showBackToTop, setShowBackToTop] = useState(false);
   const {
     rapid3GActive,
     compactProductsPageSize,
-    shouldUseOfflineSnapshot,
-    offlineBannerText,
     rapid3GBannerText
   } = useNetworkProfile();
   const [totalPages, setTotalPages] = useState(1);
@@ -69,7 +70,9 @@ const [showBackToTop, setShowBackToTop] = useState(false);
     () =>
       [
         'products',
+        countryKey,
         isMobileView ? 'mobile' : 'desktop',
+        pageSize,
         categoryFilter || 'all',
         sort || 'new',
         searchTerm || 'none',
@@ -78,8 +81,10 @@ const [showBackToTop, setShowBackToTop] = useState(false);
         wholesaleOnly ? 'wholesale' : 'retail',
         quotationOnly ? 'quotation' : 'all-quotes'
       ].join(':'),
-    [categoryFilter, installmentOnly, wholesaleOnly, isMobileView, quotationOnly, searchTerm, shopVerified, sort]
+    [countryKey, pageSize, categoryFilter, installmentOnly, wholesaleOnly, isMobileView, quotationOnly, searchTerm, shopVerified, sort]
   );
+  const [retryVersion, setRetryVersion] = useState(0);
+  const retryProducts = useCallback(() => setRetryVersion(v => v + 1), []);
   const [activeSnapshotKey, setActiveSnapshotKey] = useState(snapshotKey);
 
   useEffect(() => {
@@ -107,7 +112,7 @@ const fetchProducts = useCallback(async (signal) => {
   // Retry buttons may pass a click event rather than an AbortSignal.
   const requestSignal = signal instanceof AbortSignal ? signal : undefined;
   if (activeSnapshotKey !== snapshotKey) return;
-  const cachedView = readRouteViewCache(snapshotKey);
+  const cachedView = navigator.onLine ? readRouteViewCache(snapshotKey) : null;
   if (cachedView && Number(cachedView.page || 1) >= page) {
     setLoading(false);
     return;
@@ -129,14 +134,14 @@ const fetchProducts = useCallback(async (signal) => {
       if (installmentOnly) params.installmentOnly = 'true';
       if (wholesaleOnly) params.wholesaleOnly = 'true';
       if (quotationOnly) params.quotationOnly = 'true';
-      const { data } = await api.get('/products/public', { params, signal: requestSignal });
+      const { data, stale } = await readCatalogPage(snapshotKey, params, requestSignal);
       if (requestSignal?.aborted) return;
       const fetchedItems = Array.isArray(data) ? data : data?.items || [];
       const paginationMeta = Array.isArray(data) ? { pages: 1 } : data?.pagination || {};
       const nextTotalPages = Math.max(1, Number(paginationMeta.pages) || 1);
       setItems((prev) => {
         const nextItems = page > 1 ? mergeProducts(prev, fetchedItems) : dedupeProducts(fetchedItems);
-        writeRouteViewCache(snapshotKey, {
+        if (!stale) writeRouteViewCache(snapshotKey, {
           items: nextItems,
           page,
           totalPages: nextTotalPages,
@@ -145,30 +150,10 @@ const fetchProducts = useCallback(async (signal) => {
         return nextItems;
       });
       setTotalPages(nextTotalPages);
-      setOfflineSnapshotActive(false);
+      setOfflineSnapshotActive(stale);
     } catch (e) {
       if (requestSignal?.aborted || isApiCanceledError(e)) {
         return;
-      }
-      if (shouldUseOfflineSnapshot) {
-        const snapshot = await loadOfflineSnapshot(snapshotKey);
-        if (requestSignal?.aborted) return;
-        if (snapshot && typeof snapshot === 'object') {
-          const snapshotItems = Array.isArray(snapshot.items) ? snapshot.items : [];
-          const snapshotTotalPages = Math.max(1, Number(snapshot.totalPages) || 1);
-          setItems(snapshotItems);
-          setTotalPages(snapshotTotalPages);
-          setOfflineSnapshotActive(true);
-          writeRouteViewCache(snapshotKey, {
-            items: snapshotItems,
-            page,
-            totalPages: snapshotTotalPages,
-            offlineSnapshotActive: true
-          });
-          setError('');
-          setLoadMoreError('');
-          return;
-        }
       }
       const message = e.response?.data?.message || e.message || 'Impossible de charger les produits.';
       if (page > 1) {
@@ -191,12 +176,11 @@ const fetchProducts = useCallback(async (signal) => {
     quotationOnly,
     isMobileView,
     pageSize,
-    shouldUseOfflineSnapshot,
     snapshotKey
   ]);
 
   useLayoutEffect(() => {
-    const cached = readRouteViewCache(snapshotKey);
+    const cached = navigator.onLine ? readRouteViewCache(snapshotKey) : null;
     const nextPage = Math.max(1, Number(cached?.page || 1));
     initialPageRef.current = nextPage;
     setItems(Array.isArray(cached?.items) ? cached.items : []);
@@ -205,7 +189,7 @@ const fetchProducts = useCallback(async (signal) => {
     setOfflineSnapshotActive(Boolean(cached?.offlineSnapshotActive));
     setError('');
     setLoadMoreError('');
-    setLoading(false);
+    setLoading(!cached);
     setActiveSnapshotKey(snapshotKey);
   }, [snapshotKey]);
 
@@ -303,17 +287,13 @@ const fetchProducts = useCallback(async (signal) => {
     const controller = new AbortController();
     fetchProducts(controller.signal);
     return () => controller.abort();
-  }, [fetchProducts]);
+  }, [fetchProducts, retryVersion]);
 
   useEffect(() => {
-    if (activeSnapshotKey !== snapshotKey) return;
-    if (!items.length) return;
-    if (shouldUseOfflineSnapshot) return;
-    saveOfflineSnapshot(snapshotKey, {
-      items,
-      totalPages
-    });
-  }, [activeSnapshotKey, items, shouldUseOfflineSnapshot, snapshotKey, totalPages]);
+    if (loading || !(offlineSnapshotActive || error || loadMoreError)) return;
+    window.addEventListener('online', retryProducts);
+    return () => window.removeEventListener('online', retryProducts);
+  }, [loading, offlineSnapshotActive, error, loadMoreError, retryProducts]);
 
   const handleSearchSubmit = (event) => {
     event.preventDefault();
@@ -422,9 +402,9 @@ const fetchProducts = useCallback(async (signal) => {
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex min-w-0 items-baseline gap-2">
               <h1 className="text-xl font-black leading-tight sm:text-2xl">Tous les produits</h1>
-              <span className="text-xs font-bold text-white/80">
+              {!loading && !error && <span className="text-xs font-bold text-white/80">
                 {items.length} affiché{items.length > 1 ? 's' : ''}
-              </span>
+              </span>}
             </div>
             <form onSubmit={handleSearchSubmit} className="w-full lg:max-w-xl">
               <div className="hd-products-search flex items-center gap-2 rounded-full bg-white px-3 py-1">
@@ -467,7 +447,11 @@ const fetchProducts = useCallback(async (signal) => {
             }`}
           >
             <p className="font-semibold">
-              {offlineSnapshotActive ? offlineBannerText : rapid3GBannerText}
+              {offlineSnapshotActive ? (
+                <>Produits enregistrés. Les prix et les stocks peuvent avoir changé.
+                  <button type="button" disabled={loading} className="ml-2 min-h-11 font-bold underline" onClick={retryProducts}>Actualiser</button>
+                </>
+              ) : rapid3GBannerText}
             </p>
           </section>
         )}
@@ -559,13 +543,13 @@ const fetchProducts = useCallback(async (signal) => {
           <NetworkFallbackCard
             title="Impossible de charger les produits"
             message={error}
-            onRetry={fetchProducts}
+            onRetry={retryProducts}
             retryLabel="Réessayer"
             refreshLabel="Actualiser la page"
           />
         )}
 
-        {loading && items.length === 0 ? (
+        {error && !items.length ? null : loading && items.length === 0 ? (
           <ProductCardSkeleton count={10} viewMode="masonry" homeFeed />
         ) : items.length ? (
           <>
@@ -580,7 +564,7 @@ const fetchProducts = useCallback(async (signal) => {
                 <p className="text-sm text-amber-800">{loadMoreError}</p>
                 <button
                   type="button"
-                  onClick={fetchProducts}
+                  onClick={retryProducts}
                   className="mt-2 inline-flex items-center rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-900 active:scale-95"
                 >
                   Réessayer

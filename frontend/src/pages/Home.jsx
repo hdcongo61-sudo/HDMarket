@@ -25,7 +25,9 @@ import { useAppSettings } from "../context/AppSettingsContext";
 import useServiceAvailability from '../hooks/useServiceAvailability';
 import BaseModal, { ModalBody, ModalHeader } from "../components/modals/BaseModal";
 import useNetworkProfile from "../hooks/useNetworkProfile";
-import { loadOfflineSnapshot, saveOfflineSnapshot } from "../utils/offlineSnapshots";
+import { readCatalogPage } from '../utils/catalogPage';
+import { mergeProducts } from '../utils/dedupeProducts';
+import { useCountry } from '../context/CountryContext';
 import { readRouteViewCache, writeRouteViewCache } from "../utils/routeViewCache";
 import { subscribeToSettingsRefresh } from '../utils/settingsRefresh';
 import {
@@ -333,7 +335,9 @@ export default function Home() {
   const [isCategoryModalOpen, setCategoryModalOpen] = useState(false);
   const [selectedGroup, setSelectedGroup] = useState(null);
   const [totalPages, setTotalPages] = useState(1);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const { country: catalogCountry } = useCountry();
+  const countryKey = catalogCountry?.id || catalogCountry?._id || catalogCountry?.code || 'unknown';
   const [productsError, setProductsError] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
   const pageParam = Number(searchParams.get('page'));
@@ -414,8 +418,6 @@ const {
   rapid3GActive,
   compactProductsPageSize,
   compactSecondaryLimit,
-  shouldUseOfflineSnapshot,
-  offlineBannerText,
   rapid3GBannerText
 } = useNetworkProfile();
 const cityList = useMemo(
@@ -517,6 +519,7 @@ const homeSnapshotKey = useMemo(
   () =>
     [
       'home',
+      countryKey,
       isMobileView ? 'mobile' : 'desktop',
       effectiveUserCity || 'all',
       category || 'all',
@@ -526,6 +529,7 @@ const homeSnapshotKey = useMemo(
       `limit-${primaryPageLimit}`
     ].join(':'),
   [
+    countryKey,
     category,
     effectiveUserCity,
     installmentOnlyFilter,
@@ -571,8 +575,8 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
   const loadProducts = useCallback(async () => {
     // Skip the network round-trip when the cached view already covers this
     // page (e.g. coming back from a product): the list is already rendered.
-    const cachedView = readRouteViewCache(homeSnapshotKey);
-    if (cachedView && Number(cachedView.page || 0) >= page) {
+    const cachedView = navigator.onLine ? readRouteViewCache(homeSnapshotKey) : null;
+    if (cachedView && (isMobileView ? Number(cachedView.page) >= page : Number(cachedView.page) === page)) {
       productsNextCursorRef.current = String(cachedView.nextCursor || '');
       setLoading(false);
       return;
@@ -583,8 +587,8 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     homeProductsAbortRef.current = controller;
     setLoading(true);
+    setProductsError('');
     if (page <= 1) {
-      setProductsError('');
       productsNextCursorRef.current = '';
     }
     try {
@@ -609,10 +613,7 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
       if (nearMeOnlyFilter && hasUserCity) {
         requestParams.nearMe = true;
       }
-      const { data } = await api.get("/products/public", {
-        params: requestParams,
-        signal: controller?.signal
-      });
+      const { data, stale } = await readCatalogPage(homeSnapshotKey, requestParams, controller?.signal);
       if (controller && homeProductsAbortRef.current !== controller) return;
       const fetchedItems = Array.isArray(data) ? data : data.items || [];
       const pages = Array.isArray(data) ? 1 : data.pagination?.pages || 1;
@@ -622,8 +623,8 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
       const nextCursor = String(data?.pagination?.nextCursor || data?.nextCursor || '');
       const nextTotalPages = nextCursor && isMobileView ? Math.max(page + 1, pages) : pages;
       setItems((prev) => {
-        const nextItems = isMobileView && page > 1 ? [...prev, ...fetchedItems] : fetchedItems;
-        writeRouteViewCache(homeSnapshotKey, {
+        const nextItems = mergeProducts(isMobileView && page > 1 ? prev : [], fetchedItems);
+        if (!stale) writeRouteViewCache(homeSnapshotKey, {
           items: nextItems,
           page,
           totalPages: nextTotalPages,
@@ -635,33 +636,12 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
       productsNextCursorRef.current = nextCursor;
       setTotalPages(nextTotalPages);
       setTotalProducts(total);
-      setOfflineSnapshotActive(false);
+      setOfflineSnapshotActive(stale);
     } catch (error) {
       if (isApiCanceledError(error)) {
         return;
       }
       if (controller?.signal?.aborted) return;
-      if (shouldUseOfflineSnapshot) {
-        const snapshot = await loadOfflineSnapshot(homeSnapshotKey);
-        if (snapshot && typeof snapshot === 'object') {
-          const snapshotItems = Array.isArray(snapshot.items) ? snapshot.items : [];
-          const snapshotTotalPages = Math.max(1, Number(snapshot.totalPages) || 1);
-          const snapshotTotalProducts = Number(snapshot.totalProducts) || 0;
-          setItems(snapshotItems);
-          setTotalPages(snapshotTotalPages);
-          setTotalProducts(snapshotTotalProducts);
-          writeRouteViewCache(homeSnapshotKey, {
-            items: snapshotItems,
-            page,
-            totalPages: snapshotTotalPages,
-            totalProducts: snapshotTotalProducts,
-            nextCursor: ''
-          });
-          setOfflineSnapshotActive(true);
-          setProductsError('');
-          return;
-        }
-      }
       const slowNetworkMessage = 'Chargement prolongé. Réessayez dans un instant.';
       setProductsError(slowNetworkMessage);
     } finally {
@@ -679,7 +659,6 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
     isMobileView,
     effectiveUserCity,
     primaryPageLimit,
-    shouldUseOfflineSnapshot,
     homeSnapshotKey
   ]);
 
@@ -938,8 +917,16 @@ const loadDiscountProducts = async () => {
   // the previous content instantly instead of a loading state, which also
   // lets scroll restoration land at the right position.
   useLayoutEffect(() => {
-    const cached = readRouteViewCache(homeSnapshotKey);
-    if (!cached) return;
+    const cached = navigator.onLine ? readRouteViewCache(homeSnapshotKey) : null;
+    setOfflineSnapshotActive(false);
+    if (!cached) {
+      setItems([]);
+      setTotalProducts(0);
+      setTotalPages(1);
+      setProductsError('');
+      setLoading(true);
+      return;
+    }
     setItems(Array.isArray(cached.items) ? cached.items : []);
     setTotalPages(Math.max(1, Number(cached.totalPages) || 1));
     setTotalProducts(Number(cached.totalProducts) || 0);
@@ -952,6 +939,13 @@ const loadDiscountProducts = async () => {
     initialPageRef.current = 1;
     setPage((prev) => (prev === 1 ? prev : 1));
   }, [sort, category, installmentOnlyFilter, nearMeOnlyFilter]);
+
+  useEffect(() => {
+    if (loading || !(offlineSnapshotActive || productsError)) return;
+    const retry = () => loadProducts();
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [loading, offlineSnapshotActive, productsError, loadProducts]);
 
   useEffect(() => {
     loadProducts();
@@ -1231,16 +1225,6 @@ const loadDiscountProducts = async () => {
     }, 1000);
     return () => clearInterval(timer);
   }, [flashDeals.length]);
-
-  useEffect(() => {
-    if (!items.length) return;
-    if (shouldUseOfflineSnapshot) return;
-    saveOfflineSnapshot(homeSnapshotKey, {
-      items,
-      totalPages,
-      totalProducts
-    });
-  }, [homeSnapshotKey, items, shouldUseOfflineSnapshot, totalPages, totalProducts]);
 
   const cityHighlights = highlights.cityHighlights || {};
   const installmentSectionProducts = useMemo(
@@ -1663,7 +1647,7 @@ const loadDiscountProducts = async () => {
             </Link>
           </div>
 
-          {productsError ? (
+          {productsError && !items.length ? (
             <NetworkFallbackCard
               title="Impossible de charger les produits"
               message={productsError}
@@ -1898,7 +1882,9 @@ const loadDiscountProducts = async () => {
             <div>
               <h2 className="text-xl font-bold text-gray-900">
                 Tous les produits
-                <span className="text-sm font-normal text-gray-500 ml-2">({formatCount(totalProducts)})</span>
+                {!loading && !productsError && !offlineSnapshotActive && (
+                  <span className="text-sm font-normal text-gray-500 ml-2">({formatCount(totalProducts)})</span>
+                )}
               </h2>
               {hasUserCity && (
                 <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-neutral-50 px-2 py-0.5 text-[11px] font-semibold text-neutral-700">
@@ -1962,7 +1948,7 @@ const loadDiscountProducts = async () => {
           </div>
 
           {/* Product grid - 4-5 columns */}
-          {productsError ? (
+          {productsError && !items.length ? (
             <NetworkFallbackCard
               title="Impossible de charger les produits"
               message={productsError}
@@ -2933,7 +2919,7 @@ const loadDiscountProducts = async () => {
             <div><p className="mb-1 text-xs font-bold uppercase tracking-widest text-orange-700 dark:text-orange-300">À découvrir</p><h2 id="desktop-discovery-title" className="text-2xl font-bold tracking-tight">Pour vous</h2><p className="mt-1 text-sm text-neutral-500">{discoveryHint}</p></div>
             <Link to="/products" className="inline-flex min-h-11 items-center gap-1 text-sm font-bold text-orange-700 dark:text-orange-300">Tout voir <ChevronRightIcon className="h-4 w-4" /></Link>
           </div>
-          {productsError ? <NetworkFallbackCard title="Impossible de charger les produits" message={productsError} onRetry={loadProducts} retryLabel="Réessayer" refreshLabel="Actualiser la page" />
+          {productsError && !items.length ? <NetworkFallbackCard title="Impossible de charger les produits" message={productsError} onRetry={loadProducts} retryLabel="Réessayer" refreshLabel="Actualiser la page" />
             : loading && !items.length ? <ProductCardSkeleton count={12} homeFeed className="grid grid-cols-4 gap-4 xl:grid-cols-6" />
             : items.length ? <div className="grid grid-cols-4 gap-4 xl:grid-cols-6">{discovery.items.map(product => <ProductCard key={product._id} p={product} productLink={buildHomeProductLink(product)} homeFeed />)}</div>
             : <div className="rounded-xl bg-neutral-50 p-8 text-center text-sm text-neutral-500 dark:bg-neutral-900">Aucun produit disponible pour le moment. <Link to="/products" className="font-semibold text-orange-700">Explorer le catalogue</Link></div>}
@@ -3574,6 +3560,9 @@ const loadDiscountProducts = async () => {
 
   return (
     <div className="hd-commerce-shell min-h-screen">
+      {productsError && items.length > 0 && (
+        <NetworkFallbackCard title="Chargement interrompu" message={productsError} onRetry={loadProducts} />
+      )}
       {(offlineSnapshotActive || rapid3GActive) && (
         <div className="mx-auto max-w-7xl px-2 pt-3 sm:px-4 lg:px-8">
           <section
@@ -3584,7 +3573,11 @@ const loadDiscountProducts = async () => {
             }`}
           >
             <p className="font-semibold">
-              {offlineSnapshotActive ? offlineBannerText : rapid3GBannerText}
+              {offlineSnapshotActive ? (
+                <>Produits enregistrés. Les prix et les stocks peuvent avoir changé.
+                  <button type="button" disabled={loading} className="ml-2 min-h-11 font-bold underline" onClick={loadProducts}>Actualiser</button>
+                </>
+              ) : rapid3GBannerText}
             </p>
           </section>
         </div>
