@@ -83,7 +83,7 @@ export default function Footer() {
   ];
 
   return (
-    <footer className="border-t-4 border-[var(--hd-accent)] bg-neutral-950 text-white">
+    <footer className="mt-3 border-t-4 border-[var(--hd-accent)] bg-neutral-950 text-white">
       <div className="mx-auto w-full max-w-5xl px-5 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] pt-6 md:px-6 md:pb-10 md:pt-10 lg:px-8">
         <div className="md:hidden">
           <Link
