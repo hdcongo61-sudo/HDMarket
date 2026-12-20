@@ -53,15 +53,19 @@ import useIsMobile from "../hooks/useIsMobile";
 import useNetworkProfile from "../hooks/useNetworkProfile";
 import { loadOfflineSnapshot, saveOfflineSnapshot } from "../utils/offlineSnapshots";
 import { Swiper, SwiperSlide } from "swiper/react";
-import { Pagination } from "swiper/modules";
 import { motion, AnimatePresence } from "framer-motion";
 import "swiper/css";
-import "swiper/css/pagination";
 import { appAlert, appConfirm } from "../utils/appDialog";
 import SelectedAttributesList from "../components/orders/SelectedAttributesList";
 import QuotationRequestModal from "../components/quotations/QuotationRequestModal";
 
 const PRODUCT_DETAILS_SNAPSHOT_MAX_AGE_MS = 1000 * 60 * 15;
+
+const freshProductRequest = {
+  silentGlobalError: true,
+  skipCache: true,
+  headers: { 'x-skip-cache': '1' }
+};
 
 export default function ProductDetails() {
   const { slug } = useParams();
@@ -645,13 +649,13 @@ export default function ProductDetails() {
         let data;
         console.debug("Loading product", { slug });
         try {
-          const response = await api.get(`/products/public/${slug}`, { silentGlobalError: true });
+          const response = await api.get(`/products/public/${slug}`, freshProductRequest);
           data = response.data;
         } catch (publicError) {
           const status = publicError?.response?.status;
           if (status === 404 && user) {
             try {
-              const response = await api.get(`/products/${slug}`, { silentGlobalError: true });
+              const response = await api.get(`/products/${slug}`, freshProductRequest);
               data = response.data;
             } catch (privateError) {
               if (privateError?.response?.status === 401) {
@@ -778,6 +782,46 @@ export default function ProductDetails() {
       active = false;
     };
   }, [slug, user?._id, authLoading, handleSessionExpired, productSnapshotKey, rapid3GActive, shouldUseOfflineSnapshot]);
+
+  // Revalidate the gallery on return without resetting the buyer's selections.
+  useEffect(() => {
+    if (!slug || !product?._id || loading) return;
+    const controller = new AbortController();
+    let pending = false;
+    const refreshPhotos = async () => {
+      if (pending || document.hidden || !navigator.onLine) return;
+      pending = true;
+      try {
+        const { data } = await api.get(`/products/public/${slug}`, {
+          ...freshProductRequest,
+          signal: controller.signal
+        });
+        if (controller.signal.aborted || !Array.isArray(data?.images)) return;
+        setProduct(current => {
+          if (current?._id !== data._id || Date.parse(current.updatedAt) > Date.parse(data.updatedAt)) return current;
+          return {
+            ...current,
+            images: data.images,
+            imageDescriptions: data.imageDescriptions,
+            video: data.video
+          };
+        });
+      } catch {
+        // Keep the last usable gallery while offline or if the listing is private.
+      } finally {
+        pending = false;
+      }
+    };
+    window.addEventListener('focus', refreshPhotos);
+    window.addEventListener('online', refreshPhotos);
+    document.addEventListener('visibilitychange', refreshPhotos);
+    return () => {
+      controller.abort();
+      window.removeEventListener('focus', refreshPhotos);
+      window.removeEventListener('online', refreshPhotos);
+      document.removeEventListener('visibilitychange', refreshPhotos);
+    };
+  }, [slug, product?._id, loading]);
 
   useEffect(() => {
     if (!product?._id) return;
@@ -2042,6 +2086,7 @@ export default function ProductDetails() {
     const items = cleaned.slice(0, 10).map((item) => ({
       type: 'image',
       src: fittedImageUrl(item.src),
+      thumbnail: thumbImageUrl(item.src),
       description: item.description
     }));
     if (product?.video && String(product.video).trim()) {
@@ -2101,31 +2146,24 @@ export default function ProductDetails() {
   ) : null;
   const hasMultipleGalleryImages = galleryImages.length > 1;
   const [viewerOpen, setViewerOpen] = useState(false);
-  // Slides can finish loading in any order, including before their first swipe.
-  const [mediaRatios, setMediaRatios] = useState({});
-  const measureMedia = (src, media) => {
-    const width = media.naturalWidth || media.videoWidth;
-    const height = media.naturalHeight || media.videoHeight;
-    if (!width || !height) return;
-    const ratio = width / height;
-    setMediaRatios(previous => previous[src] === ratio ? previous : { ...previous, [src]: ratio });
+  // Keep slide widths stable. Swiper measures the active slide's intrinsic height.
+  const refreshGalleryHeight = (event) => {
+    const swiper = mobileGallerySwiperRef.current;
+    if (swiper && !swiper.destroyed && swiper.slides[swiper.activeIndex]?.contains(event.currentTarget)) {
+      swiper.updateAutoHeight(0);
+    }
   };
-  const aspectRatio = mediaRatios[displayedImage] || 1;
-  const galleryFrame = {
-    aspectRatio,
-    maxWidth: (80 * aspectRatio) + 'svh',
-    marginInline: 'auto'
-  };
-  const mobileMainGalleryImageClass = "h-full w-full object-contain bg-white";
+  const galleryMediaClass = "block w-full h-auto max-h-[80svh] object-contain bg-white [aspect-ratio:auto_4/5]";
   const renderMobilePhoto = (item, index) => (
-    <button type="button" className="block h-full w-full cursor-zoom-in"
+    <button type="button" className="block w-full cursor-zoom-in"
       aria-label={`Agrandir la photo ${index + 1}`} onClick={() => setViewerOpen(true)}>
       <img src={item?.src || PLACEHOLDER_IMAGE} alt={`${product.title} - ${index + 1}`}
-        onLoad={event => measureMedia(item?.src, event.currentTarget)}
-        className={mobileMainGalleryImageClass} />
+        loading={Math.abs(index - safeSelectedImage) <= 1 ? 'eager' : 'lazy'}
+        fetchpriority={index === safeSelectedImage ? 'high' : 'low'}
+        onLoad={refreshGalleryHeight}
+        className={galleryMediaClass} />
     </button>
   );
-  const desktopMainGalleryImageClass = "h-full w-full object-contain bg-white";
   const desktopGalleryLayoutClass = hasMultipleGalleryImages
     ? "grid gap-3 lg:grid-cols-[84px_minmax(0,1fr)]"
     : "grid gap-0";
@@ -2287,7 +2325,7 @@ export default function ProductDetails() {
       return (
         <div className="min-h-screen bg-gray-50">
           <div className="animate-pulse">
-            <div className="relative w-full aspect-square bg-gray-200 overflow-hidden">
+            <div className="relative w-full aspect-[4/5] bg-gray-200 overflow-hidden">
               <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/40 to-transparent motion-safe:animate-[shimmer_1.4s_infinite]" />
             </div>
             <div className="p-4 space-y-3">
@@ -2322,7 +2360,7 @@ export default function ProductDetails() {
             </div>
             <div className="grid lg:grid-cols-2 gap-8">
               <div className="space-y-4">
-                <div className="aspect-square bg-gray-300 rounded-2xl"></div>
+                <div className="aspect-[4/5] bg-gray-300 rounded-2xl"></div>
                 <div className="grid grid-cols-4 gap-2">
                   {[1, 2, 3, 4].map(i => (
                     <div key={i} className="aspect-square bg-gray-300 rounded-xl"></div>
@@ -2499,22 +2537,21 @@ export default function ProductDetails() {
         <div className="relative overflow-hidden bg-white">
           {galleryImages.length > 1 ? (
             <Swiper
-              modules={[Pagination]}
-              pagination={{ clickable: true }}
+              autoHeight
+              initialSlide={safeSelectedImage}
               onSwiper={(swiper) => { mobileGallerySwiperRef.current = swiper; }}
               spaceBetween={0}
               slidesPerView={1}
               onSlideChange={(swiper) => selectGalleryImage(swiper.activeIndex)}
               className="w-full"
-              style={galleryFrame}
             >
               {galleryImages.map((item, index) => (
                 <SwiperSlide key={item.src || index}>
                   {item.type === 'video' ? (
                     <video src={item.src} controls playsInline preload="metadata"
-                  onLoadedMetadata={event => measureMedia(item.src, event.currentTarget)}
+                      onLoadedMetadata={refreshGalleryHeight}
                       poster={galleryImages.find((g) => g.type === 'image')?.src}
-                      className={mobileMainGalleryImageClass} onClick={(e) => e.stopPropagation()} />
+                      className={galleryMediaClass} onClick={(e) => e.stopPropagation()} />
                   ) : (
                     renderMobilePhoto(item, index)
                   )}
@@ -2522,11 +2559,10 @@ export default function ProductDetails() {
               ))}
             </Swiper>
           ) : (
-            <div className="w-full bg-white" style={galleryFrame}>
+            <div className="w-full bg-white">
               {galleryImages[0]?.type === 'video' ? (
                 <video src={galleryImages[0].src} controls playsInline preload="metadata"
-                  onLoadedMetadata={event => measureMedia(galleryImages[0].src, event.currentTarget)}
-                  className={mobileMainGalleryImageClass} onClick={(e) => e.stopPropagation()} />
+                  className={galleryMediaClass} onClick={(e) => e.stopPropagation()} />
               ) : (
                 renderMobilePhoto(galleryImages[0], 0)
               )}
@@ -2588,7 +2624,7 @@ export default function ProductDetails() {
                 <SwiperSlide key={index}>
                   {item.type === 'video'
                     ? (index === safeSelectedImage && <video src={item.src} controls playsInline preload="none" className="h-full w-full object-contain" />)
-                    : <img src={item.src} alt={`${product.title} - ${index + 1}`} className="h-full w-full object-contain" />}
+                    : <img loading="lazy" src={item.src} alt={`${product.title} - ${index + 1}`} className="h-full w-full object-contain" />}
                 </SwiperSlide>
               ))}
             </Swiper>
@@ -2602,7 +2638,7 @@ export default function ProductDetails() {
                 aria-label={`Afficher ${item.type === 'video' ? 'la vidéo' : 'la photo'} ${index + 1} de ${product.title}`}
                 aria-pressed={selectedImage === index}
                 onClick={() => selectGalleryImage(index)}
-                className={`relative h-14 w-14 flex-shrink-0 overflow-hidden rounded border-2 transition-all ${selectedImage === index ? 'border-[#FF5000]' : 'border-transparent opacity-55 hover:opacity-80'}`}>
+                className={`relative h-14 min-w-11 max-w-28 flex-shrink-0 overflow-hidden rounded-md border-2 transition-colors ${selectedImage === index ? 'border-[#FF5000]' : 'border-transparent opacity-55 hover:opacity-80'}`}>
                 {item.type === 'video' ? (
                   <>
                     <img src={galleryImages.find((g) => g.type === 'image')?.src || ''} alt="Vidéo" className="h-full w-full object-contain bg-white" loading="lazy" />
@@ -2611,7 +2647,7 @@ export default function ProductDetails() {
                     </span>
                   </>
                 ) : (
-                  <img src={item.src} alt="" className="h-full w-full object-contain bg-white" loading="lazy" />
+                  <img src={item.thumbnail} alt="" className="h-full w-auto object-contain bg-white" loading="lazy" />
                 )}
               </button>
             ))}
@@ -3178,8 +3214,8 @@ export default function ProductDetails() {
                   <Link key={rp._id} to={buildProductPath(rp)} {...externalLinkProps}
                     className="home-anim-fade-up flex-shrink-0 w-32 rounded border border-gray-100 bg-white overflow-hidden active:scale-[0.97] transition-transform"
                     style={{ '--home-anim-delay': `${Math.min(rpIndex, 7) * 60}ms` }}>
-                    <div className="aspect-square bg-gray-50 overflow-hidden">
-                      <img src={thumbImageUrl(rp.images?.[0])} alt={rp.title} className="w-full h-full object-contain" loading="lazy" />
+                    <div className="bg-gray-50 overflow-hidden">
+                      <img src={thumbImageUrl(rp.images?.[0])} alt={rp.title} className="w-full h-auto max-h-52 object-contain [aspect-ratio:auto_4/5]" loading="lazy" />
                     </div>
                     <div className="p-2">
                       <p className="text-[11px] font-semibold text-gray-800 line-clamp-2 mb-1">{rp.title}</p>
@@ -3637,7 +3673,7 @@ export default function ProductDetails() {
                             </span>
                           </>
                         ) : (
-                          <img src={item.src} alt={`${product.title} - Image ${index + 1}`} className="h-full w-full object-contain" />
+                          <img loading="lazy" src={item.thumbnail} alt={`${product.title} - Image ${index + 1}`} className="h-full w-full object-contain" />
                         )}
                       </button>
                     ))}
@@ -3645,16 +3681,12 @@ export default function ProductDetails() {
                 )}
 
                 <div className={`order-1 relative group ${hasMultipleGalleryImages ? 'lg:order-2' : ''}`}>
-                  <div
-                    className={desktopMainFrameClass}
-                    style={galleryFrame}
-                  >
+                  <div className={desktopMainFrameClass}>
                     <AnimatePresence mode="popLayout">
                       {isDisplayedVideo ? (
                         <motion.video
                           key={`video-${selectedImage}`}
                           src={displayedVideoSrc}
-                          onLoadedMetadata={event => measureMedia(displayedVideoSrc, event.currentTarget)}
                           controls
                           playsInline
                           preload="metadata"
@@ -3663,20 +3695,19 @@ export default function ProductDetails() {
                           animate={{ opacity: 1, filter: "blur(0px)" }}
                           exit={{ opacity: 0, filter: "blur(4px)" }}
                           transition={{ duration: 0.35, ease: "easeOut" }}
-                          className={desktopMainGalleryImageClass}
+                          className={galleryMediaClass}
                           onClick={(e) => e.stopPropagation()}
                         />
                       ) : (
                         <motion.img
-                          key={selectedImage}
+                          key={displayedImage}
                           src={displayedImage}
-                          onLoad={event => measureMedia(displayedImage, event.currentTarget)}
                           alt={product?.title || 'Produit'}
                           initial={{ opacity: 0, filter: "blur(4px)" }}
                           animate={{ opacity: 1, filter: "blur(0px)" }}
                           exit={{ opacity: 0, filter: "blur(4px)" }}
                           transition={{ duration: 0.35, ease: "easeOut" }}
-                          className={desktopMainGalleryImageClass}
+                          className={galleryMediaClass}
                         />
                       )}
                     </AnimatePresence>
@@ -4647,11 +4678,12 @@ className={`h-7 w-7 ${star <= userRating
                   {...externalLinkProps}
                   className="group overflow-hidden rounded-2xl border border-gray-200 bg-white transition-all hover:shadow-sm hover:border-neutral-300"
                 >
-                  <div className="aspect-square bg-gray-100 dark:bg-neutral-800 overflow-hidden">
+                  <div className="bg-gray-100 dark:bg-neutral-800 overflow-hidden">
                     <img
                       src={thumbImageUrl(relatedProduct.images?.[0]) || PLACEHOLDER_IMAGE}
                       alt={relatedProduct.title}
-                      className="w-full h-full object-contain"
+                      loading="lazy"
+                      className="w-full h-auto max-h-96 object-contain [aspect-ratio:auto_4/5]"
                     />
                   </div>
                   <div className="p-3">
@@ -4777,11 +4809,12 @@ className={`h-7 w-7 ${star <= userRating
                   className="home-anim-fade-up group block bg-white rounded-2xl border border-gray-200 overflow-hidden hover:shadow-sm hover:border-neutral-300 transition-all hover:-translate-y-1"
                   style={{ '--home-anim-delay': `${Math.min(relatedIndex, 7) * 60}ms` }}
                 >
-                  <div className="aspect-square bg-gray-100 dark:bg-neutral-800 overflow-hidden">
+                  <div className="bg-gray-100 dark:bg-neutral-800 overflow-hidden">
                     <img
                       src={thumbImageUrl(relatedProduct.images?.[0]) || PLACEHOLDER_IMAGE}
                       alt={relatedProduct.title}
-                      className="w-full h-full object-contain"
+                      loading="lazy"
+                      className="w-full h-auto max-h-96 object-contain [aspect-ratio:auto_4/5]"
                     />
                   </div>
                   <div className="p-4">
@@ -5506,11 +5539,12 @@ function RelatedProducts({ relatedProducts, product }) {
             {...externalLinkProps}
             className="group block bg-white rounded-2xl border border-gray-200 overflow-hidden hover:shadow-sm hover:border-neutral-300 transition-all hover:-translate-y-1"
           >
-            <div className="aspect-square bg-gray-100 dark:bg-neutral-800 overflow-hidden">
+            <div className="bg-gray-100 dark:bg-neutral-800 overflow-hidden">
               <img
                 src={relatedProduct.images?.[0] || PLACEHOLDER_IMAGE}
                 alt={relatedProduct.title}
-                className="w-full h-full object-cover"
+                loading="lazy"
+                className="w-full h-auto max-h-96 object-contain [aspect-ratio:auto_4/5]"
               />
             </div>
             <div className="p-4">

@@ -115,7 +115,10 @@ router.post(
   validate(schemas.identifierParam, 'params'),
   registerPublicProductView
 );
-router.get('/public/:id', cacheMiddleware({ ttl: 300000 }), getPublicProductById);
+router.get('/public/:id', cacheMiddleware({
+  ttl: 300000,
+  skipCache: (req) => req.headers['x-skip-cache'] === '1'
+}), getPublicProductById);
 router.post('/public/:id/whatsapp-click', validate(schemas.identifierParam, 'params'), registerWhatsappClick);
 
 // Détail protégé si non approuvé

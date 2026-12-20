@@ -89,6 +89,8 @@ const isTruthyFlag = (value) => {
   return false;
 };
 
+const NotificationPage = React.lazy(() => import('../pages/NotificationPage'));
+
 export default function Navbar({ hideMobileTabBar = false, pageSearch = false, home = false }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -101,6 +103,38 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
   // overlapped the video actions (Ajouter/Acheter) at the bottom.
   const isProductVideosRoute = location.pathname.startsWith('/videos');
   const { user, logout } = useContext(AuthContext);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const navigationRef = useRef(null);
+  const notificationPanelRef = useRef(null);
+  const onNotificationsRoute = location.pathname === '/notifications';
+
+  useEffect(() => {
+    setNotificationsOpen(false);
+  }, [location.key, user?._id]);
+
+  React.useLayoutEffect(() => {
+    if (!notificationsOpen) return;
+    const nav = navigationRef.current;
+    const panel = notificationPanelRef.current;
+    if (!nav || !panel) return;
+    const main = document.getElementById('main-content');
+    const wasInert = main?.inert;
+    if (main) main.inert = true;
+    const positionPanel = () => { panel.style.top = `${nav.offsetHeight}px`; };
+    positionPanel();
+    const observer = new ResizeObserver(positionPanel);
+    observer.observe(nav);
+    const closeOnEscape = event => {
+      if (event.key === 'Escape') setNotificationsOpen(false);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('keydown', closeOnEscape);
+      if (main) main.inert = wasInert;
+    };
+  }, [notificationsOpen]);
+
   const { categoryGroups } = useCategories();
   const { t, cities, isFeatureEnabled, getRuntimeValue, app, ui } = useAppSettings();
   const aiRecommendationsEnabled = isFeatureEnabled('enable_ai_recommendations', {
@@ -614,7 +648,7 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const body = document.body;
-    if (isMenuOpen || isSearchFullScreen) {
+    if (isMenuOpen || isSearchFullScreen || notificationsOpen) {
       body.style.overflow = 'hidden';
       if (isMenuOpen) body.classList.add('menu-open');
     } else {
@@ -625,7 +659,7 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
       body.style.overflow = '';
       body.classList.remove('menu-open');
     };
-  }, [isMenuOpen, isSearchFullScreen]);
+  }, [isMenuOpen, isSearchFullScreen, notificationsOpen]);
 
   // Keyboard shortcut: '/' to focus search
   useEffect(() => {
@@ -789,16 +823,14 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
     closeNavigation();
     setShowQuickActions(null);
 
-    if (location.pathname === '/notifications') {
+    if (onNotificationsRoute) {
       const returnTo = location.state?.from;
       const safeReturnTo = typeof returnTo === 'string' && returnTo.startsWith('/') && !returnTo.startsWith('//')
         ? returnTo
         : '/';
       navigate(safeReturnTo, { replace: true });
     } else {
-      navigate('/notifications', {
-        state: { from: `${location.pathname}${location.search}${location.hash}` }
-      });
+      setNotificationsOpen(open => !open);
     }
 
     triggerHaptic('light');
@@ -3208,9 +3240,10 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
 
       {/* 🎯 NAVBAR PRINCIPALE - Proposal A: Two-Tier Layout */}
       <nav
+        ref={navigationRef}
         aria-label={t('nav.mainNavigation', 'Navigation principale')}
         className={`hd-main-nav fixed top-0 left-0 right-0 z-50 shadow-sm transition-transform duration-300 ${
-          topNavHidden ? '-translate-y-full' : 'translate-y-0'
+          topNavHidden && !notificationsOpen ? '-translate-y-full' : 'translate-y-0'
         }`}
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
       >
@@ -3322,8 +3355,10 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
               {/* Action Icons */}
               {user && (
                 <>
-                  <Link
-                    to="/notifications"
+                  <button
+                    type="button"
+                    onClick={toggleNotifications}
+                    aria-expanded={notificationsOpen || onNotificationsRoute}
                     className="relative flex items-center justify-center w-10 h-10 rounded-full bg-gray-100 text-gray-500 hover:bg-orange-100 transition-all duration-200"
                     aria-label={t('nav.notifications', 'Notifications')}
                   >
@@ -3333,7 +3368,7 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
                         {commentAlerts > 99 ? '99+' : commentAlerts}
                       </span>
                     )}
-                  </Link>
+                  </button>
                   {chatEnabled && (
                     <Link
                       to="/orders/messages"
@@ -3763,7 +3798,7 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
                   onClick={toggleNotifications}
                   className="relative flex items-center justify-center w-10 h-10 rounded-full bg-gray-100 text-gray-500 hover:bg-orange-100 transition-all duration-200 active:scale-95"
                   aria-label={t('nav.notifications', 'Notifications')}
-                  aria-expanded={location.pathname === '/notifications'}
+                  aria-expanded={notificationsOpen || onNotificationsRoute}
                 >
                   <BellIcon className="h-[18px] w-[18px]" />
                   {commentAlerts > 0 && (
@@ -4149,6 +4184,17 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
         </div>
 
       </nav>
+      {notificationsOpen && user && (
+        <section
+          ref={notificationPanelRef}
+          aria-label={t('nav.notifications', 'Notifications')}
+          className="fixed inset-x-0 bottom-0 z-[49] overflow-y-auto overscroll-contain bg-white pb-24 dark:bg-neutral-950 md:pb-0"
+        >
+          <React.Suspense fallback={<div role="status" className="p-6 text-center">…</div>}>
+            <NotificationPage onClose={() => setNotificationsOpen(false)} />
+          </React.Suspense>
+        </section>
+      )}
 
       {isMenuOpen && (
         <dialog
@@ -5092,7 +5138,12 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                               : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
                           }`
                         }
-                        onClick={() => {
+                        onClick={(event) => {
+                          if (item.id === 'notifications') {
+                            event.preventDefault();
+                            toggleNotifications();
+                            return;
+                          }
                           setBottomBarExpanded(false);
                           triggerHaptic('light');
                         }}
