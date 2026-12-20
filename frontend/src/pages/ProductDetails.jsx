@@ -53,7 +53,7 @@ import useIsMobile from "../hooks/useIsMobile";
 import useNetworkProfile from "../hooks/useNetworkProfile";
 import { loadOfflineSnapshot, saveOfflineSnapshot } from "../utils/offlineSnapshots";
 import { Swiper, SwiperSlide } from "swiper/react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import "swiper/css";
 import { appAlert, appConfirm } from "../utils/appDialog";
 import SelectedAttributesList from "../components/orders/SelectedAttributesList";
@@ -128,7 +128,7 @@ export default function ProductDetails() {
   const trackedProductViewsRef = useRef(new Set());
   const pendingFocusCommentIdRef = useRef('');
   const commentHighlightTimerRef = useRef(null);
-  const mobileGallerySwiperRef = useRef(null);
+  const gallerySwiperRef = useRef(null);
   const isMobileView = useIsMobile();
   const mobilePlatform = useMemo(() => {
     const native = Capacitor.getPlatform();
@@ -2131,7 +2131,6 @@ export default function ProductDetails() {
   const safeSelectedImage = galleryImages.length > 0 ? Math.min(selectedImage, galleryImages.length - 1) : 0;
   const displayedImage = galleryImages[safeSelectedImage]?.src || PLACEHOLDER_IMAGE;
   const isDisplayedVideo = galleryImages[safeSelectedImage]?.type === 'video';
-  const displayedVideoSrc = isDisplayedVideo ? galleryImages[safeSelectedImage]?.src : '';
   const displayedImageDescription = isDisplayedVideo
     ? ''
     : String(galleryImages[safeSelectedImage]?.description || '').trim();
@@ -2146,22 +2145,12 @@ export default function ProductDetails() {
   const [viewerOpen, setViewerOpen] = useState(false);
   // Keep slide widths stable. Swiper measures the active slide's intrinsic height.
   const refreshGalleryHeight = (event) => {
-    const swiper = mobileGallerySwiperRef.current;
+    const swiper = gallerySwiperRef.current;
     if (swiper && !swiper.destroyed && swiper.slides[swiper.activeIndex]?.contains(event.currentTarget)) {
       swiper.updateAutoHeight(0);
     }
   };
   const galleryMediaClass = "block w-full h-auto max-h-[80svh] object-contain bg-white [aspect-ratio:auto_4/5]";
-  const renderMobilePhoto = (item, index) => (
-    <button type="button" className="block w-full cursor-zoom-in"
-      aria-label={`Agrandir la photo ${index + 1}`} onClick={() => setViewerOpen(true)}>
-      <img src={item?.src || PLACEHOLDER_IMAGE} alt={`${product.title} - ${index + 1}`}
-        loading={Math.abs(index - safeSelectedImage) <= 1 ? 'eager' : 'lazy'}
-        fetchpriority={index === safeSelectedImage ? 'high' : 'low'}
-        onLoad={refreshGalleryHeight}
-        className={galleryMediaClass} />
-    </button>
-  );
   const desktopGalleryLayoutClass = hasMultipleGalleryImages
     ? "grid gap-3 lg:grid-cols-[84px_minmax(0,1fr)]"
     : "grid gap-0";
@@ -2204,8 +2193,8 @@ export default function ProductDetails() {
   }, [galleryImages.length, selectedImage, selectGalleryImage]);
 
   useEffect(() => {
-    const swiper = mobileGallerySwiperRef.current;
-    if (!swiper || typeof swiper.slideTo !== 'function') return;
+    const swiper = gallerySwiperRef.current;
+    if (!swiper || swiper.destroyed || typeof swiper.slideTo !== 'function') return;
     if (swiper.activeIndex === selectedImage) return;
     swiper.slideTo(selectedImage);
   }, [selectedImage]);
@@ -2484,6 +2473,41 @@ export default function ProductDetails() {
     </section>
   );
 
+  const renderGalleryMedia = (item, index) => item?.type === 'video' ? (
+    <video src={item.src} controls playsInline preload="metadata"
+      onLoadedMetadata={refreshGalleryHeight}
+      poster={galleryImages.find(image => image.type === 'image')?.src}
+      className={galleryMediaClass} />
+  ) : (
+    <button type="button" className="block w-full cursor-zoom-in select-none"
+      aria-label={`Agrandir la photo ${index + 1}`} onClick={() => setViewerOpen(true)}>
+      <img src={item?.src || PLACEHOLDER_IMAGE} alt={`${product.title} - ${index + 1}`}
+        draggable={false} loading={Math.abs(index - safeSelectedImage) <= 1 ? 'eager' : 'lazy'}
+        fetchpriority={index === safeSelectedImage ? 'high' : 'low'}
+        onLoad={refreshGalleryHeight} className={galleryMediaClass} />
+    </button>
+  );
+
+  const renderGallery = () => !hasMultipleGalleryImages ? renderGalleryMedia(galleryImages[0], 0) : (
+    <Swiper
+      autoHeight rewind grabCursor threshold={8}
+      initialSlide={safeSelectedImage}
+      onSwiper={swiper => { gallerySwiperRef.current = swiper; }}
+      onSlideChange={swiper => {
+        swiper.slides[swiper.previousIndex]?.querySelector('video')?.pause();
+        selectGalleryImage(swiper.activeIndex);
+      }}
+      aria-label="Photos du produit"
+      className="w-full"
+    >
+      {galleryImages.map((item, index) => (
+        <SwiperSlide key={item.src || index}>
+          {renderGalleryMedia(item, index)}
+        </SwiperSlide>
+      ))}
+    </Swiper>
+  );
+
   const renderMobileProductDetails = () => (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
@@ -2533,39 +2557,7 @@ export default function ProductDetails() {
       {/* ── GALLERY ── */}
       <section className="bg-white">
         <div className="relative overflow-hidden bg-white">
-          {galleryImages.length > 1 ? (
-            <Swiper
-              autoHeight
-              initialSlide={safeSelectedImage}
-              onSwiper={(swiper) => { mobileGallerySwiperRef.current = swiper; }}
-              spaceBetween={0}
-              slidesPerView={1}
-              onSlideChange={(swiper) => selectGalleryImage(swiper.activeIndex)}
-              className="w-full"
-            >
-              {galleryImages.map((item, index) => (
-                <SwiperSlide key={item.src || index}>
-                  {item.type === 'video' ? (
-                    <video src={item.src} controls playsInline preload="metadata"
-                      onLoadedMetadata={refreshGalleryHeight}
-                      poster={galleryImages.find((g) => g.type === 'image')?.src}
-                      className={galleryMediaClass} onClick={(e) => e.stopPropagation()} />
-                  ) : (
-                    renderMobilePhoto(item, index)
-                  )}
-                </SwiperSlide>
-              ))}
-            </Swiper>
-          ) : (
-            <div className="w-full bg-white">
-              {galleryImages[0]?.type === 'video' ? (
-                <video src={galleryImages[0].src} controls playsInline preload="metadata"
-                  className={galleryMediaClass} onClick={(e) => e.stopPropagation()} />
-              ) : (
-                renderMobilePhoto(galleryImages[0], 0)
-              )}
-            </div>
-          )}
+          {renderGallery()}
 
           {/* Overlay badges */}
           <div className="absolute left-3 top-3 z-20 flex flex-col gap-1.5">
@@ -2608,26 +2600,6 @@ export default function ProductDetails() {
             {displayedImageDescription}
           </p>
         )}
-        <BaseModal isOpen={viewerOpen} fullscreen onClose={() => setViewerOpen(false)}
-          ariaLabel="Photos du produit" panelClassName="!max-w-none !border-0">
-          <div className="flex h-full flex-col bg-black text-white pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
-            <div className="flex items-center justify-between px-3 py-1">
-              <button type="button" aria-label="Fermer les photos" className="grid h-11 w-11 place-items-center"
-                onClick={() => setViewerOpen(false)}><XMarkIcon className="h-6 w-6" /></button>
-              <span className="pr-3 text-sm tabular-nums">{safeSelectedImage + 1} / {galleryImages.length}</span>
-            </div>
-            <Swiper className="min-h-0 w-full flex-1" initialSlide={safeSelectedImage}
-              onSlideChange={swiper => selectGalleryImage(swiper.activeIndex)}>
-              {galleryImages.map((item, index) => (
-                <SwiperSlide key={index}>
-                  {item.type === 'video'
-                    ? (index === safeSelectedImage && <video src={item.src} controls playsInline preload="none" className="h-full w-full object-contain" />)
-                    : <img loading="lazy" src={item.src} alt={`${product.title} - ${index + 1}`} className="h-full w-full object-contain" />}
-                </SwiperSlide>
-              ))}
-            </Swiper>
-          </div>
-        </BaseModal>
         {/* Thumbnail rail */}
         {galleryImages.length > 1 && (
           <div className="flex gap-1.5 overflow-x-auto px-3 py-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-t border-gray-50">
@@ -3678,37 +3650,9 @@ export default function ProductDetails() {
                   </div>
                 )}
 
-                <div className={`order-1 relative group ${hasMultipleGalleryImages ? 'lg:order-2' : ''}`}>
+                <div className={`order-1 relative min-w-0 group ${hasMultipleGalleryImages ? 'lg:order-2' : ''}`}>
                   <div className={desktopMainFrameClass}>
-                    <AnimatePresence mode="popLayout">
-                      {isDisplayedVideo ? (
-                        <motion.video
-                          key={`video-${selectedImage}`}
-                          src={displayedVideoSrc}
-                          controls
-                          playsInline
-                          preload="metadata"
-                          poster={galleryImages.find((g) => g.type === 'image')?.src}
-                          initial={{ opacity: 0, filter: "blur(4px)" }}
-                          animate={{ opacity: 1, filter: "blur(0px)" }}
-                          exit={{ opacity: 0, filter: "blur(4px)" }}
-                          transition={{ duration: 0.35, ease: "easeOut" }}
-                          className={galleryMediaClass}
-                          onClick={(e) => e.stopPropagation()}
-                        />
-                      ) : (
-                        <motion.img
-                          key={displayedImage}
-                          src={displayedImage}
-                          alt={product?.title || 'Produit'}
-                          initial={{ opacity: 0, filter: "blur(4px)" }}
-                          animate={{ opacity: 1, filter: "blur(0px)" }}
-                          exit={{ opacity: 0, filter: "blur(4px)" }}
-                          transition={{ duration: 0.35, ease: "easeOut" }}
-                          className={galleryMediaClass}
-                        />
-                      )}
-                    </AnimatePresence>
+                    {renderGallery()}
 
                     <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/30 to-transparent pointer-events-none" />
 
@@ -5086,6 +5030,27 @@ className={`h-7 w-7 ${star <= userRating
         </div>
       )}
       {isMobileView ? renderMobileProductDetails() : renderDesktopProductDetails()}
+
+      <BaseModal isOpen={viewerOpen} fullscreen onClose={() => setViewerOpen(false)}
+        ariaLabel="Photos du produit" panelClassName="!max-w-none !border-0">
+        <div className="flex h-full flex-col bg-black text-white pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+          <div className="flex items-center justify-between px-3 py-1">
+            <button type="button" aria-label="Fermer les photos" className="grid h-11 w-11 place-items-center"
+              onClick={() => setViewerOpen(false)}><XMarkIcon className="h-6 w-6" /></button>
+            <span className="pr-3 text-sm tabular-nums">{safeSelectedImage + 1} / {galleryImages.length}</span>
+          </div>
+          <Swiper className="min-h-0 w-full flex-1" grabCursor rewind threshold={8} initialSlide={safeSelectedImage}
+            onSlideChange={swiper => selectGalleryImage(swiper.activeIndex)}>
+            {galleryImages.map((item, index) => (
+              <SwiperSlide key={index}>
+                {item.type === 'video'
+                  ? (index === safeSelectedImage && <video src={item.src} controls playsInline preload="none" className="h-full w-full object-contain" />)
+                  : <img draggable={false} loading="lazy" src={item.src} alt={`${product.title} - ${index + 1}`} className="h-full w-full object-contain" />}
+              </SwiperSlide>
+            ))}
+          </Swiper>
+        </div>
+      </BaseModal>
 
       {quotationAvailable ? (
         <QuotationRequestModal

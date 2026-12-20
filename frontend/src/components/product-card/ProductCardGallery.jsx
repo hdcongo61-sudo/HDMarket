@@ -86,7 +86,7 @@ function ProductCardGallery({
   const imageCount = safeImages.length;
   const mode = config?.enableCarousel ? config.defaultDisplayMode : 'stacked';
   const carouselActive = Boolean(
-    config?.enabled && config?.enableCarousel && config?.enableSwipe && mode === 'swipe'
+    config?.enabled && config?.enableCarousel && config?.enableSwipe && mode !== 'stacked'
   );
   const thumbnailPreviewEnabled = Boolean(config?.enabled && config?.enableThumbnailPreview);
   const animationSpeedMs = Number(config?.animationSpeedMs || 360);
@@ -275,6 +275,8 @@ function ProductCardGallery({
   }, [clearAutoPreviewTimers, clearInteractionTimers, imageCount, onAnalytics]);
 
   const handlePointerDown = (event) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    suppressClickRef.current = false;
     if (event.target?.closest?.('button')) return;
     dismissSwipeHint(true);
     pointerRef.current = {
@@ -309,6 +311,7 @@ function ProductCardGallery({
   const finishPointer = (event, cancelled = false) => {
     clearInteractionTimers();
     const pointer = pointerRef.current;
+    if (pointer && pointer.id !== event.pointerId) return;
     pointerRef.current = null;
     if (!pointer || pointer.id !== event.pointerId) {
       setDragging(false);
@@ -320,8 +323,9 @@ function ProductCardGallery({
       const elapsedMs = Math.max(1, performance.now() - pointer.at);
       const velocity = Math.abs(deltaX) / elapsedMs;
       const shouldMove = Math.abs(deltaX) >= 44 || (Math.abs(deltaX) >= 24 && velocity > 0.35);
+      // A short drag should snap back without following the enclosing link.
+      suppressClickRef.current = true;
       if (shouldMove) {
-        suppressClickRef.current = true;
         const direction = deltaX < 0 ? 'next' : 'previous';
         const changed = direction === 'next' ? goNext('swipe') : goPrevious('swipe');
         if (changed) {
@@ -360,7 +364,7 @@ function ProductCardGallery({
 
   const handleClickCapture = (event) => {
     dismissSwipeHint(true);
-    if (!suppressClickRef.current) return;
+    if (!suppressClickRef.current || event.detail === 0) return;
     event.preventDefault();
     event.stopPropagation();
     suppressClickRef.current = false;
