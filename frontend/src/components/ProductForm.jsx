@@ -46,7 +46,7 @@ const isCloudinaryUrl = (url = '') =>
 
 const thumbImageUrl = (url = '', size = 300) => {
   if (!isCloudinaryUrl(url)) return url;
-  return url.replace('/upload/', `/upload/c_fill,g_auto,w_${size},h_${size},q_auto,f_auto/`);
+  return url.replace('/upload/', `/upload/c_limit,w_${size},h_${size},q_auto,f_auto/`);
 };
 
 const DEFAULT_MAX_IMAGES = 3;
@@ -3677,11 +3677,11 @@ export default function ProductForm(props) {
                         const previewItem = isExisting ? null : files[localIndex];
                         return (
                           <div key={`${isExisting ? 'existing' : 'new'}-${localIndex}`} className="group rounded-lg border-2 border-gray-200 overflow-hidden bg-gray-100">
-                            <div className="relative aspect-square">
+                            <div className="relative">
                               <img
                                 src={isExisting ? imageReplacements[localIndex]?.url || thumbImageUrl(image.url) : image.url}
                                 alt={`Photo ${displayIndex + 1}`}
-                                className="w-full h-full object-contain"
+                                className="w-full h-auto object-contain"
                               />
                               <div className="absolute left-1 top-1 flex flex-wrap gap-1">
                                 {displayIndex === 0 && totalImageCount > 1 && (

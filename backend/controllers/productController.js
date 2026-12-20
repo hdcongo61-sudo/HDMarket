@@ -631,7 +631,8 @@ const uploadProductMedia = async (file, { stripAudio = false } = {}) => {
       resourceType === 'image'
         ? {
             transformation: [
-              { width: 800, height: 800, crop: 'fill', gravity: 'auto' },
+              // Incoming transformations affect the saved original, including replacement photos.
+              { width: 1600, height: 1600, crop: 'limit' },
               { quality: 'auto:good', fetch_format: 'auto', flags: 'progressive' }
             ]
           }
