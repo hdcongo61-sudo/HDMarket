@@ -142,7 +142,7 @@ export const optimizeImageFile = async (file, options = {}) => {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d', { alpha: false });
+  const ctx = canvas.getContext('2d');
   if (!ctx) {
     bitmap.close?.();
     return { file, optimized: false, originalSize: file.size, outputSize: file.size };
@@ -150,11 +150,19 @@ export const optimizeImageFile = async (file, options = {}) => {
 
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
+  // Preserve transparent cutouts for WebP and PNG. JPEG needs a solid base.
+  if (config.type === 'image/jpeg') {
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, width, height);
+  }
   ctx.drawImage(bitmap, 0, 0, width, height);
   bitmap.close?.();
 
   let blob = await canvasToBlob(canvas, config.type, config.quality);
   if (!blob && config.type !== 'image/jpeg') {
+    ctx.globalCompositeOperation = 'destination-over';
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, width, height);
     blob = await canvasToBlob(canvas, 'image/jpeg', config.quality);
   }
   if (!blob) return { file, optimized: false, originalSize: file.size, outputSize: file.size };

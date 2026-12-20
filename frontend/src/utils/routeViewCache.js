@@ -141,3 +141,16 @@ export const clearRouteViewCache = (prefix = '') => {
     if (key.startsWith(normalizedPrefix)) removePersistentEntry(key);
   });
 };
+
+// A seller changing the cover must not see the previous image on returning to a feed.
+export const invalidateProductViews = productId => {
+  if (!productId) return;
+  for (const [key, entry] of [...routeViewCache, ...listPersistentEntries()]) {
+    if (!/^(home|products|category-products|city-products):/.test(key)) continue;
+    const items = entry?.value?.items;
+    if (Array.isArray(items) && items.some(item => item?._id === productId)) {
+      routeViewCache.delete(key);
+      removePersistentEntry(key);
+    }
+  }
+};

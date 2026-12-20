@@ -1,3 +1,4 @@
+import { photoRatioIndex } from '../utils/productPhotoRatios.js';
 import asyncHandler from 'express-async-handler';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
@@ -619,7 +620,7 @@ const getProductMediaFolder = (resourceType) => {
   return getCloudinaryFolder(['products', 'images']);
 };
 
-const uploadProductMedia = async (file, { stripAudio = false } = {}) => {
+const uploadProductMedia = async (file, { stripAudio = false, photos } = {}) => {
   const resourceType = isVideoFile(file.mimetype) ? 'video' : 'image';
   const folder = getProductMediaFolder(resourceType === 'video' ? 'video' : 'image');
   const muteVideo = resourceType === 'video' && stripAudio;
@@ -645,6 +646,7 @@ const uploadProductMedia = async (file, { stripAudio = false } = {}) => {
               : {})
           }
   });
+  if (resourceType === 'image') photos?.record(uploaded);
   if (muteVideo) {
     const eagerUrl = uploaded.eager?.[0]?.secure_url || uploaded.eager?.[0]?.url;
     if (eagerUrl) return eagerUrl;
@@ -1193,10 +1195,11 @@ export const createProduct = asyncHandler(async (req, res) => {
       .json({ message: 'Cloudinary n’est pas configuré. Définissez CLOUDINARY_* pour publier des médias.' });
   }
 
+  const photos = photoRatioIndex();
   let images = [];
   try {
     if (imageFiles.length) {
-      images = await Promise.all(imageFiles.map(uploadProductMedia));
+      images = await Promise.all(imageFiles.map(file => uploadProductMedia(file, { photos })));
     }
   } catch (error) {
     console.error('Erreur upload images produit', error);
@@ -1257,6 +1260,7 @@ export const createProduct = asyncHandler(async (req, res) => {
       condition: safeCondition,
       priceBeforeDiscount,
       images,
+      imageRatios: photos.ordered(images),
       imageDescriptions: normalizeImageDescriptions(imageDescriptions, images.length),
       imageStudioMetadata: images.flatMap((editedImage, index) => {
         const metadata = newImageStudioMetadata[index];
@@ -3330,6 +3334,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
     : removeImagesRaw
     ? [removeImagesRaw]
     : [];
+  const photos = photoRatioIndex(product.images, product.imageRatios);
   if (removeImagesList.length) {
     const removeSet = new Set(removeImagesList);
     const currentImages = Array.isArray(product.images) ? product.images : [];
@@ -3399,7 +3404,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
       });
     }
     try {
-      const uploaded = await Promise.all(imageFiles.map(uploadProductMedia));
+      const uploaded = await Promise.all(imageFiles.map(file => uploadProductMedia(file, { photos })));
       product.images = [...existingImages, ...uploaded];
       product.imageDescriptions = [
         ...normalizeImageDescriptions(product.imageDescriptions, existingImages.length),
@@ -3458,7 +3463,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
       return res.status(400).json({ message: 'Une image à remplacer ne fait plus partie de ce produit.' });
     }
     try {
-      const uploaded = await Promise.all(editedImageFiles.map(uploadProductMedia));
+      const uploaded = await Promise.all(editedImageFiles.map(file => uploadProductMedia(file, { photos })));
       replacementTargets.forEach((target, index) => {
         const imageIndex = currentImages.indexOf(target);
         currentImages[imageIndex] = uploaded[index];
@@ -3548,6 +3553,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
     }
   }
 
+  if (product.isModified('images')) product.imageRatios = photos.ordered(product.images);
   await product.save();
 
   if (priceChangeCancellation) {

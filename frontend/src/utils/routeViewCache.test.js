@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearRouteViewCache,
+  invalidateProductViews,
   readRouteViewCache,
   writeRouteViewCache
 } from './routeViewCache';
@@ -57,5 +58,13 @@ describe('route view offline cache', () => {
 
     expect(readRouteViewCache('shops:test')).toBeNull();
     expect(window.localStorage.length).toBe(0);
+  });
+
+  it('evicts only feeds containing an edited product from memory and disk', () => {
+    writeRouteViewCache('home:mobile', { items: [{ _id: 'edited' }] });
+    writeRouteViewCache('products:other', { items: [{ _id: 'other' }] });
+    invalidateProductViews('edited');
+    expect(readRouteViewCache('home:mobile')).toBeNull();
+    expect(readRouteViewCache('products:other').items[0]._id).toBe('other');
   });
 });

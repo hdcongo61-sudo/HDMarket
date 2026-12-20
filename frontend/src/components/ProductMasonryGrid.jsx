@@ -74,6 +74,7 @@ export default function ProductMasonryGrid({
                   that looked like a different app section. */}
               <ProductCard
                 p={product}
+                priority={productIndex === 0 && columnIndex < 2}
                 singleColumn={columnCount === 1}
                 commerceFeed
                 homeFeed

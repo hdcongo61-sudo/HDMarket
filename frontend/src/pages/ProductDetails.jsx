@@ -802,6 +802,7 @@ export default function ProductDetails() {
           return {
             ...current,
             images: data.images,
+            imageRatios: data.imageRatios,
             imageDescriptions: data.imageDescriptions,
             video: data.video
           };
@@ -2077,6 +2078,7 @@ export default function ProductDetails() {
     const cleaned = base
       .map((value, index) => ({
         src: String(value || '').trim(),
+        ratio: product?.imageRatios?.[index],
         description: String(descriptions[index] || '').trim()
       }))
       .filter((item) => Boolean(item.src));
@@ -2085,13 +2087,14 @@ export default function ProductDetails() {
       type: 'image',
       src: fittedImageUrl(item.src),
       thumbnail: thumbImageUrl(item.src),
+      ratio: item.ratio,
       description: item.description
     }));
     if (product?.video && String(product.video).trim()) {
       items.push({ type: 'video', src: String(product.video).trim(), description: '' });
     }
     return items;
-  }, [product?.images, product?.imageDescriptions, product?.video]);
+  }, [product?.images, product?.imageRatios, product?.imageDescriptions, product?.video]);
   const socialVideo = useMemo(() => parseSocialVideo(product?.socialVideoUrl), [product?.socialVideoUrl]);
 
   const isShopVerified = Boolean(product?.user?.shopVerified);
@@ -2482,6 +2485,7 @@ export default function ProductDetails() {
     <button type="button" className="block w-full cursor-zoom-in select-none"
       aria-label={`Agrandir la photo ${index + 1}`} onClick={() => setViewerOpen(true)}>
       <img src={item?.src || PLACEHOLDER_IMAGE} alt={`${product.title} - ${index + 1}`}
+        style={item?.ratio > 0 ? { aspectRatio: `auto ${item.ratio}` } : undefined}
         draggable={false} loading={Math.abs(index - safeSelectedImage) <= 1 ? 'eager' : 'lazy'}
         fetchpriority={index === safeSelectedImage ? 'high' : 'low'}
         onLoad={refreshGalleryHeight} className={galleryMediaClass} />

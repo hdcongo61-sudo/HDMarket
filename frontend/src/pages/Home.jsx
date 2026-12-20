@@ -1,3 +1,6 @@
+import ProductMasonryGrid from '../components/ProductMasonryGrid';
+import usePhotoFrame from '../hooks/usePhotoFrame';
+import { getProductCardImageUrl, getProductCardSrcSet } from '../utils/productImageUrl';
 import { discoverProducts } from '../utils/storeDiscovery';
 import { buildCategoryPreferences, loadRecentProductViews } from '../utils/recentViews';
 import SearchMediaControls from '../components/search/SearchMediaControls';
@@ -85,6 +88,21 @@ const resolveProductImageSet = (product) => {
 };
 
 const resolveProductPrimaryImage = (product) => resolveProductImageSet(product)[0];
+
+function HomeProductPhoto({ product, src, ...props }) {
+  const [aspectRatio, measure] = usePhotoFrame(src, product.imageRatios?.[0]);
+  return (
+    <PreviewableImage
+      {...props}
+      product={product}
+      src={getProductCardImageUrl(src)}
+      srcSet={getProductCardSrcSet(src)}
+      className="block w-full bg-white object-contain"
+      style={{ aspectRatio }}
+      onLoad={event => measure(event.currentTarget)}
+    />
+  );
+}
 
 const buildImageReportContext = (product, deepLink = '') => {
   const seller = product?.user && typeof product.user === 'object' ? product.user : null;
@@ -237,21 +255,20 @@ const PourVousSection = ({ user, t, formatPrice, buildProductLink, externalLinkP
               {...externalLinkProps}
               className="w-[138px] shrink-0 snap-start overflow-hidden rounded-[14px] border border-[#eee8e0] bg-white shadow-sm transition-transform active:scale-[0.98]"
             >
-              <div className="aspect-square overflow-hidden bg-[#f3f0ec]">
-                <PreviewableImage
+              <div className="overflow-hidden bg-[#f3f0ec]">
+                <HomeProductPhoto
                   product={product}
                   src={resolveProductPrimaryImage(product)}
                   images={resolveProductImageSet(product)}
                   alt={product.title || t('home.product', 'Produit')}
-                  className="h-full w-full object-cover"
                   loading={index < 3 ? 'eager' : 'lazy'}
                   reportContext={buildImageReportContext(product, buildProductLink(product))}
                   showHint={false}
                 />
               </div>
               <div className="p-2.5">
-                <p className="truncate text-[12px] font-semibold text-[#6b6459]">{product.title}</p>
-                <p className="mt-1 truncate text-[15px] font-black text-[#231f1b]">
+                <p className="line-clamp-2 text-[13px] font-semibold text-stone-900">{product.title}</p>
+                <p className="mt-1 break-words text-[15px] font-black text-[#e85d00]">
                   {formatPrice(product.price || 0)}
                 </p>
               </div>
@@ -1666,17 +1683,7 @@ const loadDiscountProducts = async () => {
             <ProductCardSkeleton count={6} homeFeed className="grid grid-cols-2 gap-3" />
           ) : items.length > 0 ? (
             <>
-              <div className="grid grid-cols-2 gap-3">
-                {forYouProducts.map((product, index) => (
-                  <div
-                    key={`product-${product._id}-${index}`}
-                    className="home-anim-fade-up w-full h-full"
-                    style={{ '--home-anim-delay': `${(index % 8) * 45}ms` }}
-                  >
-                    <ProductCard p={product} priority={index < 2} productLink={buildHomeProductLink(product)} homeFeed />
-                  </div>
-                ))}
-              </div>
+              <ProductMasonryGrid products={forYouProducts} />
             </>
           ) : (
             <div className="text-center py-8">
@@ -2039,13 +2046,12 @@ const loadDiscountProducts = async () => {
                   className="home-anim-fade-up flex w-[160px] shrink-0 flex-col overflow-hidden rounded-[20px] border border-[#eeeff3] bg-white p-2 active:scale-[0.97] transition-transform"
                   style={{ '--home-anim-delay': `${idx * 70}ms` }}
                 >
-                  <div className="relative h-[120px] w-full overflow-hidden rounded-[14px] bg-[#f0f1f5]">
-                    <PreviewableImage
+                  <div className="relative w-full overflow-hidden rounded-[14px] bg-[#f0f1f5]">
+                    <HomeProductPhoto
                       product={product}
                       src={resolveProductPrimaryImage(product)}
                       images={resolveProductImageSet(product)}
                       alt={product.title}
-                      className="w-full h-full object-cover object-center"
                       loading="lazy"
                       reportContext={buildImageReportContext(product, buildHomeProductLink(product))}
                       showHint={false}
@@ -2188,13 +2194,12 @@ const loadDiscountProducts = async () => {
                     {...externalLinkProps}
                     className="flex-shrink-0 w-[140px] flex flex-col bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden active:scale-[0.97] transition-transform"
                   >
-                    <div className="relative w-full aspect-square min-h-0 overflow-hidden bg-gray-100 rounded-t-xl">
-                      <PreviewableImage
+                    <div className="relative w-full min-h-0 overflow-hidden bg-gray-100 rounded-t-xl">
+                      <HomeProductPhoto
                         product={product}
                         src={resolveProductPrimaryImage(product)}
                         images={resolveProductImageSet(product)}
                         alt={product.title}
-                        className="w-full h-full object-cover object-center"
                         loading="lazy"
                         reportContext={buildImageReportContext(product, buildHomeProductLink(product))}
                         showHint={false}
@@ -2240,13 +2245,12 @@ const loadDiscountProducts = async () => {
                   {...externalLinkProps}
                   className="flex w-[150px] shrink-0 flex-col overflow-hidden rounded-[20px] border border-[#eeeff3] bg-white p-2 active:scale-[0.97] transition-transform"
                 >
-                  <div className="relative h-[110px] w-full overflow-hidden rounded-[14px] bg-[#f0f1f5]">
-                    <PreviewableImage
+                  <div className="relative w-full overflow-hidden rounded-[14px] bg-[#f0f1f5]">
+                    <HomeProductPhoto
                       product={product}
                       src={resolveProductPrimaryImage(product)}
                       images={resolveProductImageSet(product)}
                       alt={product.title}
-                      className="w-full h-full object-cover object-center"
                       loading="lazy"
                       reportContext={buildImageReportContext(product, buildHomeProductLink(product))}
                       showHint={false}
@@ -2419,13 +2423,12 @@ const loadDiscountProducts = async () => {
                       {...externalLinkProps}
                       className="flex-shrink-0 w-[140px] flex flex-col bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden active:scale-[0.97] transition-transform"
                     >
-                      <div className="relative w-full aspect-square min-h-0 overflow-hidden bg-gray-100 rounded-t-xl">
-                        <PreviewableImage
+                      <div className="relative w-full min-h-0 overflow-hidden bg-gray-100 rounded-t-xl">
+                        <HomeProductPhoto
                           product={product}
                           src={resolveProductPrimaryImage(product)}
                           images={resolveProductImageSet(product)}
                           alt={product.title}
-                          className="w-full h-full object-cover object-center"
                           loading="lazy"
                           reportContext={buildImageReportContext(product, buildHomeProductLink(product))}
                           showHint={false}
@@ -2539,8 +2542,8 @@ const loadDiscountProducts = async () => {
                 const wholesalePrice = Number(product?.wholesalePrice || product?.wholesaleTiers?.[0]?.unitPrice || product?.wholesaleTiers?.[0]?.price || product?.price || 0);
                 return (
                   <Link key={`wholesale-mobile-${product._id}`} to={buildHomeProductLink(product)} {...externalLinkProps} className="flex w-[164px] shrink-0 flex-col overflow-hidden rounded-[18px] bg-white shadow-[inset_0_0_0_1px_#ece5db] transition active:scale-[0.98] dark:bg-neutral-950 dark:shadow-[inset_0_0_0_1px_#262626]">
-                    <div className="relative h-[150px] overflow-hidden bg-[#f1ece4] dark:bg-neutral-900">
-                      <PreviewableImage product={product} src={resolveProductPrimaryImage(product)} images={resolveProductImageSet(product)} alt={product.title} className="h-full w-full object-cover" loading="lazy" reportContext={buildImageReportContext(product, buildHomeProductLink(product))} showHint={false} />
+                    <div className="relative overflow-hidden bg-[#f1ece4] dark:bg-neutral-900">
+                      <HomeProductPhoto product={product} src={resolveProductPrimaryImage(product)} images={resolveProductImageSet(product)} alt={product.title} loading="lazy" reportContext={buildImageReportContext(product, buildHomeProductLink(product))} showHint={false} />
                     </div>
                     <div className="flex flex-col gap-1.5 p-2.5">
                       <p className="hd-home-offer-title h-[34px] overflow-hidden text-[13px] font-bold leading-[1.3] text-[#141210] dark:text-white">{product.title}</p>
@@ -2608,13 +2611,12 @@ const loadDiscountProducts = async () => {
                   const firstPayment = getInstallmentFirstPaymentAmount(product);
                   return (
                     <Link key={`installment-mobile-${product._id}`} to={buildHomeProductLink(product)} {...externalLinkProps} className="flex w-[164px] shrink-0 flex-col overflow-hidden rounded-[18px] bg-white shadow-[inset_0_0_0_1px_#ece5db] transition active:scale-[0.98] dark:bg-neutral-950 dark:shadow-[inset_0_0_0_1px_#262626]">
-                      <div className="relative h-[150px] overflow-hidden bg-[#f1ece4] dark:bg-neutral-900">
-                        <PreviewableImage
+                      <div className="relative overflow-hidden bg-[#f1ece4] dark:bg-neutral-900">
+                        <HomeProductPhoto
                           product={product}
                           src={resolveProductPrimaryImage(product)}
                           images={resolveProductImageSet(product)}
                           alt={product.title}
-                          className="h-full w-full object-cover"
                           loading="lazy"
                           reportContext={buildImageReportContext(product, buildHomeProductLink(product))}
                           showHint={false}
@@ -2873,13 +2875,12 @@ const loadDiscountProducts = async () => {
                     className="home-anim-fade-up group flex flex-col bg-gray-50 rounded-xl border border-gray-100 overflow-hidden hover:shadow-md hover:border-neutral-200 transition-all"
                     style={{ '--home-anim-delay': `${idx * 80}ms` }}
                   >
-                    <div className="relative w-full aspect-square min-h-0 overflow-hidden bg-gray-100 rounded-t-xl">
-                      <PreviewableImage
+                    <div className="relative w-full min-h-0 overflow-hidden bg-gray-100 rounded-t-xl">
+                      <HomeProductPhoto
                         product={product}
                         src={resolveProductPrimaryImage(product)}
                         images={resolveProductImageSet(product)}
                         alt={product.title}
-                        className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
                         loading="lazy"
                         reportContext={buildImageReportContext(product, buildHomeProductLink(product))}
                         showHint={false}
@@ -2928,7 +2929,7 @@ const loadDiscountProducts = async () => {
           </div>
           {productsError && !items.length ? <NetworkFallbackCard title="Impossible de charger les produits" message={productsError} onRetry={loadProducts} retryLabel="Réessayer" refreshLabel="Actualiser la page" />
             : loading && !items.length ? <ProductCardSkeleton count={12} homeFeed className="grid grid-cols-4 gap-4 xl:grid-cols-6" />
-            : items.length ? <div className="grid grid-cols-4 gap-4 xl:grid-cols-6">{discovery.items.map(product => <ProductCard key={product._id} p={product} productLink={buildHomeProductLink(product)} homeFeed />)}</div>
+            : items.length ? <ProductMasonryGrid products={discovery.items} />
             : <div className="rounded-xl bg-neutral-50 p-8 text-center text-sm text-neutral-500 dark:bg-neutral-900">Aucun produit disponible pour le moment. <Link to="/products" className="font-semibold text-orange-700">Explorer le catalogue</Link></div>}
         </section>
         {greeting ? (
@@ -3043,13 +3044,12 @@ const loadDiscountProducts = async () => {
                     {...externalLinkProps}
                     className="group flex flex-col bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden hover:shadow-md hover:border-neutral-200 transition-all"
                   >
-                    <div className="relative w-full aspect-square min-h-0 overflow-hidden bg-gray-100">
-                      <PreviewableImage
+                    <div className="relative w-full min-h-0 overflow-hidden bg-gray-100">
+                      <HomeProductPhoto
                         product={product}
                         src={resolveProductPrimaryImage(product)}
                         images={resolveProductImageSet(product)}
                         alt={product.title}
-                        className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
                         loading="lazy"
                         reportContext={buildImageReportContext(product, buildHomeProductLink(product))}
                         showHint={false}
@@ -3174,13 +3174,12 @@ const loadDiscountProducts = async () => {
                     {...externalLinkProps}
                     className="group flex flex-col bg-gray-50 rounded-xl border border-gray-100 overflow-hidden hover:shadow-md hover:border-neutral-200 transition-all"
                   >
-                    <div className="relative w-full aspect-square min-h-0 overflow-hidden bg-gray-100 rounded-t-xl">
-                      <PreviewableImage
+                    <div className="relative w-full min-h-0 overflow-hidden bg-gray-100 rounded-t-xl">
+                      <HomeProductPhoto
                         product={product}
                         src={resolveProductPrimaryImage(product)}
                         images={resolveProductImageSet(product)}
                         alt={product.title}
-                        className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
                         loading="lazy"
                         reportContext={buildImageReportContext(product, buildHomeProductLink(product))}
                         showHint={false}
@@ -3320,11 +3319,13 @@ const loadDiscountProducts = async () => {
                       className="group relative flex flex-col overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md"
                     >
                       {/* Image */}
-                      <div className="relative aspect-[4/3] overflow-hidden bg-gray-50">
-                        <img
-                          src={product.images?.[0] || '/placeholder.jpg'}
+                      <div className="relative overflow-hidden bg-gray-50">
+                        <HomeProductPhoto
+                          product={product}
+                          src={resolveProductPrimaryImage(product)}
+                          images={resolveProductImageSet(product)}
+                          showHint={false}
                           alt={product.title}
-                          className="h-full w-full object-cover transition duration-400 group-hover:scale-105"
                           loading="lazy"
                         />
                         {/* Wholesale badge */}
@@ -3431,11 +3432,13 @@ const loadDiscountProducts = async () => {
                         className="group relative flex flex-col overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-300 hover:shadow-md"
                       >
                         {/* Image */}
-                        <div className="relative aspect-[4/3] overflow-hidden bg-gray-50">
-                          <img
-                            src={product.images?.[0] || '/placeholder.jpg'}
+                        <div className="relative overflow-hidden bg-gray-50">
+                          <HomeProductPhoto
+                            product={product}
+                            src={resolveProductPrimaryImage(product)}
+                            images={resolveProductImageSet(product)}
+                            showHint={false}
                             alt={product.title}
-                            className="h-full w-full object-cover transition duration-400 group-hover:scale-105"
                             loading="lazy"
                           />
                           {/* Installment badge */}

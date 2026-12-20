@@ -116,7 +116,7 @@ function ProductCard({
   }, [p.images]);
 
   const hasMultipleImages = productImages.length > 1;
-  const [photoAspect, measureCover] = usePhotoFrame(productImages[0]);
+  const [photoAspect, measureCover] = usePhotoFrame(productImages[0], p.imageRatios?.[0]);
   const galleryConfig = useMemo(() => resolveProductCardGalleryConfig({
     runtime,
     featureFlags,
@@ -156,6 +156,17 @@ function ProductCard({
       Math.min(previousIndex, Math.max(0, productImages.length - 1))
     ));
   }, [productImages.length]);
+
+  const cover = productImages[0];
+  const previousCover = useRef(cover);
+  useEffect(() => {
+    if (previousCover.current === cover) return;
+    previousCover.current = cover;
+    setImageError(false);
+    setImageLoaded(false);
+    setCurrentImageIndex(0);
+    galleryCurrentIndexRef.current = 0;
+  }, [cover]);
 
   useEffect(() => {
     galleryViewedCountRef.current = 1;
@@ -600,21 +611,11 @@ function ProductCard({
       hasRealSalesData ? formatSalesCount(salesCount) + (salesCount === 1 ? ' vendu' : ' vendus') : ''
     ].filter(Boolean).join(' · ');
     const cardRadius = useHomeFeed ? 'rounded-[18px]' : useCommerceMobileCard ? 'rounded-[14px]' : isShopProfileCompact ? 'rounded-2xl' : 'rounded-2xl';
-    const imageAspect = singleColumn ? 'aspect-square' : isListCard
-      ? 'h-auto min-h-[132px] w-[38%] shrink-0'
-      : isShopProfileCompact
-      ? 'aspect-[4/3]'
-      : useHomeFeed
-        ? 'aspect-[4/5]'
-      : useCommerceMobileCard
-        ? 'aspect-[1/1]'
-      : useCompactMobile && !categoryListing
-        ? 'aspect-[1/1]'
-        : 'aspect-[4/5]';
+    const imageAspect = isListCard ? 'h-auto min-h-[132px] w-[38%] shrink-0' : 'w-full';
     const bodyPadding = singleColumn ? 'border-t border-stone-100 p-4 dark:border-neutral-800' : isShopProfileCompact
       ? 'p-2'
       : useHomeFeed
-        ? 'px-2.5 pb-3 pt-2.5'
+        ? 'px-2 pb-2 pt-2'
       : useCommerceMobileCard
         ? 'px-2.5 pb-2.5 pt-2'
       : useCompactMobile
@@ -639,6 +640,22 @@ function ProductCard({
         : isShopVerified
           ? 'Boutique vérifiée'
           : '';
+
+    const previewButton = !disableProductNavigation && p._id && (
+      <button type="button" aria-haspopup="dialog" aria-label={'Aperçu rapide · ' + p.title}
+        title="Aperçu rapide"
+        className={useHomeFeed && !singleColumn
+          ? 'no-ui-btn grid h-11 w-11 place-items-center rounded-xl bg-orange-50 text-orange-800 dark:bg-neutral-800 dark:text-orange-300'
+          : 'no-ui-btn -mr-1 grid h-10 w-10 shrink-0 place-items-center rounded-full bg-stone-100 text-stone-700 hover:bg-orange-50 hover:text-orange-800 motion-safe:transition motion-safe:active:scale-90 dark:bg-neutral-800 dark:text-neutral-200'}
+        onClick={event => {
+          event.stopPropagation();
+          setAddError('');
+          setPreviewId(p._id);
+          recordProductView(p);
+        }}>
+        <EyeIcon className="h-5 w-5" />
+      </button>
+    );
 
     return (
       <>
@@ -780,7 +797,7 @@ function ProductCard({
             ) : null}
           </ProductDetailLink>
 
-          <div className={`flex flex-1 flex-col ${singleColumn ? 'gap-2.5' : useHomeFeed ? 'gap-1.5' : 'gap-2'} ${bodyPadding}`}>
+          <div className={`flex flex-1 flex-col ${singleColumn ? 'gap-2.5' : useHomeFeed ? 'gap-1' : 'gap-2'} ${bodyPadding}`}>
             <div className="flex items-start gap-1">
               <div className="min-w-0 flex-1">
                 {useCommerceMobileCard ? (
@@ -796,7 +813,7 @@ function ProductCard({
                     className={singleColumn
                       ? 'block text-lg font-bold leading-snug text-stone-950 [overflow-wrap:anywhere] dark:text-white'
                       : useHomeFeed
-                      ? 'hd-home-product-title min-h-10 overflow-hidden text-sm font-bold leading-[1.33] text-[#141210] transition hover:text-[#57534e] dark:text-white dark:hover:text-neutral-200'
+                      ? 'hd-home-product-title overflow-hidden text-[13px] font-semibold leading-[1.35] text-[#141210] transition hover:text-[#57534e] dark:text-white dark:hover:text-neutral-200'
                       : 'line-clamp-2 min-h-[2.15rem] text-[13px] font-black leading-[1.15] text-slate-950 transition hover:text-slate-800'}
                   >
                     <span>{p.title}</span>
@@ -817,19 +834,7 @@ function ProductCard({
                   </ProductDetailLink>
                 )}
               </div>
-              {!disableProductNavigation && p._id && (
-                <button type="button" aria-haspopup="dialog" aria-label={'Aperçu rapide · ' + p.title}
-                  title="Aperçu rapide"
-                  className="no-ui-btn -mr-1 grid h-10 w-10 shrink-0 place-items-center rounded-full bg-stone-100 text-stone-700 hover:bg-orange-50 hover:text-orange-800 motion-safe:transition motion-safe:active:scale-90 dark:bg-neutral-800 dark:text-neutral-200"
-                  onClick={event => {
-                    event.stopPropagation();
-                    setAddError('');
-                    setPreviewId(p._id);
-                    recordProductView(p);
-                  }}>
-                  <EyeIcon className="h-5 w-5" />
-                </button>
-              )}
+              {(!useHomeFeed || singleColumn) && previewButton}
             </div>
             <div className={`flex flex-wrap items-baseline gap-1.5 ${singleColumn ? 'order-first [overflow-wrap:anywhere]' : useHomeFeed ? 'hd-feed-pricing' : useCommerceMobileCard ? '-mt-0.5' : ''}`}>
               <span className={`${singleColumn ? 'text-2xl leading-tight' : useHomeFeed ? 'text-[20px] leading-tight tracking-[-0.02em]' : useCommerceMobileCard ? 'text-[18px] leading-tight' : priceClass} hd-product-price font-black tracking-tight text-[#e85d00] dark:text-orange-400`}>
@@ -883,36 +888,39 @@ function ProductCard({
                   <span className="truncate">{productCity || conditionLabel}</span>
                 </p>
                 </>}
-                {!isOwner && !soldOut ? (
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      handleAddToCart(event.currentTarget);
-                    }}
-                    disabled={adding || inCart}
-                    className={`no-ui-btn hd-cart-action col-span-2 mt-2 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-1 text-[13px] font-bold transition active:scale-95 disabled:cursor-default ${inCart ? 'bg-emerald-50 text-emerald-800' : 'bg-gradient-to-r from-[#d34506] to-[#bd3808] text-white shadow-sm hover:brightness-110'}`}
-                    aria-label={[inCart ? 'Déjà dans le panier' : singleColumn && hasOptions ? 'Choisir les options' : 'Ajouter au panier', p.title].filter(Boolean).join(' — ')}
-                  >
-                    <span className="inline-flex items-center gap-1.5">
-                      {adding ? <ArrowPathIcon className="h-[17px] w-[17px] animate-spin" /> : inCart ? <CheckIcon className="h-[17px] w-[17px]" /> : <ShoppingCartIcon className="h-[17px] w-[17px]" />}
-                      {adding ? 'Ajout…' : inCart ? 'Au panier' : singleColumn ? (hasOptions ? 'Choisir les options' : 'Ajouter au panier') : 'Ajouter'}
-                    </span>
-                  </button>
-                ) : (
-                  <ProductDetailLink
-                    disabled={disableProductNavigation}
-                    to={resolvedProductLink}
-                    {...externalLinkProps}
-                    className="col-start-2 -m-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-transparent p-1 text-white"
-                    aria-label="Voir le produit"
-                  >
-                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#e85d00]">
-                      <ChevronRightIcon className="h-[17px] w-[17px]" />
-                    </span>
-                  </ProductDetailLink>
-                )}
+                <div className="col-span-2 mt-1 flex items-center gap-1">
+                  {!singleColumn && previewButton}
+                  {!isOwner && !soldOut ? (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        handleAddToCart(event.currentTarget);
+                      }}
+                      disabled={adding || inCart}
+                      className={`no-ui-btn hd-cart-action min-w-0 flex-1 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-1 text-[13px] font-bold transition active:scale-95 disabled:cursor-default ${inCart ? 'bg-emerald-50 text-emerald-800' : 'bg-gradient-to-r from-[#d34506] to-[#bd3808] text-white shadow-sm hover:brightness-110'}`}
+                      aria-label={[inCart ? 'Déjà dans le panier' : singleColumn && hasOptions ? 'Choisir les options' : 'Ajouter au panier', p.title].filter(Boolean).join(' — ')}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        {adding ? <ArrowPathIcon className="h-[17px] w-[17px] animate-spin" /> : inCart ? <CheckIcon className="h-[17px] w-[17px]" /> : <ShoppingCartIcon className="h-[17px] w-[17px]" />}
+                        {adding ? 'Ajout…' : inCart ? 'Au panier' : singleColumn ? (hasOptions ? 'Choisir les options' : 'Ajouter au panier') : 'Ajouter'}
+                      </span>
+                    </button>
+                  ) : (
+                    <ProductDetailLink
+                      disabled={disableProductNavigation}
+                      to={resolvedProductLink}
+                      {...externalLinkProps}
+                      className="ml-auto inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-transparent p-1 text-white"
+                      aria-label="Voir le produit"
+                    >
+                      <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#e85d00]">
+                        <ChevronRightIcon className="h-[17px] w-[17px]" />
+                      </span>
+                    </ProductDetailLink>
+                  )}
+                </div>
               </div>
             ) : null}
 

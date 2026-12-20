@@ -131,7 +131,13 @@ export default function CompleteImageStudio({ image, sourceIndex, onSave, onClos
           tabsIds={[TABS.ADJUST, TABS.FINETUNE, TABS.FILTERS, TABS.ANNOTATE, TABS.RESIZE, TABS.WATERMARK]}
           defaultTabId={TABS.FINETUNE} defaultToolId={TOOLS.BRIGHTNESS}
           Text={{ text: 'Votre texte', fontFamily: 'Arial', fonts: ['Arial', 'Verdana', 'Georgia'] }}
-          Crop={{ presetsItems: [{ titleKey: 'square', descriptionKey: '1:1', ratio: 1 }] }}
+          Crop={{ presetsItems: [
+            { titleKey: 'portrait', descriptionKey: '3:4', ratio: 3 / 4 },
+            { titleKey: 'portrait', descriptionKey: '4:5', ratio: 4 / 5 },
+            { titleKey: 'square', descriptionKey: '1:1', ratio: 1 },
+            { titleKey: 'landscape', descriptionKey: '4:3', ratio: 4 / 3 },
+            { titleKey: 'landscape', descriptionKey: '16:9', ratio: 16 / 9 }
+          ] }}
           annotationsCommon={{ fill: '#e85d00' }} Rotate={{ angle: 90, componentType: 'buttons' }}
         />
       </div>

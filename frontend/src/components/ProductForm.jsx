@@ -16,6 +16,7 @@ import { appAlert, appConfirm } from '../utils/appDialog';
 import { buildImageVariantAttribute as serializeImageVariants, getHighestProductPrice, hydrateImageVariantsFromAttributes, normalizeProductAttributes } from '../utils/productAttributes';
 import { isValidSocialVideoUrl } from '../utils/socialVideo';
 import { formatFileSize, optimizeImageFiles, PRODUCT_IMAGE_ACCEPT } from '../utils/mediaOptimizer';
+import { invalidateProductViews } from '../utils/routeViewCache';
 import { createIdempotencyKey } from '../utils/idempotency';
 import { applyOrder, isValidPermutation, moveInOrder, reconcileOrderAfterAdd, reconcileOrderAfterRemove } from '../utils/imageOrdering';
 import TagSelector from './tags/TagSelector';
@@ -1956,6 +1957,7 @@ export default function ProductForm(props) {
         }
       });
       if (productId) {
+        invalidateProductViews(res.data?._id || productId);
         onUpdated?.(res.data);
       } else {
         // Reset before notifying the parent, because the success callback can

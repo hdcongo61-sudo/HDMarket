@@ -10,7 +10,7 @@ import { buildCountryDataFilter } from '../services/countryService.js';
 const SHOP_SELECT_FIELDS =
   'name shopName shopAddress shopLogo city country countryId shopVerified isBlocked slug followersCount createdAt freeDeliveryEnabled';
 const PRODUCT_SELECT_FIELDS =
-  'title price priceBeforeDiscount discount currency countryId images attributes user slug category condition city createdAt salesCount favoritesCount viewsCount ratingAverage ratingCount commentCount installmentEnabled installmentMinAmount installmentDuration installmentStartDate installmentEndDate wholesaleEnabled wholesaleTiers wholesaleMinQty promoSavedAmount boosted boostScore';
+  'title price priceBeforeDiscount discount currency countryId images imageRatios attributes user slug category condition city createdAt salesCount favoritesCount viewsCount ratingAverage ratingCount commentCount installmentEnabled installmentMinAmount installmentDuration installmentStartDate installmentEndDate wholesaleEnabled wholesaleTiers wholesaleMinQty promoSavedAmount boosted boostScore';
 
 const clampLimit = (value, fallback = 8, max = 20) =>
   Math.max(1, Math.min(Number(value) || fallback, max));

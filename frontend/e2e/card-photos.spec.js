@@ -1,0 +1,55 @@
+import { test, expect } from '@playwright/test';
+
+test('catalog reserves portrait and landscape frames and measures legacy covers', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const items = [0.75, 1.5, 1, 0.8].map((ratio, i) => ({
+    _id: String(i + 1).repeat(24), slug: 'photo-' + i, title: 'Article ' + i,
+    price: 12000, images: ['/fixture-' + i + '.svg'], imageRatios: i < 2 ? [ratio] : undefined,
+    user: { _id: 'a'.repeat(24), name: 'Boutique' }
+  }));
+  await page.route('https://**', route => route.abort());
+  await page.route('**/api/**', route => route.fulfill({
+    json: new URL(route.request().url()).pathname.endsWith('/products/public') ? { items } : {}
+  }));
+  let release;
+  const wait = new Promise(resolve => { release = resolve; });
+  await page.route('**/fixture-*.svg', async route => {
+    await wait;
+    const i = Number(route.request().url().match(/fixture-(\d)/)[1]);
+    const height = [400, 200, 300, 375][i];
+    await route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="${height}"><rect width="100%" height="100%" fill="orange"/></svg>` });
+  });
+  await page.goto('/products', { waitUntil: 'domcontentloaded' });
+  const cards = page.locator('.hd-home-product-card');
+  const ratio = i => cards.locator(`img[alt="Article ${i}"]`).evaluate(img => {
+    const box = img.getBoundingClientRect();
+    return Math.round(100 * box.width / box.height);
+  });
+  try {
+    await expect(cards).toHaveCount(4, { timeout: 15000 });
+    expect(await ratio(0)).toBe(75);
+    expect(await ratio(1)).toBe(150);
+  } finally { release(); }
+  await expect.poll(() => ratio(2)).toBe(100);
+  expect(await ratio(3)).toBe(80);
+  expect(await cards.evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth))).toBe(true);
+});
+
+test('upload optimization preserves proportions and transparent cutouts', async ({ page }) => {
+  await page.goto('/src/utils/mediaOptimizer.js');
+  const result = await page.evaluate(async () => {
+    const { optimizeImageFile } = await import('/src/utils/mediaOptimizer.js');
+    const canvas = document.createElement('canvas');
+    canvas.width = 1500;
+    canvas.height = 2000;
+    canvas.getContext('2d').fillRect(200, 200, 600, 900);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    const { file } = await optimizeImageFile(new File([blob], 'cover.png', { type: 'image/png' }), { force: true });
+    const bitmap = await createImageBitmap(file);
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0);
+    return [bitmap.width, bitmap.height, ctx.getImageData(0, 0, 1, 1).data[3], ctx.getImageData(300, 300, 1, 1).data[3]];
+  });
+  expect(result).toEqual([1200, 1600, 0, 255]);
+});
