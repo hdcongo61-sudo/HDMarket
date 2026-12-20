@@ -1,3 +1,7 @@
+import Order from '../models/orderModel.js';
+import ProductVideo from '../models/productVideoModel.js';
+import { destroyCloudinaryAsset, getCloudinaryFolder, uploadToCloudinary } from '../utils/cloudinaryUploader.js';
+import { shopCatalogQuery } from '../utils/shopCatalog.js';
 import asyncHandler from 'express-async-handler';
 import mongoose from 'mongoose';
 import User from '../models/userModel.js';
@@ -16,11 +20,41 @@ import { ensureModelSlugsForItems } from '../utils/slugUtils.js';
 import { withVerifiedPublicProductFilter } from '../utils/publicProductVisibility.js';
 import { buildCountryDataFilter } from '../services/countryService.js';
 
+const fulfilledStatuses = ['delivered', 'completed', 'picked_up_confirmed', 'confirmed_by_client'];
+
+async function markVerifiedPurchases(reviews, shopId) {
+  const customers = reviews.map(r => r.user?._id).filter(Boolean);
+  if (!customers.length) return;
+  const verified = await Order.aggregate([
+    { $match: {
+      customer: { $in: customers }, 'items.snapshot.shopId': shopId,
+      status: { $in: fulfilledStatuses }, isDraft: { $ne: true }
+    } },
+    { $group: { _id: '$customer', firstPurchase: { $min: { $ifNull: ['$deliveredAt', '$completedAt'] } } } }
+  ]);
+  const dates = new Map(verified.map(row => [String(row._id), row.firstPurchase]));
+  for (const review of reviews) {
+    const purchase = dates.get(String(review.user?._id));
+    review.verifiedPurchase = Boolean(purchase && purchase <= review.createdAt);
+  }
+}
+
+async function removeReviewMedia(media) {
+  if (!media?.publicId) return;
+  try {
+    await destroyCloudinaryAsset(media.publicId, { resourceType: media.kind });
+  } catch {
+    console.warn('[shop] Could not remove previous review attachment');
+  }
+}
+
 const formatShopReview = (review) => {
   if (!review) return null;
   const user = review.user || {};
   return {
     _id: review._id,
+    verifiedPurchase: Boolean(review.verifiedPurchase),
+    media: review.media?.url ? { kind: review.media.kind, url: review.media.url } : null,
     rating: review.rating,
     comment: review.comment || '',
     createdAt: review.createdAt,
@@ -318,9 +352,32 @@ export const listFreeDeliveryShops = asyncHandler(async (req, res) => {
   });
 });
 
+export const setShopIntroVideo = asyncHandler(async (req, res) => {
+  const id = req.body?.videoId;
+  if (req.user.accountType !== 'shop') return res.sendStatus(403);
+  if (id !== null && (typeof id !== 'string' || !/^[a-f0-9]{24}$/i.test(id) ||
+      !await ProductVideo.exists({ _id: id, seller: req.user.id, status: 'approved' }))) {
+    return res.status(400).json({ message: 'Vidéo indisponible.' });
+  }
+  await User.updateOne({ _id: req.user.id, accountType: 'shop' }, { $set: { shopIntroVideo: id } });
+  return res.json({ videoId: id });
+});
+
+export const setShopFeatured = asyncHandler(async (req, res) => {
+  if (req.user.accountType !== 'shop' || typeof req.body?.featured !== 'boolean') {
+    return res.status(400).json({ message: 'Sélection de boutique invalide.' });
+  }
+  const product = await Product.findOneAndUpdate(
+    { _id: req.params.id, user: req.user.id, status: 'approved' },
+    { $set: { shopFeatured: req.body.featured } }, { new: true }
+  ).select('_id shopFeatured');
+  if (!product) return res.status(404).json({ message: 'Produit introuvable.' });
+  return res.json(product);
+});
+
 export const getShopProfile = asyncHandler(async (req, res) => {
   const shop = await loadShopByIdentifier(req.params.id, [
-    'name shopName phone accountType createdAt shopLogo shopBanner shopBannerMobile shopColor shopAddress shopLocationAddress shopVerified shopDescription shopHours freeDeliveryEnabled freeDeliveryNote shopLocation shopLocationVerified shopLocationUpdatedAt shopLocationTrustScore shopLocationNeedsReview shopLocationReviewStatus shopLocationReviewFlags isActive isBlocked followersCount slug countryId'
+    'name shopName phone accountType createdAt shopLogo shopBanner shopBannerMobile shopColor shopIntroVideo shopAddress shopLocationAddress shopVerified shopDescription shopHours freeDeliveryEnabled freeDeliveryNote shopLocation shopLocationVerified shopLocationUpdatedAt shopLocationTrustScore shopLocationNeedsReview shopLocationReviewStatus shopLocationReviewFlags isActive isBlocked followersCount slug countryId'
   ].join(' '));
   if (!shop || shop.accountType !== 'shop' || shop.isActive === false) {
     return res.status(404).json({ message: 'Boutique introuvable.' });
@@ -350,16 +407,46 @@ export const getShopProfile = asyncHandler(async (req, res) => {
     ...(req.countryContext ? buildCountryDataFilter(req.countryContext) : {})
   });
 
-  const [totalProducts, productsRaw] = await Promise.all([
-    Product.countDocuments(publicProductFilter),
-    Product.find(publicProductFilter)
+  const now = new Date();
+  const [recentReviewsRaw, activePromos, sales, intro] = await Promise.all([
+    req.query.catalogOnly === '1' ? [] : ShopReview.find({ shop: shop._id })
+      .sort({ createdAt: -1 })
+      .limit(3)
+      .populate('user', 'name shopName shopLogo slug')
+      .lean(),
+    MarketplacePromoCode.find({
+      boutiqueId: shop._id,
+      isActive: true,
+      startDate: { $lte: now },
+      endDate: { $gte: now },
+      $expr: { $lt: ['$usedCount', '$usageLimit'] }
+    })
+      .select('appliesTo productId endDate discountType discountValue code showOnShop')
+      .lean(),
+    req.query.summary === '1' ? Order.aggregate([
+      { $match: { 'items.snapshot.shopId': shop._id, status: { $in: fulfilledStatuses }, isDraft: { $ne: true } } },
+      { $unwind: '$items' },
+      { $match: { 'items.snapshot.shopId': shop._id } },
+      { $group: { _id: null, units: { $sum: { $ifNull: ['$items.quantity', 1] } } } }
+    ]) : [],
+    shop.shopIntroVideo && req.query.catalogOnly !== '1'
+      ? ProductVideo.findOne({ seller: shop._id, _id: shop.shopIntroVideo, status: 'approved' })
+        .select('product').populate({ path: 'product', match: publicProductFilter, select: '_id' }).lean()
+      : null
+  ]);
+
+  const catalog = shopCatalogQuery(publicProductFilter, req.query, activePromos);
+  const [totalProducts, productsRaw, groups] = await Promise.all([
+    Product.countDocuments(catalog.filter),
+    Product.find(catalog.filter)
       .select(
-        '_id title price images attributes category condition city createdAt slug salesCount favoritesCount whatsappClicks views discount priceBeforeDiscount certified installmentEnabled installmentStartDate installmentEndDate wholesaleEnabled wholesaleTiers quotationEnabled'
+        '_id title price images attributes category condition city createdAt slug salesCount favoritesCount whatsappClicks views discount priceBeforeDiscount certified installmentEnabled installmentStartDate installmentEndDate wholesaleEnabled wholesaleTiers quotationEnabled shopFeatured deliveryAvailable pickupAvailable'
       )
-      .sort('-createdAt')
+      .sort(catalog.sort)
       .skip(skip)
       .limit(limit)
-      .lean()
+      .lean(),
+    req.query.summary === '1' ? Product.aggregate(catalog.summary) : Promise.resolve([])
   ]);
   await ensureModelSlugsForItems({ Model: Product, items: productsRaw, sourceValueKey: 'title' });
 
@@ -386,24 +473,6 @@ export const getShopProfile = asyncHandler(async (req, res) => {
       { average: Number(stat.average?.toFixed(2) ?? 0), count: stat.count }
     ])
   );
-
-  const now = new Date();
-  const [recentReviewsRaw, activePromos] = await Promise.all([
-    ShopReview.find({ shop: shop._id })
-      .sort({ createdAt: -1 })
-      .limit(3)
-      .populate('user', 'name shopName shopLogo slug')
-      .lean(),
-    MarketplacePromoCode.find({
-      boutiqueId: shop._id,
-      isActive: true,
-      startDate: { $lte: now },
-      endDate: { $gte: now },
-      $expr: { $lt: ['$usedCount', '$usageLimit'] }
-    })
-      .select('appliesTo productId endDate discountType discountValue')
-      .lean()
-  ]);
 
   const hasBoutiqueWidePromo = activePromos.some((promo) => promo?.appliesTo === 'boutique');
   const boutiquePromos = activePromos.filter((promo) => promo?.appliesTo === 'boutique');
@@ -467,9 +536,16 @@ export const getShopProfile = asyncHandler(async (req, res) => {
     };
   });
 
+  if (req.query.catalogOnly === '1') {
+    return res.json({ products, pagination: { page, limit, total: totalProducts, pages: Math.max(1, Math.ceil(totalProducts / limit)) } });
+  }
   const ratingSummaryAgg = await ShopReview.aggregate([
     { $match: { shop: shop._id } },
-    { $group: { _id: '$shop', average: { $avg: '$rating' }, count: { $sum: 1 } } }
+    { $group: { _id: '$shop', average: { $avg: '$rating' }, count: { $sum: 1 },
+      ...Object.fromEntries([1, 2, 3, 4, 5].map(star => ['stars' + star, {
+        $sum: { $cond: [{ $eq: [{ $round: ['$rating', 0] }, star] }, 1, 0] }
+      }]))
+    } }
   ]);
 
   const ratingSummary = ratingSummaryAgg[0] || { average: 0, count: 0 };
@@ -488,6 +564,7 @@ export const getShopProfile = asyncHandler(async (req, res) => {
     Math.max(maxPromoPercentFromProducts, fallbackPercentagePromo).toFixed(2)
   );
 
+  await markVerifiedPurchases(recentReviewsRaw, shop._id);
   const recentReviews = recentReviewsRaw.map(formatShopReview);
   const hasShopCoordinates =
     Array.isArray(shop.shopLocation?.coordinates) && shop.shopLocation.coordinates.length === 2;
@@ -507,6 +584,7 @@ export const getShopProfile = asyncHandler(async (req, res) => {
       shopBanner: shop.shopBanner || null,
       shopBannerMobile: shop.shopBannerMobile || null,
       shopColor: shop.shopColor || '#FF6A00',
+      shopIntroVideo: intro?.product ? intro._id : null,
       shopAddress: shop.shopAddress || null,
       shopLocationAddress: publicShopLocationAddress,
       shopVerified: Boolean(shop.shopVerified),
@@ -532,7 +610,8 @@ export const getShopProfile = asyncHandler(async (req, res) => {
       locationReviewFlags: Array.isArray(shop.shopLocationReviewFlags) ? shop.shopLocationReviewFlags : [],
       ratingAverage,
       ratingCount,
-      shopHours: sanitizeShopHours(shop.shopHours || []),
+      ratingDistribution: [1, 2, 3, 4, 5].map(star => ratingSummary['stars' + star] || 0),
+      shopHours: shop.shopHours?.length ? sanitizeShopHours(shop.shopHours) : [],
       freeDeliveryEnabled: Boolean(shop.freeDeliveryEnabled),
       freeDeliveryNote: shop.freeDeliveryNote || '',
       hasActivePromo: activePromoCountNow > 0,
@@ -542,6 +621,14 @@ export const getShopProfile = asyncHandler(async (req, res) => {
       nextPromoEndingAt: nextPromoEndingAt || null
     },
     products,
+    ...(req.query.summary === '1' ? { catalog: {
+      groups,
+      coupons: activePromos.filter(p => p.showOnShop && p.appliesTo === 'boutique')
+        .map(({ code, discountType, discountValue, endDate }) => ({ code, discountType, discountValue, endDate })),
+      sold: sales[0]?.units || 0,
+      promoted: groups.reduce((sum, group) => sum + group.promoted, 0),
+      featured: groups.reduce((sum, group) => sum + group.featured, 0)
+    } } : {}),
     pagination: {
       page,
       limit,
@@ -562,9 +649,10 @@ export const getShopReviews = asyncHandler(async (req, res) => {
   const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 5));
   const skip = (page - 1) * limit;
 
-  const [reviewsRaw, total, summaryAgg] = await Promise.all([
+  const focusId = typeof req.query.reviewId === 'string' && /^[a-f0-9]{24}$/i.test(req.query.reviewId) ? req.query.reviewId : null;
+  const [reviewsRaw, total, summaryAgg, focused] = await Promise.all([
     ShopReview.find({ shop: shop._id })
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: -1, _id: -1 })
       .skip(skip)
       .limit(limit)
       .populate('user', 'name shopName shopLogo slug')
@@ -573,15 +661,19 @@ export const getShopReviews = asyncHandler(async (req, res) => {
     ShopReview.aggregate([
       { $match: { shop: shop._id } },
       { $group: { _id: '$shop', average: { $avg: '$rating' }, count: { $sum: 1 } } }
-    ])
+    ]),
+    focusId && page === 1 ? ShopReview.findOne({ shop: shop._id, _id: focusId })
+      .populate('user', 'name shopName shopLogo slug').lean() : null
   ]);
 
+  await markVerifiedPurchases(focused ? [focused, ...reviewsRaw] : reviewsRaw, shop._id);
   const summary = summaryAgg[0] || { average: 0, count: 0 };
   const average = summary.count ? Number(summary.average?.toFixed(2) || 0) : 0;
   const count = summary.count || 0;
   const pages = Math.max(1, Math.ceil(total / limit) || 1);
 
   res.json({
+    focusedReview: focused ? formatShopReview(focused) : null,
     reviews: reviewsRaw.map(formatShopReview),
     pagination: { page, pages, total, limit },
     summary: { average, count }
@@ -626,18 +718,30 @@ export const upsertShopReview = asyncHandler(async (req, res) => {
 
   let review = await ShopReview.findOne({ shop: shop._id, user: req.user.id });
   const isNew = !review;
-
-  if (review) {
-    review.rating = payload.rating;
-    review.comment = payload.comment;
-    if (payload.descriptionRating !== undefined) review.descriptionRating = payload.descriptionRating;
-    if (payload.communicationRating !== undefined) review.communicationRating = payload.communicationRating;
-    if (payload.deliveryRating !== undefined) review.deliveryRating = payload.deliveryRating;
-    if (payload.order) review.order = payload.order;
-    await review.save();
-  } else {
-    review = await ShopReview.create({ shop: shop._id, user: req.user.id, ...payload });
+  const previous = review?.media;
+  const file = req.files?.photo?.[0] || req.files?.video?.[0];
+  let media;
+  if (file) {
+    const kind = file.fieldname === 'video' ? 'video' : 'image';
+    const result = await uploadToCloudinary({
+      buffer: file.buffer, resourceType: kind, folder: getCloudinaryFolder(['shop-reviews']),
+      options: kind === 'image' ? { format: 'webp', transformation: [{ width: 1400, height: 1400, crop: 'limit' }] }
+        : { format: 'mp4', transformation: [{ width: 960, height: 960, crop: 'limit' }] }
+    });
+    media = { kind, publicId: result.public_id, url: result.secure_url };
   }
+  try {
+    if (!review) review = new ShopReview({ shop: shop._id, user: req.user.id });
+    for (const [key, value] of Object.entries(payload)) {
+      if (value !== undefined) review[key] = value;
+    }
+    if (media || req.body.removeMedia) review.media = media;
+    await review.save();
+  } catch (error) {
+    await removeReviewMedia(media);
+    throw error;
+  }
+  if (media || req.body.removeMedia) await removeReviewMedia(previous);
 
   await review.populate('user', 'name shopName shopLogo slug');
 
@@ -682,6 +786,7 @@ export const deleteShopReview = asyncHandler(async (req, res) => {
     return res.status(404).json({ message: 'Avis introuvable.' });
   }
 
+  await removeReviewMedia(deleted.media);
   res.status(204).send();
 });
 

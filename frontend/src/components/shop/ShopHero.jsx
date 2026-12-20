@@ -1,6 +1,7 @@
 import React from 'react';
-import { ArrowLeftIcon, ArrowPathIcon, BuildingStorefrontIcon, CalendarIcon, ClockIcon, CubeIcon, HeartIcon, MagnifyingGlassIcon, MapPinIcon, ShareIcon, ShieldCheckIcon, SparklesIcon, StarIcon } from '@heroicons/react/24/outline';
-import { formatCount, formatDate, formatRatingLabel } from './shopProfileHelpers';
+import ShopQr from './ShopQr';
+import { ArrowLeftIcon, ArrowPathIcon, CubeIcon, HeartIcon, MagnifyingGlassIcon, MapPinIcon, ShareIcon, ShieldCheckIcon, SparklesIcon, StarIcon } from '@heroicons/react/24/outline';
+import { formatCount, formatRatingLabel } from './shopProfileHelpers';
 
 const isCloudinaryUrl = (url = '') =>
   typeof url === 'string' && url.includes('res.cloudinary.com') && url.includes('/upload/');
@@ -40,8 +41,6 @@ export default function ShopHero({
   hasActivePromo,
   hasFreeDelivery,
   yearsActiveLabel,
-  followersCount,
-  unitsSold,
   isOwnShop,
   isFollowing,
   followDisabled,
@@ -59,18 +58,7 @@ export default function ShopHero({
   const initial = shopName.charAt(0).toUpperCase();
   const location = [shop?.commune, shop?.city].filter(Boolean).join(', ');
   const isOpen = Boolean(openingSummary?.isOpen);
-  const description =
-    shop?.shopDescription ||
-    t(
-      'shop_profile.no_description',
-      "Cette boutique n'a pas encore de description publique."
-    );
-
-  const proofParts = [
-    `${formatCount(followersCount)} ${t('shop_profile.followers', 'Abonnés')}`,
-    `${formatCount(unitsSold)} ${t('shop_profile.units_sold', 'Articles vendus')}`
-  ];
-  if (location) proofParts.push(location);
+  const hasHours = openingSummary?.isOpen != null;
 
   return (
     <section className="hd-shop-hero sm:rounded-3xl">
@@ -78,7 +66,7 @@ export default function ShopHero({
       <div className="relative overflow-hidden sm:rounded-t-3xl">
         <div
           className="absolute inset-0"
-          style={{ background: 'linear-gradient(135deg, #FF5000 0%, #FF3D00 100%)' }}
+          style={{ background: 'linear-gradient(135deg, var(--shop-color), #241913)' }}
           aria-hidden="true"
         />
 
@@ -112,7 +100,7 @@ export default function ShopHero({
           </div>
         )}
 
-        <div className="relative z-10 px-3 pb-14 pt-3 sm:px-5 sm:pb-16 sm:pt-4">
+        <div className="relative z-10 px-3 pb-11 pt-2 sm:px-5 sm:pb-16 sm:pt-4">
           {/* Rangée haute : retour, recherche en boutique, partage */}
           <div className="flex items-center gap-2">
             <HeroButton label={t('common.back', 'Retour')} onClick={onBack}>
@@ -130,14 +118,15 @@ className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-n
                 className="h-10 w-full rounded-full border-0 bg-white pl-10 pr-4 text-sm font-medium text-neutral-900 shadow-sm outline-none ring-0 transition placeholder:text-neutral-400 focus:ring-2 focus:ring-white/70 dark:bg-neutral-900 dark:text-white dark:placeholder:text-neutral-500"
               />
             </div>
+            <ShopQr key={shop._id} shop={shop} />
             <HeroButton label={t('shop_profile.share', 'Partager')} onClick={onShare}>
               <ShareIcon className="h-[18px] w-[18px]" />
             </HeroButton>
           </div>
 
           {/* Identité de la boutique */}
-          <div className="hd-shop-identity mt-4 flex items-center gap-3 sm:mt-5 sm:gap-4">
-            <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-2xl border-2 border-white/80 bg-white shadow-md sm:h-20 sm:w-20 dark:bg-neutral-900">
+          <div className="hd-shop-identity mt-2 flex items-center gap-3 sm:mt-5 sm:gap-4">
+            <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl border-2 border-white/80 bg-white shadow-md sm:h-20 sm:w-20 dark:bg-neutral-900">
               {shop?.shopLogo ? (
                 <img
                   src={getLogoUrl(shop.shopLogo)}
@@ -163,10 +152,9 @@ className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-n
                   </span>
                 ) : null}
               </div>
-              <p className="mt-1 flex min-w-0 items-center gap-1 truncate text-[11px] font-semibold text-white/85 sm:text-xs">
-                <MapPinIcon className="shrink-0 h-3 w-3" />
-                <span className="truncate">{proofParts.join(' · ')}</span>
-              </p>
+              {location && <p className="mt-1 flex min-w-0 items-center gap-1 text-xs text-white">
+                <MapPinIcon className="h-3 w-3 shrink-0" /><span className="truncate">{location}</span>
+              </p>}
             </div>
 
             {!isOwnShop ? (
@@ -209,16 +197,16 @@ className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-n
 
       {/* ── Informations détaillées ─────────────────────────────────── */}
       <div className="mt-2 px-3 pb-2 sm:px-5">
-        <div className="rounded-2xl bg-white p-3 ring-1 ring-black/5 sm:p-3 dark:bg-neutral-900 dark:ring-white/10">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="rounded-2xl bg-white p-1.5 ring-1 ring-black/5 sm:p-3 dark:bg-neutral-900 dark:ring-white/10">
+          <div className="flex items-center gap-2 overflow-x-auto whitespace-nowrap [scrollbar-width:none]">
             <span
               className={`inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-xs font-black ${
-                isOpen
+                !hasHours ? 'bg-neutral-100 text-neutral-700' : isOpen
                   ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
                   : 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300'
               }`}
             >
-              <span className={`h-2 w-2 rounded-full ${isOpen ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+              {hasHours && <span className={`h-2 w-2 rounded-full ${isOpen ? 'bg-emerald-500' : 'bg-rose-500'}`} />}
               {openingSummary?.statusText}
             </span>
             <span className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-amber-50 px-3 text-xs font-black text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
@@ -238,35 +226,10 @@ className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-n
                 <CubeIcon className="h-[13px] w-[13px]" />
                 Livraison offerte
               </span>
-            ) : (
-              <span className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-neutral-100 px-3 text-xs font-black text-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
-                <BuildingStorefrontIcon className="h-[13px] w-[13px]" />
-                Retrait disponible
-              </span>
-            )}
-          </div>
-
-          <details className="mt-2">
-            <summary className="cursor-pointer py-2 text-xs font-semibold text-neutral-600 dark:text-neutral-300">
-              {t('shop_profile.about_shop', 'À propos de la boutique')}
-            </summary>
-          <p className="mt-3 text-sm font-medium leading-6 text-neutral-600 sm:text-[15px] dark:text-neutral-300">
-            {description}
-          </p>
-
-          <div className="mt-4 flex gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {yearsActiveLabel ? (
-              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-neutral-200 px-3 py-1.5 text-[11px] font-bold text-neutral-600 dark:border-neutral-800 dark:text-neutral-300">
-                <ClockIcon className="h-3 w-3" />
-                Ancienneté : {yearsActiveLabel}
-              </span>
             ) : null}
-            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-neutral-200 px-3 py-1.5 text-[11px] font-bold text-neutral-600 dark:border-neutral-800 dark:text-neutral-300">
-              <CalendarIcon className="h-3 w-3" />
-              {t('shop_profile.member_since', 'Membre depuis')} {formatDate(shop?.createdAt)}
-            </span>
           </div>
-          </details>
+
+
         </div>
       </div>
     </section>

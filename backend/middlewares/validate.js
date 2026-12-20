@@ -431,6 +431,7 @@ export const schemas = {
     action: Joi.string().valid('done', 'skip', 'disable').required()
   }),
   shopReviewUpsert: Joi.object({
+    removeMedia: Joi.boolean(),
     rating: Joi.number().integer().min(1).max(5).required(),
     comment: Joi.string().max(500).allow('', null)
   }),
@@ -601,6 +602,7 @@ export const schemas = {
     productPrice: Joi.number().min(0).required()
   }),
   marketplacePromoCreate: Joi.object({
+    showOnShop: Joi.boolean().default(false),
     code: Joi.string().trim().uppercase().min(3).max(40).required(),
     appliesTo: Joi.string().valid('boutique', 'product').required(),
     productId: Joi.string().hex().length(24).allow('', null),
@@ -612,6 +614,7 @@ export const schemas = {
     isActive: Joi.boolean().default(true)
   }),
   marketplacePromoUpdate: Joi.object({
+    showOnShop: Joi.boolean(),
     code: Joi.string().trim().uppercase().min(3).max(40),
     appliesTo: Joi.string().valid('boutique', 'product'),
     productId: Joi.string().hex().length(24).allow('', null),

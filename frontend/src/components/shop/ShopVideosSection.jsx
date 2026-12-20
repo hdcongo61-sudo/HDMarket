@@ -6,7 +6,7 @@ import api from '../../services/api';
 import { useAppSettings } from '../../context/AppSettingsContext';
 import { formatCount } from './shopProfileHelpers';
 
-export default function ShopVideosSection({ shopId, t }) {
+export default function ShopVideosSection({ shopId, introId, onIntroChange, saving, t }) {
   const navigate = useNavigate();
   const { isFeatureEnabled } = useAppSettings();
   const videosEnabled = isFeatureEnabled('product_videos', { defaultValue: false });
@@ -44,8 +44,8 @@ export default function ShopVideosSection({ shopId, t }) {
       </div>
       <div className="-mx-4 mt-2 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {videos.map((video) => (
+          <div key={video._id} className="flex w-[118px] shrink-0 flex-col">
           <button
-            key={video._id}
             type="button"
             onClick={() => navigate(`/videos?video=${video._id}`)}
             className="group relative aspect-[9/16] w-[118px] shrink-0 overflow-hidden rounded-xl bg-neutral-900 text-left"
@@ -77,6 +77,14 @@ export default function ShopVideosSection({ shopId, t }) {
               </p>
             </div>
           </button>
+          {onIntroChange && (
+            <button type="button" disabled={saving} aria-pressed={introId === video._id}
+              onClick={() => onIntroChange(introId === video._id ? null : video._id)}
+              className="mt-1 min-h-11 rounded-xl bg-orange-50 px-2 text-xs font-bold text-orange-900">
+              {introId === video._id ? 'Retirer de l’accueil' : 'Vidéo d’accueil'}
+            </button>
+          )}
+          </div>
         ))}
       </div>
     </section>

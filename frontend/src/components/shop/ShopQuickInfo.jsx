@@ -12,7 +12,7 @@ export default function ShopQuickInfo({ openingSummary, trustQuickInfo, hasFreeD
     <section className="overflow-hidden rounded-none bg-white px-4 py-3 shadow-sm sm:rounded-2xl sm:ring-1 sm:ring-gray-200 dark:bg-neutral-950 dark:ring-neutral-800">
       <div className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div className="flex w-max items-center gap-4">
-          <span
+          {openingSummary?.isOpen != null && <span
             className={`inline-flex shrink-0 items-center gap-1.5 text-[11px] font-bold ${
               openingSummary?.isOpen ? 'text-emerald-600' : 'text-rose-600'
             }`}
@@ -23,7 +23,7 @@ export default function ShopQuickInfo({ openingSummary, trustQuickInfo, hasFreeD
             {openingSummary?.isOpen
               ? t('shop_profile.open_now', 'Ouvert maintenant')
               : t('shop_profile.closed', 'Fermé')}
-          </span>
+          </span>}
 
           {hasFreeDelivery && (
             <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-bold text-[#FF5000]">

@@ -73,3 +73,7 @@ const fileFilter = (req, file, cb) => {
 };
 
 export const upload = multer({ storage, fileFilter, limits: UPLOAD_LIMITS });
+export const reviewUpload = multer({
+  storage, fileFilter,
+  limits: { ...UPLOAD_LIMITS, files: 1, fileSize: Math.min(UPLOAD_LIMITS.fileSize, 10 * 1024 * 1024) }
+}).fields([{ name: 'photo', maxCount: 1 }, { name: 'video', maxCount: 1 }]);

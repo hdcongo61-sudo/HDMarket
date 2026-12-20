@@ -163,6 +163,7 @@ const userSchema = new mongoose.Schema(
     shopLogo: { type: String },
     shopBanner: { type: String },
     shopBannerMobile: { type: String },
+    shopIntroVideo: { type: mongoose.Schema.Types.ObjectId, ref: 'ProductVideo', default: null },
     shopColor: {
       type: String,
       default: '#FF6A00',

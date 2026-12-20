@@ -102,6 +102,7 @@ const toPromoResponse = (promo, now = new Date()) => {
     startDate: promo.startDate,
     endDate: promo.endDate,
     isActive: Boolean(promo.isActive),
+    showOnShop: promo.showOnShop === true,
     isExpired,
     isUpcoming,
     createdAt: promo.createdAt,
@@ -174,6 +175,7 @@ export const createMarketplacePromoCode = asyncHandler(async (req, res) => {
     usedCount: 0,
     startDate: startsAt,
     endDate: endsAt,
+    showOnShop: req.body.showOnShop === true && appliesTo === 'boutique',
     isActive: Boolean(isActive)
   });
 
@@ -281,6 +283,7 @@ export const updateMyMarketplacePromoCode = asyncHandler(async (req, res) => {
   if (typeof discountValue !== 'undefined') promo.discountValue = discountValue;
   if (typeof usageLimit !== 'undefined') promo.usageLimit = usageLimit;
   if (typeof isActive === 'boolean') promo.isActive = isActive;
+  if (typeof req.body.showOnShop === 'boolean') promo.showOnShop = req.body.showOnShop;
 
   if (typeof appliesTo !== 'undefined') {
     promo.appliesTo = appliesTo === 'product' ? 'product' : 'boutique';

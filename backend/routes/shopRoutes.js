@@ -1,8 +1,11 @@
 import express from 'express';
+import { reviewUpload } from '../utils/upload.js';
 import {
   deleteShopReview,
   getMyShopReview,
   getShopProfile,
+  setShopFeatured,
+  setShopIntroVideo,
   getShopReviews,
   listFreeDeliveryShops,
   listShops,
@@ -13,6 +16,8 @@ import { attachCountryContext } from '../middlewares/countryMiddleware.js';
 import { validate, schemas } from '../middlewares/validate.js';
 
 const router = express.Router();
+router.patch('/me/featured/:id', protect, validate(schemas.idParam, 'params'), setShopFeatured);
+router.patch('/me/intro-video', protect, setShopIntroVideo);
 
 router.get('/', optionalProtect, attachCountryContext, listShops);
 router.get('/free-delivery', optionalProtect, attachCountryContext, listFreeDeliveryShops);
@@ -22,6 +27,7 @@ router.post(
   '/:id/reviews',
   protect,
   validate(schemas.slugParam, 'params'),
+  reviewUpload,
   validate(schemas.shopReviewUpsert),
   upsertShopReview
 );

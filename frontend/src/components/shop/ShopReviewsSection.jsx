@@ -8,6 +8,16 @@ import {
 import { formatCount, formatDate, formatRatingLabel } from './shopProfileHelpers';
 import { resolveUserProfileImage } from '../../utils/userAvatar';
 
+function ReviewMedia({ media }) {
+  if (!media?.url) return null;
+  const style = 'mt-2 max-h-56 max-w-full rounded-xl bg-neutral-100 object-contain';
+  return media.kind === 'video'
+    ? <video src={media.url} playsInline controls preload="none" className={style} />
+    : <a href={media.url} target="_blank" rel="noopener noreferrer">
+        <img src={media.url} loading="lazy" alt="Photo de l’avis" className={style} />
+      </a>;
+}
+
 function focusReview(node) {
   if (node) requestAnimationFrame(() => {
     if (node.isConnected) node.scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -18,6 +28,7 @@ export default function ShopReviewsSection({
   focusReviewId,
   ratingCount,
   ratingAverage,
+  ratingDistribution,
   recentReviews,
   userScopeId,
   currentUserReview,
@@ -74,7 +85,7 @@ key={star}
           </div>
           <div className="flex-1 space-y-1">
             {[5, 4, 3, 2, 1].map((bar) => {
-              const count = recentReviews.filter(
+              const count = ratingDistribution?.[bar - 1] ?? recentReviews.filter(
                 (r) => Math.round(Number(r.rating || 0)) === bar
               ).length;
               const pct = ratingCount > 0 ? Math.round((count / ratingCount) * 100) : 0;
@@ -130,6 +141,24 @@ className={`h-[26px] w-[26px] ${value <= Number(reviewForm.rating)
             className="mt-3 w-full rounded border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:border-[var(--shop-color)] focus:outline-none dark:border-neutral-800 dark:bg-neutral-950 dark:text-white"
             placeholder={t('shop_profile.comment_placeholder', 'Partagez votre expérience...')}
           />
+          <label className="mt-3 block text-xs font-bold">
+            Photo ou vidéo publique (facultatif, 10 Mo maximum)
+            <input type="file" key={reviewForm.file ? 'selected' : 'empty'}
+              accept="image/jpeg,image/png,image/webp,image/heic,video/mp4,video/quicktime,video/webm"
+              className="mt-1 block max-w-full text-xs file:rounded-lg file:border-0 file:p-2"
+              onChange={e => {
+                const file = e.target.files?.[0];
+                if (file) setReviewForm(prev => ({ ...prev, file, removeMedia: false }));
+              }} />
+          </label>
+          {reviewForm.file && <button type="button" className="min-h-10 text-xs font-bold"
+            onClick={() => setReviewForm(prev => ({ ...prev, file: null }))}>
+            Retirer {reviewForm.file.name}
+          </button>}
+          {currentUserReview?.media && !reviewForm.file && (
+            <label className="mt-2 block text-xs"><input type="checkbox" checked={Boolean(reviewForm.removeMedia)}
+              onChange={e => setReviewForm(prev => ({ ...prev, removeMedia: e.target.checked }))} /> Supprimer le média actuel</label>
+          )}
           {reviewError && (
             <p className="mt-2 text-xs text-red-600 dark:text-red-400">{reviewError}</p>
           )}
@@ -208,8 +237,10 @@ key={`${review._id}-${star}`}
                       </span>
                     </div>
                     <p className="mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-neutral-400">
+                      {review.verifiedPurchase && <span className="mr-2 inline-block rounded-md bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-800">Achat vérifié</span>}
                       {review.comment || t('shop_profile.no_comment', 'Pas de commentaire')}
                     </p>
+                    <ReviewMedia media={review.media} />
                   </div>
                   {isOwn && (
                     <button
@@ -245,7 +276,7 @@ key={`${review._id}-${star}`}
       >
         <GlassModalHeader
           title={t('shop_profile.all_reviews', 'Tous les commentaires')}
-          subtitle={`${formatCount(allCommentsQuery.data?.length || 0)} ${t('shop_profile.comments', 'commentaires')}`}
+          subtitle={`${formatCount(ratingCount)} ${t('shop_profile.comments', 'commentaires')}`}
           onClose={() => setShowCommentsModal(false)}
           icon={<ArrowTopRightOnSquareIcon className="h-4 w-4" />}
         />
@@ -271,7 +302,6 @@ key={`${review._id}-${star}`}
               </p>
             )}
           {!allCommentsQuery.isLoading &&
-            !allCommentsQuery.isError &&
             (allCommentsQuery.data?.length || 0) > 0 && (
               <div className="space-y-3">
                 {allCommentsQuery.data.map((review) => {
@@ -314,7 +344,9 @@ key={`${review._id}-full-${star}`}
                                     : 'text-neutral-300 dark:text-neutral-700'}`} />
                             ))}
                           </div>
+                          <ReviewMedia media={review.media} />
                           <p className="mt-2 text-sm leading-relaxed text-neutral-500 dark:text-neutral-400">
+                            {review.verifiedPurchase && <span className="mr-2 inline-block rounded-md bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-800">Achat vérifié</span>}
                             {review.comment ||
                               t('shop_profile.no_comment', 'Pas de commentaire')}
                           </p>
@@ -325,6 +357,13 @@ key={`${review._id}-full-${star}`}
                 })}
               </div>
             )}
+          {(allCommentsQuery.hasNextPage || allCommentsQuery.isFetchNextPageError) && (
+            <button type="button" disabled={allCommentsQuery.isFetching}
+              className="mx-auto block min-h-11 rounded-full px-4 text-sm font-bold text-orange-700"
+              onClick={() => allCommentsQuery.fetchNextPage()}>
+              {allCommentsQuery.isFetching ? 'Chargement…' : allCommentsQuery.isFetchNextPageError ? 'Réessayer' : 'Voir plus d’avis'}
+            </button>
+          )}
         </GlassModalBody>
       </GlassBottomSheetModal>
     </section>

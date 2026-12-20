@@ -107,6 +107,7 @@ export default function SellerPromoCodes() {
         usageLimit: Number(form.usageLimit || 1),
         startDate: start.toISOString(),
         endDate: end.toISOString(),
+        showOnShop: form.appliesTo === 'boutique' && Boolean(form.showOnShop),
         isActive: form.isActive
       });
       showToast('Code promo créé !', { variant: 'success' });
@@ -118,6 +119,19 @@ export default function SellerPromoCodes() {
       showToast(err?.response?.data?.message || 'Erreur création.', { variant: 'error' });
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const toggleVisibility = async promo => {
+    setToggleId(promo.id);
+    try {
+      const showOnShop = !promo.showOnShop;
+      await api.patch(`/marketplace-promo-codes/my/${promo.id}`, { showOnShop });
+      setPromos(prev => prev.map(p => p.id === promo.id ? { ...p, showOnShop } : p));
+    } catch {
+      showToast('Impossible de modifier la visibilité.', { variant: 'error' });
+    } finally {
+      setToggleId('');
     }
   };
 
@@ -345,6 +359,13 @@ export default function SellerPromoCodes() {
                   className="rounded" />
                 Activer immédiatement
               </label>
+              {form.appliesTo === 'boutique' && (
+                <label className="flex items-center gap-2 text-xs font-bold">
+                  <input type="checkbox" checked={Boolean(form.showOnShop)}
+                    onChange={e => setForm(p => ({ ...p, showOnShop: e.target.checked }))} />
+                  Afficher le code publiquement sur ma boutique
+                </label>
+              )}
               <button type="submit" disabled={submitting}
                 className="ml-auto min-h-10 rounded-xl bg-[#e85d00] px-4 py-2 text-xs font-black text-white disabled:opacity-50">
                 {submitting ? 'Création...' : 'Créer le code promo'}
@@ -430,6 +451,12 @@ export default function SellerPromoCodes() {
 
                     {/* Actions */}
                     <div className="flex shrink-0 items-center gap-1">
+                      {promo.appliesTo === 'boutique' && (
+                        <button type="button" disabled={Boolean(toggleId)} onClick={() => toggleVisibility(promo)}
+                          className="min-h-10 rounded-lg border px-2 text-xs font-bold">
+                          {promo.showOnShop ? 'Masquer le code' : 'Publier le code en boutique'}
+                        </button>
+                      )}
                       <button onClick={() => handleToggle(promo)} disabled={toggleId === promo.id}
                         className={`rounded-lg p-2 transition ${
                           promo.isActive ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-600'

@@ -58,6 +58,7 @@ const marketplacePromoCodeSchema = new mongoose.Schema(
       required: true,
       index: true
     },
+    showOnShop: { type: Boolean, default: false },
     isActive: {
       type: Boolean,
       default: true,

@@ -1,5 +1,5 @@
 import React from 'react';
-import { BuildingStorefrontIcon, ChatBubbleLeftIcon, PencilIcon, RocketLaunchIcon, StarIcon, WalletIcon } from '@heroicons/react/24/outline';
+import { ShoppingCartIcon, ChatBubbleLeftIcon, PencilIcon, RocketLaunchIcon, StarIcon, WalletIcon } from '@heroicons/react/24/outline';
 import { Link } from 'react-router-dom';
 
 /**
@@ -69,14 +69,10 @@ export default function ShopBottomActions({
             <span className="truncate">Versements</span>
           </Link>
         ) : (
-          <button
-            type="button"
-            onClick={onPrimaryAction}
-            className={`${slot} text-[#FF5000] hover:bg-orange-50 dark:hover:bg-orange-500/10`}
-          >
-            <BuildingStorefrontIcon className="h-[17px] w-[17px]" />
-            <span className="truncate">{t('shop_profile.view_products', 'Produits')}</span>
-          </button>
+          <Link to="/cart" className={`${slot} bg-orange-700 text-white hover:bg-orange-800`}>
+            <ShoppingCartIcon className="h-[18px] w-[18px]" />
+            <span className="truncate">{t('nav.cart', 'Panier')}</span>
+          </Link>
         )}
 
         <button type="button" onClick={onGoReviews} className={`${slot} ${neutral}`}>

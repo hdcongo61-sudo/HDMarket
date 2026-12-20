@@ -1615,6 +1615,13 @@ const loadDiscountProducts = async () => {
         </section>
 
         <nav aria-label="Catégories" className="order-[-29] -mx-4 flex snap-x gap-2 overflow-x-auto px-4 hide-scrollbar">
+          <Link to="/products"
+            className="flex w-[86px] shrink-0 snap-start flex-col items-center gap-1 rounded-2xl text-center text-xs font-bold text-orange-800 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-700 motion-safe:transition-transform active:scale-95">
+            <span className="grid h-12 w-12 place-items-center rounded-2xl bg-orange-700 text-white shadow-sm">
+              <ShoppingBagIcon aria-hidden="true" className="h-6 w-6" />
+            </span>
+            <span className="leading-4">{t('home.allProductsShortcut', 'Tous les produits')}</span>
+          </Link>
           {categoryGroups.filter(group => group.options?.length).map((group) => {
             const Icon = group.icon || Squares2X2Icon;
             return (

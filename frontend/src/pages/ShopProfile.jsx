@@ -1,6 +1,7 @@
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { mergeShopProducts, nextCatalogPage } from '../utils/shopCatalog';
+import { loadRecentProductViews } from '../utils/recentViews';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowTrendingUpIcon, BuildingStorefrontIcon, CalendarIcon, ChatBubbleLeftIcon, ClockIcon, CubeIcon, PaperAirplaneIcon, ShieldCheckIcon, StarIcon, UsersIcon } from '@heroicons/react/24/outline';
 import api, { getApiErrorMessage, isApiPossiblyCommittedError } from '../services/api';
@@ -15,6 +16,7 @@ import useNetworkProfile from '../hooks/useNetworkProfile';
 import { setPendingAction } from '../utils/pendingAction';
 import { isGeneratedTimestampSlug } from '../utils/links';
 import { buildShopWhatsappLink } from '../utils/whatsapp';
+import ShopOwnerTools from '../components/shop/ShopOwnerTools';
 import ShopHero from '../components/shop/ShopHero';
 import ShopStickyHeader from '../components/shop/ShopStickyHeader';
 import ShopAnnouncementBar from '../components/shop/ShopAnnouncementBar';
@@ -51,7 +53,6 @@ const formatPercentLabel = (value) => {
   return `${Math.round(parsed)}%`;
 };
 
-// Taobao-style fixed theme for the shop page (per-shop color is no longer the accent).
 const SHOP_THEME_COLOR = '#FF5000';
 const SHOP_THEME_CONTRAST = '#FFFFFF';
 
@@ -78,15 +79,14 @@ export default function ShopProfile() {
   const queryClient = useQueryClient();
   const { user, updateUser } = useContext(AuthContext);
   const { showToast } = useToast();
-  const { runtime, t } = useAppSettings();
+  const { runtime, t, isFeatureEnabled } = useAppSettings();
   const shopLoad = useShopProfileLoad();
   const isMobile = useIsMobile(767);
   const {
     shouldUseOfflineSnapshot,
     offlineBannerText,
     rapid3GActive,
-    compactProductsPageSize,
-    compactSecondaryLimit
+    compactProductsPageSize
   } =
     useNetworkProfile();
 
@@ -94,6 +94,24 @@ export default function ShopProfile() {
   const [promoOnly, setPromoOnly] = useState(false);
   const [productFeed, setProductFeed] = useState('all');
   const [productSearch, setProductSearch] = useState('');
+  const [previewShop, setPreviewShop] = useState(false);
+  const [term, setTerm] = useState('');
+  const [filters, setFilters] = useState({});
+  const recentIds = useMemo(() => loadRecentProductViews(user?._id || user?.id || null)
+    .map(view => String(view.id)).filter(id => /^[a-f0-9]{24}$/i.test(id)).slice(0, 30), [user?._id, user?.id, slug]);
+  useEffect(() => {
+    const timer = setTimeout(() => setTerm(productSearch.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [productSearch]);
+  const catalogParams = {
+    ...filters,
+    ...(productFeed === 'recent' && { ids: recentIds.join(',') }),
+    ...(term && { q: term }),
+    ...(activeCategory !== 'all' && { category: activeCategory }),
+    ...(promoOnly && { promo: '1' }),
+    ...(productFeed !== 'all' && { feed: productFeed })
+  };
+  const filtering = Object.keys(catalogParams).length > 0;
   const [reviewForm, setReviewForm] = useState({ rating: 0, comment: '' });
   const [reviewSuccess, setReviewSuccess] = useState('');
   const [reviewError, setReviewError] = useState('');
@@ -129,7 +147,6 @@ export default function ShopProfile() {
     gcTime: 10 * 60 * 1000,
     queryFn: async () => {
       const pageLimit = rapid3GActive ? Math.min(50, Math.max(12, Number(compactProductsPageSize || 8) * 2)) : 36;
-      const maxPagesToLoad = rapid3GActive ? 1 : 2;
       const cachedShopId = isGeneratedTimestampSlug(slug) ? readShopSnapshot(slug)?.shop?._id : null;
       const shopRequestId = cachedShopId || slug;
       const requestOptions = {
@@ -139,63 +156,31 @@ export default function ShopProfile() {
 
       const { data: firstPageData } = await api.get(`/shops/${shopRequestId}`, {
         ...requestOptions,
-        params: { page: 1, limit: pageLimit }
+        params: { page: 1, limit: pageLimit, summary: '1' }
       });
 
-      const totalPages = Math.max(1, Number(firstPageData?.pagination?.pages) || 1);
-      const pagesToLoad = Math.min(totalPages, maxPagesToLoad);
-      const allProducts = Array.isArray(firstPageData?.products) ? [...firstPageData.products] : [];
-
-      for (let page = 2; page <= pagesToLoad; page += 1) {
-        const { data: pageData } = await api.get(`/shops/${shopRequestId}`, {
-          ...requestOptions,
-          params: { page, limit: pageLimit }
-        });
-        if (Array.isArray(pageData?.products) && pageData.products.length) {
-          allProducts.push(...pageData.products);
-        }
-      }
-
-      const seenProductIds = new Set();
-      const mergedProducts = allProducts.filter((product) => {
-        const key = String(product?._id || '');
-        if (!key || seenProductIds.has(key)) return false;
-        seenProductIds.add(key);
-        return true;
-      });
-
-      const mergedData = {
-        ...firstPageData,
-        products: mergedProducts,
-        pagination: {
-          ...(firstPageData?.pagination || {}),
-          page: 1,
-          limit: pageLimit,
-          pages: totalPages,
-          loadedPages: pagesToLoad
-        }
-      };
-
-      writeShopSnapshot(slug, mergedData);
-      return mergedData;
+      writeShopSnapshot(slug, firstPageData);
+      return firstPageData;
     }
   });
 
   const shop = shopQuery.data?.shop || null;
-  const shopColor = SHOP_THEME_COLOR;
-  const shopColorContrast = SHOP_THEME_CONTRAST;
+  const shopColor = /^#[a-f0-9]{6}$/i.test(shop?.shopColor) ? shop.shopColor : SHOP_THEME_COLOR;
+  const rgb = [1, 3, 5].map(i => parseInt(shopColor.slice(i, i + 2), 16));
+  const shopColorContrast = rgb[0] * .299 + rgb[1] * .587 + rgb[2] * .114 > 155 ? '#171717' : SHOP_THEME_CONTRAST;
+  const catalog = shopQuery.data?.catalog;
   const pagination = shopQuery.data?.pagination;
   const firstExtraPage = nextCatalogPage({ pagination });
   const moreProducts = useInfiniteQuery({
-    queryKey: ['shop-more-products', shop?._id, slug, pagination?.limit, firstExtraPage, pagination?.total],
-    enabled: false,
-    initialPageParam: firstExtraPage,
+    queryKey: ['shop-more-products', shop?._id, slug, pagination?.limit, firstExtraPage, pagination?.total, catalogParams],
+    enabled: Boolean(filtering && shop?._id),
+    initialPageParam: filtering ? 1 : firstExtraPage,
     getNextPageParam: nextCatalogPage,
     retry: 1,
     gcTime: 0,
     queryFn: async ({ pageParam, signal }) => {
       const { data } = await api.get('/shops/' + encodeURIComponent(shop._id), {
-        params: { page: pageParam, limit: pagination.limit }, signal, skipCache: true
+        params: { ...catalogParams, catalogOnly: '1', page: pageParam, limit: pagination?.limit || 36 }, signal, skipCache: true
       });
       if (Number(data?.pagination?.page) !== pageParam || !Array.isArray(data.products)) {
         throw new Error('Page de produits indisponible');
@@ -203,9 +188,11 @@ export default function ShopProfile() {
       return { products: data.products, pagination: data.pagination };
     }
   });
-  const products = useMemo(() => mergeShopProducts(
-    shopQuery.data?.products || [], moreProducts.data?.pages
-  ), [shopQuery.data?.products, moreProducts.data?.pages]);
+  const products = shopQuery.data?.products || [];
+  const displayProducts = useMemo(() => mergeShopProducts(
+    filtering ? [] : shopQuery.data?.products || [], moreProducts.data?.pages
+  ), [filtering, shopQuery.data?.products, moreProducts.data?.pages]);
+  const resultCount = filtering ? moreProducts.data?.pages[0]?.pagination?.total : pagination?.total;
   const recentReviews = useMemo(
     () => (Array.isArray(shopQuery.data?.recentReviews) ? shopQuery.data.recentReviews : []),
     [shopQuery.data?.recentReviews]
@@ -245,6 +232,21 @@ export default function ShopProfile() {
     [rapid3GActive, slug]
   );
   const userScopeId = user?._id || user?.id;
+  const introVideo = useMutation({
+    mutationFn: videoId => api.patch('/shops/me/intro-video', { videoId }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: shopProfileQueryKey }),
+    onError: () => showToast('Vidéo indisponible.', { variant: 'error' })
+  });
+  const featureProduct = useMutation({
+    mutationFn: product => api.patch('/shops/me/featured/' + product._id, { featured: !product.shopFeatured }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: shopProfileQueryKey }),
+        moreProducts.data ? moreProducts.refetch() : Promise.resolve()
+      ]);
+    },
+    onError: () => showToast('Impossible de modifier la sélection.', { variant: 'error' })
+  });
 
   const userReviewQuery = useQuery({
     queryKey: ['shop-user-review', shopIdentifier, userScopeId],
@@ -259,19 +261,27 @@ export default function ShopProfile() {
     }
   });
 
-  const allCommentsQuery = useQuery({
-    queryKey: ['shop-reviews', shopIdentifier, 'all'],
+  const reviewId = new URLSearchParams(location.search).get('reviewId') || '';
+  const reviewPages = useInfiniteQuery({
+    queryKey: ['shop-reviews', shopIdentifier, 'all', reviewId],
     enabled: Boolean(showCommentsModal && shopIdentifier),
-    staleTime: 20 * 1000,
-    queryFn: async () => {
+    initialPageParam: 1,
+    getNextPageParam: nextCatalogPage,
+    staleTime: 20000,
+    queryFn: async ({ pageParam, signal }) => {
       const { data } = await api.get(`/shops/${shopIdentifier}/reviews`, {
-        params: { page: 1, limit: 50 },
-        skipCache: true,
-        headers: { 'x-skip-cache': '1' }
+        params: { page: pageParam, limit: 20, reviewId: pageParam === 1 && reviewId || undefined },
+        signal, skipCache: true
       });
-      return Array.isArray(data?.reviews) ? data.reviews : [];
+      return data;
     }
   });
+  const allCommentsQuery = {
+    ...reviewPages,
+    data: Array.from(new Map((reviewPages.data?.pages || []).flatMap(page =>
+      [page.focusedReview, ...(page.reviews || [])].filter(Boolean).map(review => [review._id, review])
+    )).values())
+  };
 
   const currentUserReview = userReviewQuery.data || null;
 
@@ -293,6 +303,9 @@ export default function ShopProfile() {
     setPromoOnly(false);
     setProductFeed('all');
     setProductSearch('');
+    setPreviewShop(false);
+    setTerm('');
+    setFilters({});
     setReviewSuccess('');
     setReviewError('');
   }, [slug]);
@@ -323,98 +336,14 @@ export default function ShopProfile() {
     }
   }, [location.hash, location.search, shop]);
 
-  const categories = useMemo(() => {
-    const seen = new Set();
-    return products.reduce((acc, product) => {
-      const category = String(product?.category || '').trim();
-      if (!category || seen.has(category)) return acc;
-      seen.add(category);
-      acc.push(category);
-      return acc;
-    }, []);
-  }, [products]);
-
-  const categoryCounts = useMemo(
-    () =>
-      products.reduce((acc, product) => {
-        const category = String(product?.category || '').trim();
-        if (!category) return acc;
-        acc[category] = Number(acc[category] || 0) + 1;
-        return acc;
-      }, {}),
-    [products]
-  );
-
-  const filteredProducts = useMemo(() => {
-    const byCategory =
-      activeCategory === 'all'
-        ? products
-        : products.filter((product) => String(product?.category || '').trim() === activeCategory);
-    if (!promoOnly) return byCategory;
-    return byCategory.filter((product) => Boolean(product?.hasActivePromo));
-  }, [activeCategory, promoOnly, products]);
-
-  const secondaryDisplayLimit = useMemo(() => {
-    if (!rapid3GActive) return null;
-    return Math.max(2, Number(compactSecondaryLimit || 4));
-  }, [compactSecondaryLimit, rapid3GActive]);
-
-  const topSellingProducts = useMemo(
-    () =>
-      [...products]
-        .filter((product) => Number(product?.salesCount || 0) > 0)
-        .sort((a, b) => Number(b.salesCount || 0) - Number(a.salesCount || 0))
-        .slice(0, secondaryDisplayLimit || 6),
-    [products, secondaryDisplayLimit]
-  );
-
-  const featuredProducts = useMemo(
-    () =>
-      products.filter((product) =>
-        Boolean(
-          product?.isFeatured ||
-            product?.featured ||
-            product?.boosted ||
-            product?.isBoosted ||
-            product?.boostActive
-        )
-      ).slice(0, secondaryDisplayLimit || products.length),
-    [products, secondaryDisplayLimit]
-  );
-
-  const latestProducts = useMemo(
-    () =>
-      [...products]
-        .sort((a, b) => new Date(b?.createdAt || 0).getTime() - new Date(a?.createdAt || 0).getTime())
-        .slice(0, rapid3GActive ? Math.max(secondaryDisplayLimit || 4, 8) : 24),
-    [products, rapid3GActive, secondaryDisplayLimit]
-  );
-
-  const hasPromoProducts = useMemo(
-    () => products.some((product) => Boolean(product?.hasActivePromo)),
-    [products]
-  );
-
-  const displayProducts = useMemo(() => {
-    let list;
-    if (productFeed === 'featured') list = featuredProducts;
-    else if (productFeed === 'latest') list = latestProducts;
-    else if (productFeed === 'popular') list = topSellingProducts;
-    else list = filteredProducts;
-    const query = String(productSearch || '').trim().toLowerCase();
-    if (!query) return list;
-    return list.filter((product) =>
-      String(product?.title || product?.name || '').toLowerCase().includes(query)
-    );
-  }, [
-    featuredProducts,
-    filteredProducts,
-    latestProducts,
-    productFeed,
-    productSearch,
-    topSellingProducts
-  ]);
-
+  const categoryCounts = useMemo(() => {
+    if (catalog?.groups) return Object.fromEntries(catalog.groups.filter(g => g._id).map(g => [g._id, g.count]));
+    const counts = Object.create(null);
+    for (const product of products) if (product.category) counts[product.category] = (counts[product.category] || 0) + 1;
+    return counts;
+  }, [catalog, products]);
+  const categories = Object.keys(categoryCounts).sort((a, b) => categoryCounts[b] - categoryCounts[a]);
+  const hasPromoProducts = catalog ? catalog.promoted > 0 : products.some(p => p.hasActivePromo);
   const promoProduct = useMemo(
     () => products.find((product) => Boolean(product?.hasActivePromo)) || null,
     [products]
@@ -463,7 +392,7 @@ export default function ShopProfile() {
   }, [queryClient, shop?._id, shopProfileQueryKey, updateUser, user]);
 
   const verifyReviewMutation = useCallback(
-    async ({ rating, comment }) => {
+    async ({ rating, comment, file, removeMedia }) => {
       if (!shopIdentifier || !userScopeId) return false;
       try {
         const normalizedComment = String(comment || '').trim();
@@ -479,6 +408,8 @@ export default function ShopProfile() {
         const confirmedReview = reviewResponse?.data || null;
         if (!confirmedReview) return false;
         const matches =
+          (!file || (confirmedReview.media?.url && confirmedReview.media.url !== currentUserReview?.media?.url)) &&
+          (!removeMedia || !confirmedReview.media) &&
           Number(confirmedReview.rating || 0) === Number(rating || 0) &&
           String(confirmedReview.comment || '').trim() === normalizedComment;
         if (matches) {
@@ -489,7 +420,7 @@ export default function ShopProfile() {
         return false;
       }
     },
-    [queryClient, shopIdentifier, shopProfileQueryKey, userScopeId]
+    [queryClient, shopIdentifier, shopProfileQueryKey, userScopeId, currentUserReview?.media?.url]
   );
 
   const followMutation = useMutation({
@@ -591,16 +522,23 @@ export default function ShopProfile() {
   });
 
   const reviewMutation = useMutation({
-    mutationFn: async ({ rating, comment }) => {
-      const { data } = await api.post(
-        `/shops/${shopIdentifier}/reviews`,
-        { rating, comment },
-        { silentGlobalError: true }
-      );
+    mutationFn: async ({ rating, comment, file, removeMedia }) => {
+      const payload = { rating, comment, removeMedia: Boolean(removeMedia) };
+      const body = file ? new FormData() : payload;
+      if (file) {
+        body.append('rating', String(rating));
+        body.append('comment', comment);
+        body.append(file.type.startsWith('video/') ? 'video' : 'photo', file);
+      }
+      const { data } = await api.post(`/shops/${shopIdentifier}/reviews`, body, {
+        silentGlobalError: true,
+        ...(file && { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 90000 })
+      });
       return data;
     },
     onSuccess: (data) => {
       setReviewSuccess(t('shop_profile.review_saved', 'Votre avis a été enregistré.'));
+      setReviewForm({ rating: data.rating, comment: data.comment || '' });
       setReviewError('');
       setIsEditingReview(!Boolean(data?.comment?.trim()));
       queryClient.setQueryData(['shop-user-review', shopIdentifier, userScopeId], data);
@@ -767,19 +705,7 @@ export default function ShopProfile() {
     coerceFlag(shop?.verified) ||
     coerceFlag(shop?.isVerified) ||
     coerceFlag(shop?.verificationStatus);
-  const hasVerifiedSellerInProducts = useMemo(
-    () =>
-      products.some((product) =>
-        coerceFlag(
-          product?.user?.shopVerified ??
-            product?.shopVerified ??
-            product?.verified ??
-            product?.isVerified
-        )
-      ),
-    [products]
-  );
-  const isCertifiedShop = shopVerifiedFlag || hasVerifiedSellerInProducts;
+  const isCertifiedShop = shopVerifiedFlag;
 
   const handleFollowToggle = useCallback(async () => {
     if (followMutation.isPending) return;
@@ -834,13 +760,17 @@ export default function ShopProfile() {
       }
       const rating = Number(reviewForm.rating || 0);
       const comment = String(reviewForm.comment || '').trim();
-      if (!rating && !comment) {
-        setReviewError(t('shop_profile.review_require_input', 'Ajoutez une note ou un commentaire pour continuer.'));
+      if (!rating) {
+        setReviewError('Choisissez une note de 1 à 5 étoiles.');
         return;
       }
-      reviewMutation.mutate({ rating, comment });
+      if (reviewForm.file?.size > 10 * 1024 * 1024) {
+        setReviewError('Choisissez un fichier de 10 Mo maximum.');
+        return;
+      }
+      reviewMutation.mutate({ ...reviewForm, rating, comment });
     },
-    [navigate, reviewForm.comment, reviewForm.rating, reviewMutation, slug, t, user]
+    [navigate, reviewForm, reviewMutation, slug, user]
   );
 
   const ratingAverage = Number(shop?.ratingAverage || 0);
@@ -855,11 +785,11 @@ export default function ShopProfile() {
   const hasFreeDelivery = Boolean(shop?.freeDeliveryEnabled);
   const unitsSold = useMemo(
     () =>
-      products.reduce((total, product) => {
+      catalog?.sold ?? products.reduce((total, product) => {
         const count = Number(product?.salesCount || 0);
         return total + (Number.isFinite(count) && count > 0 ? count : 0);
       }, 0),
-    [products]
+    [catalog, products]
   );
   const yearsActiveLabel = useMemo(() => {
     if (!shop?.createdAt) return t('shop_profile.new', 'Nouveau');
@@ -887,10 +817,10 @@ export default function ShopProfile() {
 
   const deliveryAvailableLabel = hasFreeDelivery
     ? t('shop_profile.free_delivery', 'Livraison gratuite')
-    : products.some((product) => product?.deliveryAvailable !== false)
+    : (catalog?.groups?.some(group => group.delivery) ?? products.some(product => product.deliveryAvailable !== false))
       ? t('shop_profile.delivery_available', 'Livraison disponible')
       : null;
-  const pickupAvailableLabel = products.some((product) => product?.pickupAvailable !== false)
+  const pickupAvailableLabel = (catalog?.groups?.some(group => group.pickup) ?? products.some(product => product.pickupAvailable !== false))
     ? t('shop_profile.pickup_available', 'Retrait en boutique')
     : null;
 
@@ -961,7 +891,7 @@ export default function ShopProfile() {
     {
       icon: <CubeIcon className="text-neutral-600 h-4 w-4" />,
       label: t('shop_profile.products_count', 'Produits'),
-      value: formatCount(shop?.productCount ?? products.length)
+      value: formatCount(pagination?.total ?? shop?.productCount ?? products.length)
     },
     {
       icon: <ArrowTrendingUpIcon className="text-neutral-600 h-4 w-4" />,
@@ -983,14 +913,15 @@ export default function ShopProfile() {
   // Taobao-style announcement marquee — facts derived from live shop data.
   const announcementFacts = useMemo(() => {
     const facts = [];
-    if (openingSummary?.statusText) facts.push(openingSummary.statusText);
+    if (openingSummary?.isOpen != null && openingSummary.statusText) facts.push(openingSummary.statusText);
     if (isCertifiedShop) facts.push(t('shop_profile.verified', 'Boutique vérifiée'));
-    facts.push(hasFreeDelivery ? t('shop_profile.free_delivery', 'Livraison offerte') : t('shop_profile.pickup_available', 'Retrait disponible'));
+    if (deliveryAvailableLabel) facts.push(deliveryAvailableLabel);
+    if (pickupAvailableLabel) facts.push(pickupAvailableLabel);
     if (hasActivePromo) facts.push(`${formatCount(shop?.activePromoCountNow || 0)} ${t('shop_profile.tab_promos', 'promos').toLowerCase()} en cours`);
     const location = [shop?.commune, shop?.city].filter(Boolean).join(', ');
     if (location) facts.push(location);
     return facts;
-  }, [hasActivePromo, hasFreeDelivery, isCertifiedShop, openingSummary?.statusText, shop?.activePromoCountNow, shop?.city, shop?.commune, t]);
+  }, [hasActivePromo, deliveryAvailableLabel, pickupAvailableLabel, isCertifiedShop, openingSummary, shop?.activePromoCountNow, shop?.city, shop?.commune, t]);
 
   const followPending = followMutation.isPending;
   const followDisabled = !shop?._id || !shopVerifiedFlag || isOwnShop;
@@ -1065,6 +996,7 @@ export default function ShopProfile() {
         )}
 
         <div className="min-w-0 space-y-2 sm:space-y-4">
+          {isOwnShop && <ShopOwnerTools preview={previewShop} setPreview={setPreviewShop} />}
           <ShopHero
             shop={shop}
             isCertifiedShop={isCertifiedShop}
@@ -1077,7 +1009,7 @@ export default function ShopProfile() {
             yearsActiveLabel={yearsActiveLabel}
             followersCount={followersCount}
             unitsSold={unitsSold}
-            isOwnShop={isOwnShop}
+            isOwnShop={isOwnShop && !previewShop}
             isFollowing={isFollowing}
             followDisabled={followDisabled}
             followPending={followPending}
@@ -1089,6 +1021,28 @@ export default function ShopProfile() {
             t={t}
           />
 
+          {shop.shopIntroVideo && isFeatureEnabled('product_videos', { defaultValue: false }) && (
+            <Link to={`/videos?video=${shop.shopIntroVideo}`}
+              className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-neutral-900 px-4 text-sm font-bold text-white">
+              <span aria-hidden="true">▶</span> Découvrir la boutique en vidéo
+            </Link>
+          )}
+          {catalog?.coupons?.length > 0 && (
+            <div className="flex gap-3 overflow-x-auto px-3 py-1">
+              {catalog.coupons.map(coupon => (
+                <button key={coupon.code} type="button" className="flex min-h-12 shrink-0 items-center gap-4 rounded-xl border border-dashed border-orange-400 bg-orange-50 px-4 text-sm font-bold text-orange-900"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(coupon.code);
+                      showToast('Code copié. Utilisez-le au paiement.', { variant: 'success' });
+                    } catch { showToast('Code à saisir au paiement : ' + coupon.code); }
+                  }}>
+                  {coupon.discountType === 'percentage' && <span>−{coupon.discountValue}%</span>}
+                  <span>{coupon.code}</span><span className="text-xs underline">Copier</span>
+                </button>
+              ))}
+            </div>
+          )}
           <ShopPromoBanner
             shop={shop}
             hasActivePromo={hasActivePromo}
@@ -1102,6 +1056,9 @@ export default function ShopProfile() {
 
 
               <ShopProductsSection
+                recentIds={recentIds}
+                onFeature={isOwnShop && !previewShop ? featureProduct.mutate : null}
+                savingFeature={featureProduct.isPending}
                 products={products}
                 categories={categories}
                 categoryCounts={categoryCounts}
@@ -1113,14 +1070,16 @@ export default function ShopProfile() {
                 displayProducts={displayProducts}
                 productFeed={productFeed}
                 setProductFeed={setProductFeed}
-                featuredProducts={featuredProducts}
-                latestProducts={latestProducts}
-                topSellingProducts={topSellingProducts}
-                loading={shopQuery.isLoading}
-                hasMore={Boolean(firstExtraPage && (!moreProducts.data || moreProducts.hasNextPage))}
+                catalog={catalog}
+                filters={filters}
+                setFilters={setFilters}
+                total={pagination?.total ?? products.length}
+                resultCount={resultCount}
+                loading={shopQuery.isLoading || term !== productSearch.trim() || (filtering && moreProducts.isLoading)}
+                hasMore={moreProducts.data ? moreProducts.hasNextPage : Boolean(filtering || firstExtraPage)}
                 loadingMore={moreProducts.isFetching}
                 moreError={moreProducts.isError}
-                onLoadMore={() => moreProducts.fetchNextPage({ cancelRefetch: false })}
+                onLoadMore={() => moreProducts.isError && !moreProducts.data ? moreProducts.refetch() : moreProducts.fetchNextPage({ cancelRefetch: false })}
                 useCompactCards={isMobile}
                 productSearch={productSearch}
                 onClearProductSearch={() => setProductSearch('')}
@@ -1134,7 +1093,7 @@ export default function ShopProfile() {
               <ShopAnnouncementBar items={announcementFacts} t={t} />
               <div className="lg:hidden">
               <ShopActionsCard
-                isOwnShop={isOwnShop}
+                isOwnShop={isOwnShop && !previewShop}
                 slug={slug}
                 user={user}
                 shopPhone={shop.phone}
@@ -1152,7 +1111,8 @@ export default function ShopProfile() {
               />
               </div>
 
-              <ShopVideosSection shopId={shop?._id} t={t} />
+              <ShopVideosSection shopId={shop?._id} t={t} introId={shop.shopIntroVideo}
+                onIntroChange={isOwnShop && !previewShop ? introVideo.mutate : null} saving={introVideo.isPending} />
 
               <ShopQuickInfo
                 openingSummary={openingSummary}
@@ -1169,6 +1129,17 @@ export default function ShopProfile() {
                 />
               </div>
 
+              <details className="rounded-xl bg-white p-4 text-sm dark:bg-neutral-900">
+                <summary className="cursor-pointer font-bold">Livraison, retours et remboursements</summary>
+                <p className="mt-3">{deliveryAvailableLabel || 'Contactez la boutique pour vérifier les options de livraison.'}</p>
+                {shop.freeDeliveryEnabled && shop.freeDeliveryNote && <p>{shop.freeDeliveryNote}</p>}
+                {pickupAvailableLabel && <p>{pickupAvailableLabel}</p>}
+                <p className="mt-2">Vérifiez les frais et la zone desservie pour votre adresse avant de confirmer la commande.</p>
+                <div className="mt-3 flex flex-wrap gap-4 font-semibold underline">
+                  <Link to="/help">Centre d’aide</Link>
+                  <Link to="/reclamations">Mes réclamations</Link>
+                </div>
+              </details>
               <ShopAboutSection
                 shop={shop}
                 isCertifiedShop={isCertifiedShop}
@@ -1187,7 +1158,8 @@ export default function ShopProfile() {
               />
 
               <ShopReviewsSection
-                focusReviewId={new URLSearchParams(location.search).get('reviewId')}
+                ratingDistribution={shop.ratingDistribution}
+                focusReviewId={reviewId}
                 ratingCount={ratingCount}
                 ratingAverage={ratingAverage}
                 recentReviews={recentReviews}
@@ -1217,7 +1189,7 @@ export default function ShopProfile() {
                   t={t}
                 />
                 <ShopActionsCard
-                  isOwnShop={isOwnShop}
+                  isOwnShop={isOwnShop && !previewShop}
                   slug={slug}
                   user={user}
                   shopPhone={shop.phone}
@@ -1244,7 +1216,7 @@ export default function ShopProfile() {
           shop={shop}
           isCertifiedShop={isCertifiedShop}
           followersCount={followersCount}
-          isOwnShop={isOwnShop}
+          isOwnShop={isOwnShop && !previewShop}
           isFollowing={isFollowing}
           followDisabled={followDisabled}
           followPending={followPending}
@@ -1260,7 +1232,7 @@ export default function ShopProfile() {
           user={user}
           whatsappLink={whatsappLink}
           slug={slug}
-          isOwnShop={isOwnShop}
+          isOwnShop={isOwnShop && !previewShop}
           onMessage={goToMessage}
           onDirections={handleDirections}
           onShare={handleShareShop}

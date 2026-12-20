@@ -95,6 +95,9 @@ const getNowInTimeZone = (timeZone) => {
 };
 
 export const getOpeningSummary = (hours, timeZone) => {
+  if (!Array.isArray(hours) || !hours.some(day => day?.closed || (day?.open && day?.close))) {
+    return { isOpen: null, statusText: 'Horaires non renseignés', normalizedHours: [] };
+  }
   const normalizedHours = DAY_ORDER.map((day) => {
     const entry = Array.isArray(hours) ? hours.find((item) => item?.day === day) : null;
     return {

@@ -1,12 +1,10 @@
-import React, { useMemo, useId, useRef, useEffect } from 'react';
+import React, { useState, useId, useRef, useEffect } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ClockIcon, FireIcon, SparklesIcon, Squares2X2Icon, StarIcon, TagIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import { Link } from 'react-router-dom';
+import ShopCatalogTools from './ShopCatalogTools';
 import ProductCardSkeleton from '../ProductCardSkeleton';
 import ProductCard from '../ProductCard';
-import { buildProductPath } from '../../utils/links';
 import { formatCount } from './shopProfileHelpers';
-import PreviewableImage from '../media/PreviewableImage';
 
 export default function ShopProductsSection({
   products,
@@ -20,9 +18,8 @@ export default function ShopProductsSection({
   displayProducts,
   productFeed,
   setProductFeed,
-  featuredProducts,
-  latestProducts,
-  topSellingProducts,
+  catalog, filters, setFilters, total, resultCount,
+  recentIds = [], onFeature, savingFeature,
   loading,
   hasMore,
   loadingMore,
@@ -37,15 +34,14 @@ export default function ShopProductsSection({
   const tabId = useId();
   const reduced = useReducedMotion();
   const gridRef = useRef(null);
-  const productGridClass = useCompactCards
+  const [single, setSingle] = useState(false);
+  const productGridClass = single && useCompactCards ? 'grid grid-cols-1 gap-4' : useCompactCards
     ? 'grid w-full grid-cols-2 gap-3'
     : 'grid grid-cols-2 gap-3 sm:grid-cols-3';
 
-  const promoCount = useMemo(
-    () => products.filter((product) => Boolean(product?.hasActivePromo)).length,
-    [products]
-  );
-
+  const promoCount = catalog?.promoted ?? products.filter(p => p.hasActivePromo).length;
+  const featured = catalog?.featured ?? products.filter(p => p.boosted).length;
+  const popular = catalog?.groups?.some(group => group.sold > 0) ?? products.some(p => p.salesCount > 0);
   const activeTabId = promoOnly
     ? 'promos'
     : productFeed === 'latest'
@@ -84,14 +80,14 @@ export default function ShopProductsSection({
       id: 'products',
       label: t('shop_profile.tab_products', 'Produits'),
       icon: Squares2X2Icon,
-      count: products.length,
+      count: total,
       onSelect: goAll
     },
     {
       id: 'latest',
       label: t('shop_profile.tab_new', 'Nouveautés'),
       icon: ClockIcon,
-      count: latestProducts.length,
+
       onSelect: () => {
         setActiveCategory('all');
         setPromoOnly(false);
@@ -119,10 +115,9 @@ export default function ShopProductsSection({
     'inline-flex min-h-11 shrink-0 items-center gap-1 rounded-full border border-gray-200 bg-white px-3.5 text-[11px] font-semibold text-gray-600 transition active:scale-95 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300';
 
   const searchQuery = String(productSearch || '').trim();
-  const showPopularStrip = activeCategory === 'all' && activeTabId === 'products' && !searchQuery;
 
   return (
-    <section className="overflow-hidden rounded-none bg-white shadow-sm sm:rounded-2xl sm:ring-1 sm:ring-gray-200 dark:bg-neutral-950 dark:ring-neutral-800" id="products">
+    <section className="scroll-mt-24 rounded-none bg-white shadow-sm sm:rounded-2xl sm:ring-1 sm:ring-gray-200 dark:bg-neutral-950 dark:ring-neutral-800" id="products">
       {/* ── Taobao tab row ── */}
       <div className="border-b border-gray-100 px-2 pt-2 dark:border-neutral-800">
         <div onClick={centerChoice} className="overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -162,7 +157,9 @@ export default function ShopProductsSection({
       </div>
 
       {/* ── Category chips ── */}
-      <div onClick={centerChoice} className="overflow-x-auto border-b border-gray-100 px-4 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden dark:border-neutral-800">
+      <div className="sticky top-[calc(3.75rem+env(safe-area-inset-top))] z-30 flex items-center bg-white sm:top-16 dark:bg-neutral-950">
+      <ShopCatalogTools filters={filters} setFilters={setFilters} single={single} setSingle={setSingle} mobile={useCompactCards} />
+      <div onClick={centerChoice} className="min-w-0 flex-1 overflow-x-auto border-b border-gray-100 px-4 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden dark:border-neutral-800">
         <div className="flex w-max items-center gap-1.5">
           <button
             type="button"
@@ -174,6 +171,13 @@ export default function ShopProductsSection({
             <span>{t('shop_profile.tab_all', 'Tous')}</span>
           </button>
 
+          {recentIds.length > 0 && (
+            <button type="button" aria-pressed={productFeed === 'recent'}
+              className={productFeed === 'recent' ? activeChip : inactiveChip}
+              onClick={() => { setActiveCategory('all'); setPromoOnly(false); setProductFeed('recent'); }}>
+              <ClockIcon className="h-4 w-4" /> Vus récemment
+            </button>
+          )}
           {categories.length > 0 && (
             <span className="mx-0.5 h-5 w-px bg-gray-200 dark:bg-neutral-700" />
           )}
@@ -198,10 +202,10 @@ export default function ShopProductsSection({
             );
           })}
 
-          {(featuredProducts.length > 0 || topSellingProducts.length > 0) && (
+          {(featured > 0 || popular > 0) && (
             <span className="mx-0.5 h-5 w-px bg-gray-200 dark:bg-neutral-700" />
           )}
-          {featuredProducts.length > 0 && (
+          {featured > 0 && (
             <button
               type="button"
               onClick={() => { setActiveCategory('all'); setPromoOnly(false); setProductFeed('featured'); }}
@@ -212,7 +216,7 @@ export default function ShopProductsSection({
               <span>{t('shop_profile.tab_featured', 'Recommandés')}</span>
             </button>
           )}
-          {topSellingProducts.length > 0 && (
+          {popular > 0 && (
             <button
               type="button"
               onClick={() => { setActiveCategory('all'); setPromoOnly(false); setProductFeed('popular'); }}
@@ -226,13 +230,14 @@ export default function ShopProductsSection({
         </div>
       </div>
 
+      </div>
       {/* ── Product Grid ── */}
       <div className="px-3 pb-6 sm:px-4">
 
       {searchQuery && (
         <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-orange-50 px-3 py-2 text-xs font-semibold text-[#FF3D00] dark:bg-orange-500/10">
           <span className="min-w-0 truncate">
-            {t('shop_profile.search_results', 'Résultats pour')} «{searchQuery}» ({formatCount(displayProducts.length)})
+            {t('shop_profile.search_results', 'Résultats pour')} «{searchQuery}» ({loading ? '…' : formatCount(resultCount ?? displayProducts.length)})
           </span>
           <button
             type="button"
@@ -250,23 +255,30 @@ export default function ShopProductsSection({
       {!loading && displayProducts.length > 0 && (
         <div ref={gridRef} className={`mt-3 ${productGridClass}`}>
           {displayProducts.map((product) => (
-            <div key={`${product._id}-${useCompactCards ? 'compact' : 'regular'}`} className="min-w-0">
+            <div key={`${product._id}-${useCompactCards ? 'compact' : 'regular'}`} className="flex min-w-0 flex-col">
+              {onFeature && (
+                <button type="button" disabled={savingFeature} aria-pressed={Boolean(product.shopFeatured)}
+                  className="mb-1 min-h-11 rounded-xl bg-orange-50 px-2 text-xs font-bold text-orange-900 disabled:opacity-50"
+                  onClick={() => onFeature(product)}>
+                  {product.shopFeatured ? '★ Retirer de la sélection' : '☆ Mettre en avant'}
+                </button>
+              )}
               {/* Same card style as the home page's product grid (ProductCard
                   homeFeed) — the old shopProfileCompact variant hid badges
                   and the favorite button just to save space in a way that
                   made the shop's own catalog look different from the rest
                   of the app. */}
-              <ProductCard p={product} homeFeed={useCompactCards} taobaoStyle />
+              <ProductCard p={product} singleColumn={single && useCompactCards} homeFeed={useCompactCards} taobaoStyle />
             </div>
           ))}
         </div>
       )}
 
-      {!loading && hasMore && productFeed === 'all' && (
+      {!loading && hasMore && (
         <div className="mt-4 space-y-2 text-center">
           <p role="status" className="text-xs font-medium text-neutral-600 dark:text-neutral-300">
             {moreError ? t('shop_profile.more_error', 'Chargement interrompu. Vos articles restent visibles.')
-              : t('shop_profile.loaded_products', 'Produits chargés') + ' · ' + formatCount(products.length)}
+              : t('shop_profile.loaded_products', 'Produits chargés') + ' · ' + formatCount(displayProducts.length) + ' / ' + formatCount(resultCount || total)}
           </p>
           <button type="button" onClick={onLoadMore} disabled={loadingMore}
             className="min-h-11 rounded-full bg-orange-50 px-6 text-sm font-bold text-orange-800 ring-1 ring-orange-200 motion-safe:transition-transform motion-safe:active:scale-95">
@@ -275,15 +287,15 @@ export default function ShopProductsSection({
         </div>
       )}
 
-      {!loading && displayProducts.length === 0 && (
+      {!loading && !moreError && displayProducts.length === 0 && (
         <div className="mt-4 rounded border border-dashed border-gray-200 bg-gray-50 px-4 py-10 text-center text-sm font-semibold text-gray-500 dark:border-neutral-800 dark:bg-neutral-900/40 dark:text-neutral-400">
-          {hasMore && productFeed === 'all'
+          {hasMore
             ? t('shop_profile.no_loaded_results', 'Aucun résultat parmi les produits chargés.')
-            : searchQuery
+            : searchQuery || Object.keys(filters).length || activeCategory !== 'all' || activeTabId !== 'products'
             ? t('shop_profile.no_search_results', 'Aucun produit ne correspond à cette recherche')
             : t('shop_profile.no_products', "Cette boutique n'a pas encore de produits")}
-          {(searchQuery || activeCategory !== 'all' || activeTabId !== 'products') && (
-            <button type="button" onClick={() => { goAll(); onClearProductSearch?.(); }}
+          {(Object.keys(filters).length > 0 || searchQuery || activeCategory !== 'all' || activeTabId !== 'products') && (
+            <button type="button" onClick={() => { goAll(); setFilters({}); onClearProductSearch?.(); }}
               className="mx-auto mt-2 block min-h-11 px-3 font-bold text-orange-700 dark:text-orange-300">
               {t('shop_profile.reset_filters', 'Effacer les filtres')}
             </button>
@@ -291,64 +303,6 @@ export default function ShopProductsSection({
         </div>
       )}
 
-      {!loading && showPopularStrip && topSellingProducts.length > 0 && (
-        <div className="mt-4 border-t border-gray-100 pt-4 dark:border-neutral-800">
-          <div className="mb-3 flex items-center justify-between">
-            <p className="text-[17px] font-black text-gray-900 dark:text-white">
-              {t('shop_profile.popular_products', 'Produits populaires')}
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setPromoOnly(false);
-                setProductFeed('popular');
-              }}
-              className="text-xs font-bold text-[#FF5000]"
-            >
-              {t('shop_profile.see_all', 'Voir tout')} ›
-            </button>
-          </div>
-          <div className={productGridClass}>
-            {topSellingProducts.map((product) => (
-              <Link
-                key={`top-${product._id}`}
-                to={buildProductPath(product)}
-                className="group min-w-0 rounded border border-gray-100 bg-white p-2 transition hover:border-gray-200 dark:border-neutral-800 dark:bg-neutral-950"
-              >
-                <div className="relative aspect-square overflow-hidden rounded bg-neutral-100 dark:bg-neutral-900">
-                  <PreviewableImage
-                    product={product}
-                    src={product.images?.[0] || product.image || ''}
-                    images={
-                      Array.isArray(product.images) && product.images.length
-                        ? product.images
-                        : [product.images?.[0] || product.image || '']
-                    }
-                    alt={product.title}
-                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                    loading="lazy"
-                    reportContext={{
-                      contextType: 'product',
-                      productId: product?._id || '',
-                      productSlug: product?.slug || '',
-                      productTitle: product?.title || '',
-                      shopId:
-                        product?.user?._id ||
-                        (typeof product?.user === 'string' ? product.user : ''),
-                      shopSlug: product?.user?.slug || '',
-                      shopName: product?.user?.shopName || product?.user?.name || '',
-                      deepLink: buildProductPath(product)
-                    }}
-                  />
-                </div>
-                <p className="mt-2 line-clamp-2 text-xs font-black text-slate-900 dark:text-neutral-100">
-                  {product.title}
-                </p>
-              </Link>
-            ))}
-          </div>
-        </div>
-      )}
       </div>
     </section>
   );

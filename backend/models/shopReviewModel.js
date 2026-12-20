@@ -6,6 +6,14 @@ const shopReviewSchema = new mongoose.Schema(
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     rating: { type: Number, min: 1, max: 5, required: true },
     comment: { type: String, maxLength: 500, trim: true },
+    media: {
+      type: new mongoose.Schema({
+        url: { type: String, required: true },
+        publicId: { type: String, required: true },
+        kind: { type: String, enum: ['image', 'video'], required: true }
+      }, { _id: false }),
+      default: undefined
+    },
 
     // === Proposal 3: Multi-dimensional ratings ===
     descriptionRating: {
