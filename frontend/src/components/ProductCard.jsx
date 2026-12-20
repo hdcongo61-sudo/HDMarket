@@ -750,7 +750,7 @@ function ProductCard({
                   ? '-m-[5px] right-[3px] top-[3px] inline-flex h-11 w-11 bg-transparent p-[5px] shadow-none'
                   : `right-1.5 top-1.5 inline-flex shadow-sm sm:right-2 sm:top-2 ${favoriteActive ? 'bg-[#e85d00] text-white shadow-sm' : 'bg-white/94 text-neutral-700 hover:bg-gray-100 hover:text-[#e85d00] dark:bg-neutral-950/90 dark:text-neutral-200'} ${isShopProfileCompact ? 'h-8 w-8' : 'h-11 w-11'}`
               } ${favoritePending ? 'scale-95 opacity-80' : ''}`}
-              aria-pressed={favoriteActive}
+              data-favorite-toggle="" aria-pressed={favoriteActive}
               aria-label={[favoriteActive ? 'Retirer des favoris' : 'Ajouter aux favoris', p.title].filter(Boolean).join(' — ')}
             >
               <span className={`${useHomeFeed ? `inline-flex h-[34px] w-[34px] motion-safe:transition-transform motion-safe:active:scale-90 items-center justify-center rounded-full ${favoriteActive ? 'bg-[#e85d00] text-white' : 'bg-white/94 text-[#57534e] dark:bg-neutral-950/90 dark:text-neutral-200'}` : 'contents'}`}>
@@ -1319,7 +1319,7 @@ function ProductCard({
           <button
             type="button"
             onClick={(event) => handleFavoriteToggle(event)}
-            aria-pressed={favoriteActive}
+            data-favorite-toggle="" aria-pressed={favoriteActive}
             disabled={favoritePending}
             className={`absolute top-1.5 sm:top-2 right-1.5 sm:right-2 z-30 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full p-2 shadow-sm transition-all duration-150 tap-feedback sm:min-h-0 sm:min-w-0 sm:p-1.5 ${
               favoriteActive

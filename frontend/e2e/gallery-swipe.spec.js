@@ -30,6 +30,13 @@ for (const touch of [true, false]) {
     if (touch) await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     else await page.mouse.up();
     await expect(active).toHaveAttribute('src', images[1]);
+    const counter = page.locator('.hd-photo-count');
+    await expect(counter).toHaveText(/2\s*\/\s*3/);
+    await expect(counter).toHaveCSS('animation-name', 'hd-count-in');
+    await expect(page.locator('[data-photo-thumb][aria-pressed="true"] img')).toHaveCSS('scale', '1');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(counter).toHaveCSS('animation-name', 'none');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     const close = page.getByRole('button', { name: 'Fermer les photos' });
     await expect(close).toHaveCount(0);
     await expect.poll(() => gallery.evaluate(el => el.swiper.animating)).toBe(false);

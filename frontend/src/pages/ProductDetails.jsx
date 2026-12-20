@@ -2581,7 +2581,7 @@ export default function ProductDetails() {
           </div>
           {galleryImages.length > 1 && (
             <span className="absolute bottom-3 right-3 z-20 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-bold text-white">
-              {selectedImage + 1}/{galleryImages.length}
+              <span key={safeSelectedImage} className="hd-photo-count">{safeSelectedImage + 1}/{galleryImages.length}</span>
             </span>
           )}
           {galleryImages.length > 1 && (
@@ -2610,7 +2610,7 @@ export default function ProductDetails() {
             {galleryImages.map((item, index) => (
               <button key={`thumb-${item.src || index}`} type="button"
                 aria-label={`Afficher ${item.type === 'video' ? 'la vidéo' : 'la photo'} ${index + 1} de ${product.title}`}
-                aria-pressed={selectedImage === index}
+                data-photo-thumb="" aria-pressed={selectedImage === index}
                 onClick={() => selectGalleryImage(index)}
                 className={`relative h-14 min-w-11 max-w-28 flex-shrink-0 overflow-hidden rounded-md border-2 transition-colors ${selectedImage === index ? 'border-[#FF5000]' : 'border-transparent opacity-55 hover:opacity-80'}`}>
                 {item.type === 'video' ? (
@@ -2662,7 +2662,7 @@ export default function ProductDetails() {
         <div className="flex items-start gap-2">
         <h1 className="home-anim-fade-up min-w-0 flex-1 mt-2 text-[17px] font-black leading-snug text-[#231f1b]" style={{ '--home-anim-delay': '80ms' }}>{product.title}</h1>
             {/* Favorite icon */}
-            <button type="button" onClick={handleFavoriteToggle} aria-label={isInFavorites ? "Retirer des favoris" : "Ajouter aux favoris"} aria-pressed={isInFavorites}
+            <button type="button" onClick={handleFavoriteToggle} aria-label={isInFavorites ? "Retirer des favoris" : "Ajouter aux favoris"} data-favorite-toggle="" aria-pressed={isInFavorites}
               className="flex min-h-11 w-14 shrink-0 flex-col items-center justify-center gap-0.5 border-r border-gray-100 active:bg-gray-50">
               <HeartIcon className={`h-[19px] w-[19px] ${isInFavorites ? 'text-[#FF5000]' : 'text-gray-600'}`}
                 fill={isInFavorites ? 'currentColor' : 'none'} />
@@ -3629,6 +3629,7 @@ export default function ProductDetails() {
                       <button
                         key={`desktop-thumb-${item.src || index}`}
                         type="button"
+                        data-photo-thumb="" aria-pressed={selectedImage === index}
                         onClick={() => handleThumbnailClick(index)}
                         className={`h-16 w-16 flex-shrink-0 overflow-hidden rounded-[14px] bg-gray-50 border transition-all duration-300 sm:h-[72px] sm:w-[72px] lg:h-20 lg:w-20 relative ${selectedImage === index
                           ? 'ring-2 ring-neutral-900 border-transparent ring-offset-1 opacity-100 shadow-md'
@@ -3666,6 +3667,8 @@ export default function ProductDetails() {
                         event.stopPropagation();
                         handleFavoriteToggle();
                       }}
+                      data-favorite-toggle="" aria-pressed={isInFavorites}
+                      aria-label={isInFavorites ? "Retirer des favoris" : "Ajouter aux favoris"}
                       className="absolute right-4 top-4 z-20 flex h-11 w-11 items-center justify-center rounded-full border border-white/40 bg-white/20 shadow-sm transition-all duration-200 active:scale-90 hover:bg-white/30"
                     >
                       <HeartIcon
@@ -3725,7 +3728,7 @@ className="text-white drop-shadow-md h-5 w-5"
 
                     {hasMultipleGalleryImages && (
                       <div className="absolute bottom-4 left-4 z-20 rounded-full bg-white/20 border border-white/40 shadow-sm px-3 py-1.5 text-xs font-bold text-white">
-                        {selectedImage + 1} / {galleryImages.length}
+                        <span key={safeSelectedImage} className="hd-photo-count">{safeSelectedImage + 1} / {galleryImages.length}</span>
                       </div>
                     )}
 

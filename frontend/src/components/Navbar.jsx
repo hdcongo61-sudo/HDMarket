@@ -4188,7 +4188,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
         <section
           ref={notificationPanelRef}
           aria-label={t('nav.notifications', 'Notifications')}
-          className="fixed inset-x-0 bottom-0 z-[49] overflow-y-auto overscroll-contain bg-white pb-24 dark:bg-neutral-950 md:pb-0"
+          className="hd-notification-panel fixed inset-x-0 bottom-0 z-[49] overflow-y-auto overscroll-contain bg-white pb-24 dark:bg-neutral-950 md:pb-0"
         >
           <React.Suspense fallback={<div role="status" className="p-6 text-center">…</div>}>
             <NotificationPage onClose={() => setNotificationsOpen(false)} />
@@ -5050,7 +5050,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                     <>
                       <div className={`relative flex h-8 min-w-10 items-center justify-center rounded-full px-2 transition ${navIsActive ? 'bg-orange-100 ring-1 ring-inset ring-orange-200' : ''}`}>
                         <Icon
-                          className={`h-[22px] w-[22px] ${navIsActive ? 'text-orange-800' : ''}`}
+                          className={`hd-tab-icon h-[22px] w-[22px] ${navIsActive ? 'text-orange-800' : ''}`}
                           strokeWidth={navIsActive ? 2.5 : 2}
                           fill={item.id === 'favorites' && navIsActive ? 'currentColor' : 'none'}
                         />
