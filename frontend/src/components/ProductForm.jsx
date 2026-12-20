@@ -253,7 +253,7 @@ export default function ProductForm(props) {
   const [panStart, setPanStart] = useState({ x: 0, y: 0 });
   const [imageScale, setImageScale] = useState(1);
   const [imagePosition, setImagePosition] = useState({ x: 0, y: 0 });
-  const [cropAspect, setCropAspect] = useState('1:1'); // default = card display (square); also: null = free, '4:3', '16:9'
+  const [cropAspect, setCropAspect] = useState(null);
   const [cropTab, setCropTab] = useState('crop'); // 'crop' | 'filters'
   const [imageFilters, setImageFilters] = useState({ brightness: 100, contrast: 100, saturate: 100 });
   const [isResizingCrop, setIsResizingCrop] = useState(null); // null | 'se' | 'sw' | 'ne' | 'nw'
@@ -274,15 +274,12 @@ export default function ProductForm(props) {
   const pinchDistRef = useRef(null);
   const pinchScaleRef = useRef(null);
   // New: natural image dimensions (reliable source of truth for crop math)
-  const imgNaturalSizeRef = useRef({ w: 0, h: 0 });
+  const [naturalSize, setNaturalSize] = useState({ w: 0, h: 0 });
 
   // Relative to the scale that fills the frame: 1 = fitted, 0.1 = 10%.
   const CROP_MIN_ZOOM = 0.1;
   const CROP_MAX_ZOOM = 5;
   const ASPECT_PRESETS = { '1:1': 1, '4:5': 4 / 5, '3:4': 3 / 4, '4:3': 4 / 3, '16:9': 16 / 9 };
-  // Product cards display the image as a square (ui-media-frame-square), so the
-  // crop/edit editor defaults to this ratio to match how the image will appear.
-  const CARD_DISPLAY_ASPECT = '1:1';
   const DEFAULT_IMAGE_FILTERS = { brightness: 100, contrast: 100, saturate: 100 };
   const filtersAreDefault =
     imageFilters.brightness === 100 && imageFilters.contrast === 100 && imageFilters.saturate === 100;
@@ -490,7 +487,7 @@ export default function ProductForm(props) {
     setIsResizingCrop(null);
     setImageScale(1);
     setImagePosition({ x: 0, y: 0 });
-    setCropAspect('1:1');
+    setCropAspect(null);
     setCropTab('crop');
     setImageFilters({ brightness: 100, contrast: 100, saturate: 100 });
     setShowPreview(false);
@@ -692,37 +689,11 @@ export default function ProductForm(props) {
     return Math.sqrt(dx * dx + dy * dy);
   };
 
-  // Open crop editor: load image, fit-to-cover the canvas, reset aspect
-  const initializeCropArea = (imageUrl, forceAspect = null) => {
-    const img = new Image();
-    img.onload = () => {
-      const container = cropContainerRef.current;
-      if (!container) return;
-      const cw = container.clientWidth;
-      const ch = container.clientHeight;
-      const nw = img.naturalWidth;
-      const nh = img.naturalHeight;
-      imgNaturalSizeRef.current = { w: nw, h: nh };
-      const frame = computeCropFrame(cw, ch, forceAspect);
-      const minScale = computeMinScale(frame, nw, nh);
-      const initialScale = minScale * 0.3; // Start at 30% zoom for better crop context
-      const scaledW = nw * initialScale;
-      const scaledH = nh * initialScale;
-      setCropAspect(forceAspect);
-      setImageScale(initialScale);
-      setImagePosition({
-        x: frame.x + (frame.w - scaledW) / 2,
-        y: frame.y + (frame.h - scaledH) / 2
-      });
-    };
-    img.src = imageUrl;
-  };
-
   // Zoom toward a canvas pivot point; clamp scale + position
   const doZoom = useCallback((newScale, pivotX, pivotY, currentScale, currentPos, aspect) => {
     const container = cropContainerRef.current;
     if (!container) return;
-    const { w: nw, h: nh } = imgNaturalSizeRef.current;
+    const { w: nw, h: nh } = naturalSize;
     const cw = container.clientWidth;
     const ch = container.clientHeight;
     const frame = computeCropFrame(cw, ch, aspect);
@@ -737,7 +708,7 @@ export default function ProductForm(props) {
     };
     setImageScale(clampedScale);
     setImagePosition(clampImagePos(rawPos, clampedScale, frame, nw, nh));
-  }, []); // stable — reads all values from args
+  }, [naturalSize]);
 
   // Mouse/touch event handlers
   const handleCropMouseDown = (e) => {
@@ -763,7 +734,7 @@ export default function ProductForm(props) {
     if (!isPanning || !croppingImage) return;
     const container = cropContainerRef.current;
     if (!container) return;
-    const { w: nw, h: nh } = imgNaturalSizeRef.current;
+    const { w: nw, h: nh } = naturalSize;
     const frame = computeCropFrame(container.clientWidth, container.clientHeight, cropAspect);
     setImagePosition(clampImagePos(
       { x: panStart.startPos.x + (e.clientX - panStart.startX), y: panStart.startPos.y + (e.clientY - panStart.startY) },
@@ -789,7 +760,7 @@ export default function ProductForm(props) {
     if (!isPanning || !e.touches[0]) return;
     const container = cropContainerRef.current;
     if (!container) return;
-    const { w: nw, h: nh } = imgNaturalSizeRef.current;
+    const { w: nw, h: nh } = naturalSize;
     const frame = computeCropFrame(container.clientWidth, container.clientHeight, cropAspect);
     setImagePosition(clampImagePos(
       { x: panStart.startPos.x + (e.touches[0].clientX - panStart.startX), y: panStart.startPos.y + (e.touches[0].clientY - panStart.startY) },
@@ -819,7 +790,7 @@ export default function ProductForm(props) {
     const container = cropContainerRef.current;
     if (!container) return;
     const rect = container.getBoundingClientRect();
-    const { w: nw, h: nh } = imgNaturalSizeRef.current;
+    const { w: nw, h: nh } = naturalSize;
     const frame = computeCropFrame(container.clientWidth, container.clientHeight, cropAspect);
     const step = computeMinScale(frame, nw, nh) * 0.12;
     doZoom(
@@ -832,7 +803,7 @@ export default function ProductForm(props) {
   const handleZoomChange = (delta) => {
     const container = cropContainerRef.current;
     if (!container) return;
-    const { w: nw, h: nh } = imgNaturalSizeRef.current;
+    const { w: nw, h: nh } = naturalSize;
     const frame = computeCropFrame(container.clientWidth, container.clientHeight, cropAspect);
     const fittedScale = computeMinScale(frame, nw, nh);
     doZoom(imageScale + (fittedScale * delta), container.clientWidth / 2, container.clientHeight / 2, imageScale, imagePosition, cropAspect);
@@ -850,7 +821,7 @@ export default function ProductForm(props) {
   const resetCropFit = () => {
     const container = cropContainerRef.current;
     if (!container) return;
-    const { w: nw, h: nh } = imgNaturalSizeRef.current;
+    const { w: nw, h: nh } = naturalSize;
     const frame = computeCropFrame(container.clientWidth, container.clientHeight, cropAspect);
     const minScale = computeMinScale(frame, nw, nh);
     const sw = nw * minScale;
@@ -859,33 +830,17 @@ export default function ProductForm(props) {
     setImagePosition({ x: frame.x + (frame.w - sw) / 2, y: frame.y + (frame.h - sh) / 2 });
   };
 
-  const applyCropAspectPreset = (preset) => {
-    setCropAspect(preset);
-
-    // The canvas dimensions change with the selected format. Measure them after
-    // React has applied the new ratio, then fit the image to the actual frame.
-    window.requestAnimationFrame(() => {
-      const container = cropContainerRef.current;
-      if (!container) return;
-      const { w: nw, h: nh } = imgNaturalSizeRef.current;
-      const newFrame = computeCropFrame(container.clientWidth, container.clientHeight, preset);
-      const minScale = computeMinScale(newFrame, nw, nh);
-      const scaledW = nw * minScale;
-      const scaledH = nh * minScale;
-      setImageScale(minScale);
-      setImagePosition({
-        x: newFrame.x + (newFrame.w - scaledW) / 2,
-        y: newFrame.y + (newFrame.h - scaledH) / 2
-      });
-    });
-  };
+  // Measure after React applies the original dimensions or the chosen crop.
+  useLayoutEffect(() => {
+    if (naturalSize.w && naturalSize.h) resetCropFit();
+  }, [naturalSize, cropAspect]);
 
   // Extract the image region visible inside the crop frame
   const cropImage = useCallback(() => {
     if (!croppingImage) return null;
     const container = cropContainerRef.current;
     if (!container) return null;
-    const { w: nw, h: nh } = imgNaturalSizeRef.current;
+    const { w: nw, h: nh } = naturalSize;
     const frame = computeCropFrame(container.clientWidth, container.clientHeight, cropAspect);
 
     // Export exactly what is visible, including the background revealed when
@@ -922,7 +877,7 @@ export default function ProductForm(props) {
       };
       img.src = croppingImage.url;
     });
-  }, [croppingImage, imagePosition, imageScale, cropAspect, filterCss]);
+  }, [croppingImage, imagePosition, imageScale, cropAspect, filterCss, naturalSize]);
 
   const handleCropConfirm = async () => {
     const croppedFile = await cropImage();
@@ -986,9 +941,7 @@ export default function ProductForm(props) {
     const url = URL.createObjectURL(file);
     if (croppingImage.url && croppingImage.url.startsWith('blob:')) URL.revokeObjectURL(croppingImage.url);
     setCroppingImage((prev) => ({ ...prev, file, url }));
-    // Re-init crop area after transform, preserving current aspect ratio
-    setTimeout(() => initializeCropArea(url, cropAspect), 80);
-  }, [croppingImage, cropAspect]);
+  }, [croppingImage]);
 
   const handleRotateLeft = () => applyImageTransform(-90, false, false);
   const handleRotateRight = () => applyImageTransform(90, false, false);
@@ -1001,16 +954,13 @@ export default function ProductForm(props) {
     if (!fileItem || !preview?.url) return;
     const file = fileItem?.file || fileItem;
     if (!(file instanceof File)) return;
-    imgNaturalSizeRef.current = { w: 0, h: 0 };
+    setNaturalSize({ w: 0, h: 0 });
     pinchDistRef.current = null;
     pinchScaleRef.current = null;
-    // Default the frame to the product-card display ratio (square) so the crop
-    // matches how the image will be shown on the cards.
-    setCropAspect(CARD_DISPLAY_ASPECT);
+    setCropAspect(null);
     setCropTab('crop');
     setImageFilters(DEFAULT_IMAGE_FILTERS);
     setCroppingImage({ file, url: preview.url, index });
-    // initializeCropArea fires via the img onLoad in the modal
   };
 
   const handleLeaveAsIs = (index) => {
@@ -4423,9 +4373,10 @@ export default function ProductForm(props) {
       {croppingImage && (() => {
         const cw = cropContainerRef.current?.clientWidth || 400;
         const ch = cropContainerRef.current?.clientHeight || 400;
-        const { w: nw, h: nh } = imgNaturalSizeRef.current;
+        const { w: nw, h: nh } = naturalSize;
         const frame = computeCropFrame(cw, ch, cropAspect);
         const minScale = computeMinScale(frame, nw, nh);
+        const frameRatio = ASPECT_PRESETS[cropAspect] || (nw && nh ? nw / nh : 1);
         const zoomPct = nw > 0 ? Math.round((imageScale / minScale) * 100) : 100;
         const sliderMinScale = minScale * CROP_MIN_ZOOM;
         const sliderMaxScale = Math.max(CROP_MAX_ZOOM, minScale * 5);
@@ -4464,14 +4415,14 @@ export default function ProductForm(props) {
               <div className="flex-shrink-0 flex items-center gap-2 overflow-x-auto bg-[#111] px-4 py-2.5 border-b border-white/10 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:justify-center">
                 <span className="flex-shrink-0 text-[10px] font-black uppercase tracking-wide text-white/40">Format</span>
                 {[
-                  { key: null, label: 'Libre', hint: 'Format original' },
-                  { key: '1:1', label: 'Carré', hint: 'Fiche produit' },
+                  { key: null, label: 'Original', hint: 'Format original' },
+                  { key: '1:1', label: 'Carré', hint: '' },
                   { key: '4:5', label: 'Portrait', hint: '' },
                   { key: '4:3', label: 'Paysage', hint: '' },
                   { key: '3:4', label: '3:4', hint: '' },
                   { key: '16:9', label: '16:9', hint: '' },
                 ].map(({ key, label }) => (
-                  <button key={label} type="button" onClick={() => applyCropAspectPreset(key)}
+                  <button key={label} type="button" onClick={() => key === cropAspect ? resetCropFit() : setCropAspect(key)}
                     className={`flex-shrink-0 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all touch-manipulation ${
                       cropAspect === key
                         ? 'bg-[#FF5000] text-white shadow-sm'
@@ -4483,7 +4434,7 @@ export default function ProductForm(props) {
               </div>
 
               {/* ── Canvas ── */}
-              <div className="flex-1 min-h-0 flex items-center justify-center bg-black overflow-hidden">
+              <div className="flex-1 min-h-0 flex items-center justify-center bg-black overflow-hidden [container-type:size]">
                 <div
                   ref={cropContainerRef}
                   className={`relative overflow-hidden touch-none select-none cursor-grab active:cursor-grabbing ${
@@ -4499,10 +4450,8 @@ export default function ProductForm(props) {
                   onTouchEnd={handleCropTouchEnd}
                   onTouchCancel={handleCropTouchEnd}
                   style={{
-                    aspectRatio: cropAspect
-                      ? String(ASPECT_PRESETS[cropAspect])
-                      : (nw > 0 && nh > 0 ? `${nw} / ${nh}` : '1 / 1'),
-                    maxHeight: isMobile ? '55vh' : '480px',
+                    aspectRatio: frameRatio,
+                    width: `min(100%, ${frameRatio * 100}cqh, ${isMobile ? frameRatio * 55 + 'vh' : frameRatio * 480 + 'px'})`,
                     touchAction: 'none',
                     backgroundColor: '#000'
                   }}
@@ -4513,7 +4462,7 @@ export default function ProductForm(props) {
                     src={croppingImage.url}
                     alt="A recadrer"
                     draggable={false}
-                    className="absolute pointer-events-none select-none"
+                    className="absolute max-w-none pointer-events-none select-none"
                     style={{
                       width: `${nw * imageScale || 0}px`,
                       height: `${nh * imageScale || 0}px`,
@@ -4528,18 +4477,7 @@ export default function ProductForm(props) {
                       if (!container) return;
                       const natW = img.naturalWidth;
                       const natH = img.naturalHeight;
-                      imgNaturalSizeRef.current = { w: natW, h: natH };
-                      const containerW = container.clientWidth;
-                      const containerH = container.clientHeight;
-                      const fr = computeCropFrame(containerW, containerH, cropAspect);
-                      const ms = computeMinScale(fr, natW, natH);
-                      const sw = natW * ms;
-                      const sh = natH * ms;
-                      setImageScale(ms);
-                      setImagePosition({
-                        x: fr.x + (fr.w - sw) / 2,
-                        y: fr.y + (fr.h - sh) / 2
-                      });
+                      setNaturalSize({ w: natW, h: natH });
                     }}
                   />
 

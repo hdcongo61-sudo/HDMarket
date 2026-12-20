@@ -53,7 +53,6 @@ import useIsMobile from "../hooks/useIsMobile";
 import useNetworkProfile from "../hooks/useNetworkProfile";
 import { loadOfflineSnapshot, saveOfflineSnapshot } from "../utils/offlineSnapshots";
 import { Swiper, SwiperSlide } from "swiper/react";
-import usePhotoFrame from '../hooks/usePhotoFrame';
 import { Pagination } from "swiper/modules";
 import { motion, AnimatePresence } from "framer-motion";
 import "swiper/css";
@@ -2101,15 +2100,28 @@ export default function ProductDetails() {
     </button>
   ) : null;
   const hasMultipleGalleryImages = galleryImages.length > 1;
-  const [mobileRatio, measurePhoto] = usePhotoFrame(galleryImages[0]?.src, 1.6);
   const [viewerOpen, setViewerOpen] = useState(false);
-  const mobileFrame = { aspectRatio: mobileRatio || 1, maxHeight: '72svh' };
+  // Slides can finish loading in any order, including before their first swipe.
+  const [mediaRatios, setMediaRatios] = useState({});
+  const measureMedia = (src, media) => {
+    const width = media.naturalWidth || media.videoWidth;
+    const height = media.naturalHeight || media.videoHeight;
+    if (!width || !height) return;
+    const ratio = width / height;
+    setMediaRatios(previous => previous[src] === ratio ? previous : { ...previous, [src]: ratio });
+  };
+  const aspectRatio = mediaRatios[displayedImage] || 1;
+  const galleryFrame = {
+    aspectRatio,
+    maxWidth: (80 * aspectRatio) + 'svh',
+    marginInline: 'auto'
+  };
   const mobileMainGalleryImageClass = "h-full w-full object-contain bg-white";
   const renderMobilePhoto = (item, index) => (
     <button type="button" className="block h-full w-full cursor-zoom-in"
       aria-label={`Agrandir la photo ${index + 1}`} onClick={() => setViewerOpen(true)}>
       <img src={item?.src || PLACEHOLDER_IMAGE} alt={`${product.title} - ${index + 1}`}
-        onLoad={index === 0 ? event => measurePhoto(event.currentTarget) : undefined}
+        onLoad={event => measureMedia(item?.src, event.currentTarget)}
         className={mobileMainGalleryImageClass} />
     </button>
   );
@@ -2117,9 +2129,7 @@ export default function ProductDetails() {
   const desktopGalleryLayoutClass = hasMultipleGalleryImages
     ? "grid gap-3 lg:grid-cols-[84px_minmax(0,1fr)]"
     : "grid gap-0";
-  const desktopMainFrameClass = hasMultipleGalleryImages
-    ? "relative lg:aspect-square aspect-square overflow-hidden rounded-2xl border border-gray-100 bg-gray-50 shadow-sm"
-    : "relative min-h-[430px] sm:min-h-[520px] lg:min-h-[640px] overflow-hidden rounded-2xl border border-gray-100 bg-gray-50 shadow-sm";
+  const desktopMainFrameClass = "relative w-full overflow-hidden rounded-2xl border border-gray-100 bg-gray-50 shadow-sm";
 
   const selectGalleryImage = useCallback((index) => {
     if (index === selectedImage) return;
@@ -2496,12 +2506,13 @@ export default function ProductDetails() {
               slidesPerView={1}
               onSlideChange={(swiper) => selectGalleryImage(swiper.activeIndex)}
               className="w-full"
-              style={mobileFrame}
+              style={galleryFrame}
             >
               {galleryImages.map((item, index) => (
                 <SwiperSlide key={item.src || index}>
                   {item.type === 'video' ? (
                     <video src={item.src} controls playsInline preload="metadata"
+                  onLoadedMetadata={event => measureMedia(item.src, event.currentTarget)}
                       poster={galleryImages.find((g) => g.type === 'image')?.src}
                       className={mobileMainGalleryImageClass} onClick={(e) => e.stopPropagation()} />
                   ) : (
@@ -2511,9 +2522,10 @@ export default function ProductDetails() {
               ))}
             </Swiper>
           ) : (
-            <div className="w-full bg-white" style={mobileFrame}>
+            <div className="w-full bg-white" style={galleryFrame}>
               {galleryImages[0]?.type === 'video' ? (
                 <video src={galleryImages[0].src} controls playsInline preload="metadata"
+                  onLoadedMetadata={event => measureMedia(galleryImages[0].src, event.currentTarget)}
                   className={mobileMainGalleryImageClass} onClick={(e) => e.stopPropagation()} />
               ) : (
                 renderMobilePhoto(galleryImages[0], 0)
@@ -3635,12 +3647,14 @@ export default function ProductDetails() {
                 <div className={`order-1 relative group ${hasMultipleGalleryImages ? 'lg:order-2' : ''}`}>
                   <div
                     className={desktopMainFrameClass}
+                    style={galleryFrame}
                   >
                     <AnimatePresence mode="popLayout">
                       {isDisplayedVideo ? (
                         <motion.video
                           key={`video-${selectedImage}`}
                           src={displayedVideoSrc}
+                          onLoadedMetadata={event => measureMedia(displayedVideoSrc, event.currentTarget)}
                           controls
                           playsInline
                           preload="metadata"
@@ -3656,6 +3670,7 @@ export default function ProductDetails() {
                         <motion.img
                           key={selectedImage}
                           src={displayedImage}
+                          onLoad={event => measureMedia(displayedImage, event.currentTarget)}
                           alt={product?.title || 'Produit'}
                           initial={{ opacity: 0, filter: "blur(4px)" }}
                           animate={{ opacity: 1, filter: "blur(0px)" }}
