@@ -668,6 +668,7 @@ function AppContent() {
         <Suspense
           fallback={<RoutePageSkeleton />}
         >
+        <span hidden data-scroll-entry={location.key} />
         <Routes location={location}>
           <Route path="/" element={<Home />} />
           <Route path="/discover" element={<Discover />} />

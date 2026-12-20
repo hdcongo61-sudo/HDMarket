@@ -1,207 +1,128 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigationType } from 'react-router-dom';
 
-const STORAGE_PREFIX = 'hdmarket:scroll-position:';
-const MAX_RESTORE_ATTEMPTS = 18;
-const RESTORE_RETRY_MS = 80;
-
-const getScrollY = () => {
-  if (typeof window === 'undefined') return 0;
-  return Math.max(0, Number(window.scrollY || window.pageYOffset || 0));
-};
-
-const getDocumentHeight = () => {
-  if (typeof document === 'undefined') return 0;
-  const body = document.body;
-  const html = document.documentElement;
-  return Math.max(
-    body?.scrollHeight || 0,
-    body?.offsetHeight || 0,
-    html?.clientHeight || 0,
-    html?.scrollHeight || 0,
-    html?.offsetHeight || 0
-  );
-};
-
-const canUseStorage = () => {
-  if (typeof window === 'undefined') return false;
-  try {
-    return Boolean(window.sessionStorage);
-  } catch {
-    return false;
+const storageKey = 'hdmarket:scroll-entries';
+const positions = new Map();
+try {
+  for (const [key, y] of JSON.parse(sessionStorage.getItem(storageKey) || '[]')) {
+    if (Number.isFinite(y) && y >= 0) positions.set(key, y);
   }
-};
+} catch {
+  // Private browsing can disable session storage.
+}
 
-const safeStorageGet = (key) => {
-  if (!canUseStorage()) return null;
+function currentY() {
+  // BaseModal fixes the body at its previous offset, which makes scrollY zero.
+  const locked = document.body.getAttribute('data-hdmarket-modal-scroll-y');
+  return Math.max(0, Number(locked ?? window.scrollY));
+}
+
+function save(key, y) {
+  positions.delete(key);
+  positions.set(key, y);
+  while (positions.size > 100) positions.delete(positions.keys().next().value);
   try {
-    return window.sessionStorage.getItem(key);
+    sessionStorage.setItem(storageKey, JSON.stringify([...positions]));
   } catch {
-    return null;
+    // The in-memory history still works.
   }
-};
-
-const safeStorageSet = (key, value) => {
-  if (!canUseStorage()) return;
-  try {
-    window.sessionStorage.setItem(key, value);
-  } catch {
-    // Ignore private-mode/storage quota failures.
-  }
-};
-
-const readPosition = (key) => {
-  const raw = safeStorageGet(`${STORAGE_PREFIX}${key}`);
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    const y = Number(parsed?.y);
-    if (!Number.isFinite(y) || y <= 0) return null;
-    return { y, height: Number(parsed?.height || 0) };
-  } catch {
-    return null;
-  }
-};
-
-const savePosition = (key, y = getScrollY()) => {
-  if (!key) return;
-  safeStorageSet(
-    `${STORAGE_PREFIX}${key}`,
-    JSON.stringify({
-      y,
-      height: getDocumentHeight(),
-      savedAt: Date.now()
-    })
-  );
-};
+}
 
 export default function ScrollToTop() {
-  const location = useLocation();
-  const navigationType = useNavigationType();
-  const previousKeysRef = useRef(null);
-  const saveTickRef = useRef(false);
-  const prevPathnameRef = useRef(location.pathname);
-  const routeKey = useMemo(
-    () => `${location.pathname}${location.search}`,
-    [location.pathname, location.search]
-  );
-  const entryKey = useMemo(
-    () => `entry:${location.key || routeKey}`,
-    [location.key, routeKey]
-  );
+  const { key, pathname, search, hash } = useLocation();
+  const navigation = useNavigationType();
+  const previousPath = useRef(null);
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.history) return undefined;
-    const previous = window.history.scrollRestoration;
-    window.history.scrollRestoration = 'manual';
-    return () => {
-      window.history.scrollRestoration = previous;
-    };
+  useLayoutEffect(() => {
+    const previous = history.scrollRestoration;
+    history.scrollRestoration = 'manual';
+    return () => { history.scrollRestoration = previous; };
   }, []);
 
   useLayoutEffect(() => {
-    previousKeysRef.current = { entryKey, routeKey };
+    const entry = JSON.stringify([key, pathname, search, hash]);
+    const samePage = previousPath.current === pathname;
+    previousPath.current = pathname;
+    const saved = navigation === 'POP' ? positions.get(entry) : undefined;
+    const preserve = samePage && navigation !== 'POP' && !hash;
+    let anchor = hash.slice(1);
+    try { anchor = decodeURIComponent(anchor); } catch { /* Keep malformed IDs literal. */ }
 
-    const saveCurrentPosition = () => {
-      const current = previousKeysRef.current;
-      if (!current) return;
-      const y = getScrollY();
-      savePosition(current.entryKey, y);
-      savePosition(current.routeKey, y);
+    let lastY = preserve ? currentY() : saved ?? 0;
+    let pending = !preserve;
+    let timer;
+    let mutations;
+    let resize;
+    const main = document.getElementById('main-content');
+    const finish = () => {
+      pending = false;
+      clearTimeout(timer);
+      mutations?.disconnect();
+      resize?.disconnect();
+      window.removeEventListener('wheel', interrupt);
+      window.removeEventListener('touchstart', interrupt);
+      window.removeEventListener('pointerdown', interrupt);
+      window.removeEventListener('keydown', interrupt);
     };
-
-    const onScroll = () => {
-      if (saveTickRef.current) return;
-      saveTickRef.current = true;
-      window.requestAnimationFrame(() => {
-        saveTickRef.current = false;
-        saveCurrentPosition();
-      });
-    };
-
-    const onPageHide = () => saveCurrentPosition();
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') saveCurrentPosition();
-    };
-
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('pagehide', onPageHide);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-
-    return () => {
-      saveCurrentPosition();
-      window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('pagehide', onPageHide);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-    };
-  }, [entryKey, routeKey]);
-
-  useLayoutEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    let cancelled = false;
-    const hash = String(location.hash || '').trim();
-
-    if (hash) {
-      let targetId = hash.slice(1);
-      try {
-        targetId = decodeURIComponent(targetId);
-      } catch {
-        // Keep the raw hash value if decoding fails.
+    function interrupt() {
+      finish();
+      lastY = currentY();
+    }
+    const restore = () => {
+      if (!pending) return;
+      // AnimatePresence keeps the old route mounted while the new one loads.
+      const marker = main?.querySelector('[data-scroll-entry]');
+      if (marker?.dataset.scrollEntry !== key || document.body.hasAttribute('data-hdmarket-modal-scroll-y')) return;
+      if (anchor && saved === undefined) {
+        const target = document.getElementById(anchor);
+        if (!target) return;
+        target.scrollIntoView({ block: 'start', behavior: 'instant' });
+        interrupt();
+        return;
       }
-      window.requestAnimationFrame(() => {
-        if (cancelled) return;
-        const target = document.getElementById(targetId);
-        if (target) target.scrollIntoView({ block: 'start' });
-      });
-      return () => {
-        cancelled = true;
-      };
+      mutations.disconnect();
+      const y = saved ?? 0;
+      const limit = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const next = Math.min(y, limit);
+      if (window.scrollY !== next || window.scrollX) {
+        window.scrollTo({ top: next, left: 0, behavior: 'instant' });
+      }
+      if (limit >= y && Math.abs(window.scrollY - y) <= 1) interrupt();
+    };
+
+    if (pending) {
+      mutations = new MutationObserver(restore);
+      mutations.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-scroll-entry'] });
+      mutations.observe(document.body, { attributes: true, attributeFilter: ['data-hdmarket-modal-scroll-y'] });
+      resize = new ResizeObserver(restore);
+      resize.observe(document.body);
+      resize.observe(main);
+      timer = setTimeout(interrupt, 8000);
+      window.addEventListener('wheel', interrupt, { passive: true });
+      window.addEventListener('touchstart', interrupt, { passive: true });
+      window.addEventListener('pointerdown', interrupt);
+      window.addEventListener('keydown', interrupt);
+      restore();
     }
 
-    // Only scroll to top when navigating to a different page,
-    // not on in-page query param updates (sort, filter, infinite scroll page)
-    if (navigationType !== 'POP' && location.pathname === prevPathnameRef.current) return;
-    prevPathnameRef.current = location.pathname;
-
-    const saved =
-      navigationType === 'POP'
-        ? readPosition(entryKey) || readPosition(routeKey)
-        : null;
-
-    if (!saved) {
-      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    const restore = (attempt = 0) => {
-      if (cancelled) return;
-      const viewportHeight = window.innerHeight || 0;
-      const documentHeight = getDocumentHeight();
-      const maxScrollY = Math.max(0, documentHeight - viewportHeight);
-      const targetY = Math.min(saved.y, maxScrollY || saved.y);
-
-      window.scrollTo({ top: targetY, left: 0, behavior: 'auto' });
-
-      const needsRetry =
-        attempt < MAX_RESTORE_ATTEMPTS &&
-        saved.y > 0 &&
-        (getDocumentHeight() < saved.y + Math.max(160, viewportHeight * 0.5) ||
-          Math.abs(getScrollY() - targetY) > 24);
-
-      if (needsRetry) {
-        window.setTimeout(() => restore(attempt + 1), RESTORE_RETRY_MS);
-      }
+    // Keep the scroll handler free of storage writes and layout measurements.
+    const track = () => { if (!pending) lastY = currentY(); };
+    const persist = () => {
+      // Strict Mode may clean up before a lazy route has rendered its anchor.
+      if (!pending || saved !== undefined) save(entry, lastY);
     };
-
-    window.requestAnimationFrame(() => restore());
-
+    const onVisibility = () => { if (document.hidden) persist(); };
+    window.addEventListener('scroll', track, { passive: true });
+    window.addEventListener('pagehide', persist);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      cancelled = true;
+      persist();
+      finish();
+      window.removeEventListener('scroll', track);
+      window.removeEventListener('pagehide', persist);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [entryKey, location.hash, location.pathname, navigationType, routeKey]);
+  }, [key, pathname, search, hash, navigation]);
 
   return null;
 }

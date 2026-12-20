@@ -875,12 +875,10 @@ export default function ProductDetails() {
     };
   }, [product?._id, product?.slug, product?.status]);
 
-  // Scroll to top when page opens or slug changes
+  // Route scroll restoration is handled centrally.
   useEffect(() => {
     // Reset image selection when navigating to a new product
     setSelectedImage(0);
-    // Immediate scroll to top
-    window.scrollTo(0, 0);
 
     // Reset mobile accordion / seller states
     setSellerExpanded(false);

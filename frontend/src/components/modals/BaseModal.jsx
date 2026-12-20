@@ -101,6 +101,7 @@ export default function BaseModal({
   useEffect(() => {
     if (!isOpen || typeof document === 'undefined') return undefined;
 
+    const entryKey = window.history.state?.key;
     const dialog = { panel: panelRef.current, opener: document.activeElement };
     dialogs.push(dialog);
     const isTop = () => dialogs[dialogs.length - 1] === dialog;
@@ -216,7 +217,7 @@ export default function BaseModal({
           restorePageStyles = undefined;
           if (typeof window !== 'undefined') {
             window.requestAnimationFrame(() => {
-              if (!body.hasAttribute(MODAL_LOCK_COUNT_ATTR)) {
+              if (!body.hasAttribute(MODAL_LOCK_COUNT_ATTR) && window.history.state?.key === entryKey) {
                 window.scrollTo(0, Number.isFinite(storedScrollY) ? storedScrollY : 0);
               }
             });

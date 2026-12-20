@@ -388,7 +388,7 @@ className={`h-3.5 w-3.5 transition-transform ${sectionCollapsed ? '-rotate-90' :
   const pathname = location.pathname;
 
   return (
-    <div className="hd-admin-flow hd-commerce-shell min-h-[100dvh] flex flex-col bg-neutral-50 text-neutral-950 dark:bg-neutral-950 dark:text-white lg:h-[100dvh] lg:min-h-0 lg:flex-row lg:overflow-hidden">
+    <div className="hd-admin-flow hd-commerce-shell min-h-[100dvh] flex flex-col bg-neutral-50 text-neutral-950 dark:bg-neutral-950 dark:text-white lg:flex-row">
       <header className="lg:hidden flex shrink-0 items-center justify-between gap-3 border-b border-neutral-200 bg-white/90 px-4 py-3 dark:border-neutral-800 dark:bg-neutral-950/90">
         <button
           type="button"
@@ -441,7 +441,7 @@ className={`h-3.5 w-3.5 transition-transform ${sectionCollapsed ? '-rotate-90' :
       </aside>
 
       <aside
-        className={`hidden shrink-0 flex-col border-r border-neutral-200 bg-white/92 transition-[width] duration-200 dark:border-neutral-800 dark:bg-neutral-950/92 lg:flex lg:h-full ${
+        className={`hidden shrink-0 flex-col border-r border-neutral-200 bg-white/92 transition-[width] duration-200 dark:border-neutral-800 dark:bg-neutral-950/92 lg:flex lg:sticky lg:top-0 lg:h-[100dvh] ${
           sidebarCollapsed ? 'w-[78px]' : 'w-[236px]'
         }`}
       >
@@ -485,7 +485,7 @@ className={`h-3.5 w-3.5 transition-transform ${sectionCollapsed ? '-rotate-90' :
         </div>
       </aside>
 
-      <div className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto">
+      <div className="flex-1 min-w-0">
         {/* Top loading bar — subtle orange pulse during navigation */}
         {isNavigating && (
           <div className="sticky top-0 z-30 h-1 w-full overflow-hidden bg-transparent">

@@ -1,0 +1,80 @@
+import { test, expect } from '@playwright/test';
+
+for (const width of [390, 1280]) {
+  test(`route history keeps independent scroll positions at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await page.route('**/api/**', route => route.fulfill({ json: {} }));
+    await page.goto('/confidentialite', { waitUntil: 'domcontentloaded' });
+    const main = page.locator('#main-content');
+    const position = () => page.evaluate(() => window.scrollY);
+    const scroll = async y => {
+      await page.evaluate(top => window.scrollTo(0, top), y);
+      await expect.poll(position).toBe(y);
+    };
+    const follow = async path => {
+      // Activate the real router link without Playwright scrolling it into view.
+      await main.locator(`a[href="${path}"]`).first().evaluate(link => link.click());
+      await expect(main.locator(`a[aria-current="page"][href="${path}"]`).first()).toBeVisible();
+      await expect.poll(position).toBe(0);
+    };
+    await expect(main.locator('#mes-droits')).toBeAttached();
+    await scroll(480);
+    await follow('/conditions-utilisation');
+    await scroll(240);
+    await follow('/confidentialite');
+    await page.goBack();
+    await expect.poll(position).toBe(240);
+    await page.goBack();
+    await expect.poll(position).toBe(480);
+    await page.goForward();
+    await expect.poll(position).toBe(240);
+    await page.goForward();
+    await expect.poll(position).toBe(0);
+  });
+}
+
+test('a late anchor is honored unless the user has started scrolling', async ({ page }) => {
+  await page.route('**/api/**', route => route.fulfill({ json: {} }));
+  await page.goto('/confidentialite#late-anchor', { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#mes-droits')).toBeAttached();
+  await page.evaluate(() => {
+    const target = document.createElement('div');
+    target.id = 'late-anchor';
+    target.style.height = '1000px';
+    document.querySelector('#main-content').append(target);
+  });
+  await expect.poll(() => page.evaluate(() => Math.abs(document.getElementById('late-anchor').getBoundingClientRect().top))).toBeLessThan(2);
+  await page.goto('/conditions-utilisation#second-anchor', { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#main-content a[aria-current="page"][href="/conditions-utilisation"]').first()).toBeVisible();
+  await page.mouse.move(700, 350);
+  await page.mouse.wheel(0, 150);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  const before = await page.evaluate(() => scrollY);
+  await page.evaluate(async () => {
+    const target = document.createElement('div');
+    target.id = 'second-anchor';
+    target.style.height = '1000px';
+    document.querySelector('#main-content').append(target);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  expect(await page.evaluate(() => scrollY)).toBe(before);
+});
+
+test('Back waits for content taller than the first render', async ({ page }) => {
+  await page.route('**/api/**', route => route.fulfill({ json: {} }));
+  await page.goto('/confidentialite', { waitUntil: 'domcontentloaded' });
+  const main = page.locator('#main-content');
+  await expect(main.locator('#mes-droits')).toBeAttached();
+  const grow = () => main.locator('article').first().evaluate(article => {
+    article.style.minHeight = '12000px';
+  });
+  await grow();
+  await page.evaluate(() => scrollTo(0, 8500));
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(8500);
+  await main.locator('a[href="/conditions-utilisation"]').first().evaluate(link => link.click());
+  await expect(main.locator('#mes-droits')).toHaveCount(0);
+  await page.goBack();
+  await expect(main.locator('#mes-droits')).toBeAttached();
+  await grow();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(8500);
+});
