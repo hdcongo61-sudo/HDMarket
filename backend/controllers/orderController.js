@@ -2369,7 +2369,7 @@ const captureGroupPayment = async ({
   transactionCode,
   sponsoredStatus
 }) => {
-  if (sponsoredStatus === 'accepted' && paymentOption === 'deposit') throw Object.assign(new Error('Le proche doit régler 100 % des articles.'), { status: 400 });
+  if (sponsoredStatus === 'accepted' && paymentOption !== 'full') throw Object.assign(new Error('Le proche doit régler la totalité de la commande, livraison comprise.'), { status: 400 });
   if (getPawaPayConfig().exclusiveMode && paymentMode !== 'pawapay') {
     throw Object.assign(
       new Error('Les paiements manuels sont désactivés. Utilisez PawaPay.'),
@@ -2500,7 +2500,6 @@ const summarizeSponsorshipGroup = (orders = []) => {
     paidAmount: orders.reduce((sum, order) => sum + Number(order.paidAmount || 0), 0),
     remainingAmount: orders.reduce((sum, order) => sum + Math.max(0, Number(order.totalAmount || 0) - Number(order.paidAmount || 0)), 0),
     // Requested deposit for legacy manual payments, not an amount already paid.
-    goodsAmount: sponsorshipAmounts(orders, 'goods').amount,
     depositAmount: sponsorshipAmounts(orders, 'deposit').amount,
     productTitles: orders
       .flatMap((order) => (order.items || []).map((item) => item?.snapshot?.title).filter(Boolean))
@@ -2669,7 +2668,7 @@ export const cancelSponsorship = asyncHandler(async (req, res) => {
 export const respondSponsorship = asyncHandler(async (req, res) => {
   const userId = req.user?.id || req.user?._id;
   const groupId = String(req.params?.groupId || '').trim();
-  const { action, paymentMode = 'mobile_money', paymentOption = 'deposit', payerName, transactionCode } = req.body || {};
+  const { action, paymentMode = 'mobile_money', paymentOption = 'full', payerName, transactionCode } = req.body || {};
   if (action === 'accept' && paymentMode === 'pawapay') {
     return finishSponsoredPayment(req, res, 'SPONSORSHIP_ACCEPT');
   }

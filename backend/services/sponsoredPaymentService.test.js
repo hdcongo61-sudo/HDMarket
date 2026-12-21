@@ -12,11 +12,11 @@ it('rejects malformed group references before they can become MongoDB query oper
   expect(find).not.toHaveBeenCalled();
 });
 
-it('quotes all goods across sellers and leaves delivery payable separately', async () => {
+it('quotes all goods across sellers and includes their delivery fees', async () => {
   const { sponsorshipAmounts } = await import('./sponsoredPaymentService.js');
   const orders = [{ _id: 'a', totalAmount: 11000, deliveryFeeTotal: 1000 },
     { _id: 'b', totalAmount: 3200, deliveryFeeTotal: 200 }];
-  expect(sponsorshipAmounts(orders, 'goods').amount).toBe(13000);
+  expect(sponsorshipAmounts(orders, 'full').amount).toBe(14200);
   await expect(quoteSponsoredCheckout({ groupId: 'group', kind: 'SPONSORSHIP_ACCEPT',
     paymentOption: 'deposit' })).rejects.toMatchObject({ status: 400 });
 });

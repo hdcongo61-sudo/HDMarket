@@ -71,7 +71,7 @@ const seedGroup = async ({ totals = [10000], delivery = 0, status = 'pending', e
       expiresAt: new Date(Date.now() + (expired ? -1 : 1) * 3600000) } }));
   return { groupId, orders };
 };
-const sponsorData = (group, paymentOption = 'goods', kind = 'SPONSORSHIP_ACCEPT') => ({
+const sponsorData = (group, paymentOption = 'full', kind = 'SPONSORSHIP_ACCEPT') => ({
   checkoutId: crypto.randomUUID(), user: kind === 'SPONSORSHIP_ACCEPT' ? ids.payer : ids.buyer,
   countryId: ids.country, currency: 'XAF', amount: sponsorshipAmounts(group.orders, paymentOption).amount,
   actionContext: { kind, groupId: group.groupId, paymentOption }, autoValidationState: 'PENDING'
@@ -199,7 +199,7 @@ describe.skipIf(!uri)('checkout persistence, sponsored payments and concurrency'
     expect(stored.status).toBe('COMPLETED');
     expect(stored.autoValidationState).toBe('COMPLETED');
     if (response === 'ACCEPTED') expect(stored.checkoutCode).toBe('provider-return-code');
-    expect((await Order.findById(group.orders[0]._id)).paidAmount).toBe(10000);
+    expect((await Order.findById(group.orders[0]._id)).paidAmount).toBe(group.orders[0].totalAmount);
   });
 
   it('keeps an uncertain provider response reserved for verification', async () => {
@@ -225,15 +225,15 @@ describe.skipIf(!uri)('checkout persistence, sponsored payments and concurrency'
     expect(provider.initiatePawaPayCheckout).not.toHaveBeenCalled();
     expect(await Checkout.countDocuments()).toBe(0);
   });
-  it.each(['goods', 'full'])('completes sponsored %s once with exact allocation and escrow', async option => {
+  it('completes full sponsored payment once with exact allocation and escrow', async () => {
     const group = await seedGroup({ totals: [10751, 10751], delivery: 750 });
-    const result = await initiateSponsor(sponsorData(group, option));
+    const result = await initiateSponsor(sponsorData(group));
     expect(result.statusCode).toBe(201);
     const checkout = await Checkout.findOne({ checkoutId: result.body.checkoutId });
     await callback(checkout);
     await callback(checkout);
     const orders = await Order.find({}).sort({ _id: 1 });
-    expect(totalPaid(orders)).toBe(option === 'goods' ? 20002 : 21502);
+    expect(totalPaid(orders)).toBe(21502);
     expect(orders.every(order => order.sponsoredPayment.status === 'accepted')).toBe(true);
     expect(orders.every(order => order.escrowAmount === order.paidAmount && order.escrowStatus === 'IN_ESCROW')).toBe(true);
     expect(orders.every(order => order.remainingAmount === order.totalAmount - order.paidAmount)).toBe(true);

@@ -505,7 +505,7 @@ function OrderCheckoutContent() {
       ? checkoutTotalWithDelivery
       : isPawaPayPayment
         ? pawaPayPaidAmount
-        : isSponsorPayment ? checkoutSubtotal : depositAmount;
+        : isSponsorPayment ? checkoutTotalWithDelivery : depositAmount;
   const summaryRemainingAmount =
     isInstallmentPayment
       ? installmentRemainingAmount
@@ -513,7 +513,7 @@ function OrderCheckoutContent() {
         ? 0
         : isPawaPayPayment
           ? pawaPayRemainingAmount
-          : isSponsorPayment ? effectiveDeliveryFeePreviewTotal : remainingAmount;
+          : isSponsorPayment ? 0 : remainingAmount;
   const summaryOrderTotal = Number(checkoutTotalWithDelivery || 0);
   const pawaPayRequiredAmount = isInstallmentPayment
     ? Number(installmentFirstPaymentAmount || 0)
@@ -526,14 +526,14 @@ function OrderCheckoutContent() {
         ? paymentPercent >= 100
           ? 'Paiement PawaPay'
           : `Paiement PawaPay (${paymentPercent}%)`
-        : isSponsorPayment ? 'Articles réglés par le proche' : t('checkout.deposit25', 'Acompte (25%)');
+        : isSponsorPayment ? 'Total réglé par le proche' : t('checkout.deposit25', 'Acompte (25%)');
   const paymentModeDescription = isInstallmentPayment
     ? t('checkout.installmentDescription', 'Cette commande sera traitée en paiement par tranche après validation du vendeur.')
     : isFullPaymentSelected
       ? t('checkout.fullDescription', 'Vous payez le montant total maintenant pour confirmer la commande.')
       : isPawaPayPayment
         ? 'PawaPay s’ouvre à la confirmation pour un paiement sécurisé par Mobile Money.'
-        : isSponsorPayment ? 'Votre proche règle 100 % des articles.' : t('checkout.depositDescription', 'Un acompte de 25% est requis pour confirmer votre commande.');
+        : isSponsorPayment ? 'Votre proche règle les articles et les frais de livraison.' : t('checkout.depositDescription', 'Un acompte de 25% est requis pour confirmer votre commande.');
   const paymentCommitmentMessage = isInstallmentPayment
     ? installmentPaymentMethod === 'pawapay'
       ? `${formatCurrency(summaryPaidAmount)} seront réglés avec PawaPay pour activer l’échéancier.`
@@ -546,7 +546,7 @@ function OrderCheckoutContent() {
           : `${formatCurrency(pawaPayPaidAmount)} maintenant avec PawaPay — le reste (${formatCurrency(
               pawaPayRemainingAmount
             )}) sera à régler ${deliveryMode === 'PICKUP' ? 'au retrait en boutique' : 'à la livraison'}.`
-        : isSponsorPayment ? 'Votre proche reçoit une demande pour la totalité des articles.' : sellerGroups.length > 1
+        : isSponsorPayment ? 'Votre proche reçoit une demande pour la commande, livraison comprise.' : sellerGroups.length > 1
           ? 'Merci de payer l’acompte indiqué pour chaque vendeur avant validation.'
           : `Merci de payer exactement ${formatCurrency(depositAmount)} avant validation.`;
   const showFullPaymentOption = fullPaymentPromotionEnabled && fullPaymentFreeDeliveryEnabled;
@@ -668,8 +668,8 @@ function OrderCheckoutContent() {
         eyebrow: 'Proche',
         icon: UsersIcon,
         amountLabel: 'À payer maintenant',
-        amount: 0,
-        amountDisplay: formatCurrency(checkoutSubtotal),
+        amount: checkoutTotalWithDelivery,
+        amountDisplay: deliveryEstimatePending ? 'À confirmer' : formatCurrency(checkoutTotalWithDelivery),
         remainingLabel: 'Réglé par',
         remaining: 0,
         remainingDisplay: 'Le proche',
@@ -684,7 +684,7 @@ function OrderCheckoutContent() {
     return baseCards;
   }, [
     checkoutTotalWithDelivery,
-    checkoutSubtotal,
+    deliveryEstimatePending,
     deliveryFeePreviewTotal,
     deliveryMode,
     depositAmount,
@@ -2062,7 +2062,7 @@ function OrderCheckoutContent() {
                   ? Number(groupTotalWithDelivery || 0)
                   : isPawaPayPayment
                     ? pawaPaySellerPayments.get(String(group.sellerId)) || 0
-                    : isSponsorPayment ? groupEffectiveSubtotal : Math.round(Number(groupEffectiveSubtotal || 0) * 0.25);
+                    : isSponsorPayment ? groupTotalWithDelivery : Math.round(Number(groupEffectiveSubtotal || 0) * 0.25);
               const groupRemaining = Math.max(0, Number(groupTotalWithDelivery || 0) - groupDeposit);
               const installmentUsesPawaPay =
                 isInstallmentPayment && installmentPaymentMethod === 'pawapay';

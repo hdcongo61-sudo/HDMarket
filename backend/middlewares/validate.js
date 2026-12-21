@@ -903,7 +903,7 @@ export const schemas = {
   sponsorshipRespond: Joi.object({
     action: Joi.string().valid('accept', 'decline').required(),
     paymentMode: Joi.string().valid('mobile_money').default('mobile_money'),
-    paymentOption: Joi.string().valid('goods', 'full').default('goods'),
+    paymentOption: Joi.string().valid('full').default('full'),
     payerName: Joi.string().min(2).max(120).allow('', null),
     transactionCode: transactionCodeSchema.allow('', null)
   }),
