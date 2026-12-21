@@ -3433,6 +3433,24 @@ export const adminSearchProducts = asyncHandler(async (req, res) => {
   res.json(products);
 });
 
+export const userDailyRecap = asyncHandler(async (req, res) => {
+  const start = new Date(String(req.query.start || ''));
+  const end = new Date(String(req.query.end || ''));
+  const hours = (end - start) / 3600000;
+  if (!(hours >= 23 && hours <= 25)) return res.status(400).json({ message: 'Période invalide.' });
+  const scope = { customer: req.user._id || req.user.id, isDraft: false };
+  const period = { $gte: start, $lt: end };
+  const [placed, delivered, latest] = await Promise.all([
+    Order.countDocuments({ ...scope, createdAt: period }),
+    Order.countDocuments({ ...scope, deliveredAt: period }),
+    Order.findOne({ ...scope, createdAt: period }).sort({ createdAt: -1, _id: -1 })
+      .select('items.snapshot.title createdAt').lean()
+  ]);
+  res.json({ placed, delivered, latest: latest && {
+    id: latest._id, title: latest.items?.[0]?.snapshot?.title || 'Commande'
+  } });
+});
+
 export const userListOrders = asyncHandler(async (req, res) => {
   const userId = req.user?.id || req.user?._id;
   const { status, statusGroup, search = '', page = 1, limit = 6, cursor = '', cursorMode = '' } = req.query || {};

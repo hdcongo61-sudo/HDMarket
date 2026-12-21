@@ -1,3 +1,4 @@
+import DailyRecap from '../components/DailyRecap';
 import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import React, { lazy, Suspense, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -1813,6 +1814,7 @@ export default function Profile() {
           onTab={setActiveTab}
         />
 
+        {activeTab === 'profile' && <DailyRecap key={user._id || user.id} shop={user.accountType === 'shop'} />}
         {/* Navigation par onglets — mobile: sticky horizontal avec indicateur animé + progression */}
         {isMobile ? (
           <div className="hd-profile-sticky -mx-4 px-4 pt-2 pb-3 mb-4 bg-white/95 dark:bg-gray-900/95 border-b border-gray-200/80 dark:border-gray-800/80 shadow-sm">

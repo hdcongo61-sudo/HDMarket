@@ -30,6 +30,7 @@ import {
   listSentSponsorships,
   cancelSponsorship,
   adminPayForOtherStats,
+  userDailyRecap,
   userListOrders,
   userOrdersSummary,
   getUserOrder,
@@ -305,6 +306,7 @@ router.post(
   validate(schemas.sellerCancelOrder),
   sellerCancelOrder
 );
+router.get('/daily-recap', orderCacheUser(45000), userDailyRecap);
 router.get('/', orderCacheUser(45000), userListOrders);
 router.get('/:id/review-reminder-check', validate(schemas.idParam, 'params'), checkOrderReviewReminderStatus);
 router.get('/:id/review', validate(schemas.idParam, 'params'), getBuyerOrderReviewPage);
