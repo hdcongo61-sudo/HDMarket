@@ -3360,9 +3360,9 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
                     onClick={toggleNotifications}
                     aria-expanded={notificationsOpen || onNotificationsRoute}
                     className="relative flex items-center justify-center w-10 h-10 rounded-full bg-gray-100 text-gray-500 hover:bg-orange-100 transition-all duration-200"
-                    aria-label={t('nav.notifications', 'Notifications')}
+                    aria-label={notificationsOpen || onNotificationsRoute ? t('nav.closeNotifications', 'Fermer les notifications') : t('nav.notifications', 'Notifications')}
                   >
-                    <BellIcon className="h-[18px] w-[18px]" />
+                    {notificationsOpen || onNotificationsRoute ? <XMarkIcon className="h-[18px] w-[18px]" /> : <BellIcon className="h-[18px] w-[18px]" />}
                     {commentAlerts > 0 && (
                       <span className="absolute -top-1 -right-1 bg-[#e85d00] text-white text-xs font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center">
                         {commentAlerts > 99 ? '99+' : commentAlerts}
@@ -3797,10 +3797,10 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
                   type="button"
                   onClick={toggleNotifications}
                   className="relative flex items-center justify-center w-10 h-10 rounded-full bg-gray-100 text-gray-500 hover:bg-orange-100 transition-all duration-200 active:scale-95"
-                  aria-label={t('nav.notifications', 'Notifications')}
+                  aria-label={notificationsOpen || onNotificationsRoute ? t('nav.closeNotifications', 'Fermer les notifications') : t('nav.notifications', 'Notifications')}
                   aria-expanded={notificationsOpen || onNotificationsRoute}
                 >
-                  <BellIcon className="h-[18px] w-[18px]" />
+                  {notificationsOpen || onNotificationsRoute ? <XMarkIcon className="h-[18px] w-[18px]" /> : <BellIcon className="h-[18px] w-[18px]" />}
                   {commentAlerts > 0 && (
                     <span className="absolute -top-0.5 -right-0.5 bg-[#e85d00] text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center shadow-sm">
                       {commentAlerts > 99 ? '99+' : commentAlerts}
@@ -4567,8 +4567,8 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                     }}
                     className="relative flex items-center gap-3 px-4 py-3 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 font-medium hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
                   >
-                    <BellIcon className="h-5 w-5" />
-                    {t('nav.notifications', 'Notifications')}
+                    {notificationsOpen || onNotificationsRoute ? <XMarkIcon className="h-5 w-5" /> : <BellIcon className="h-5 w-5" />}
+                    {notificationsOpen || onNotificationsRoute ? t('nav.closeNotifications', 'Fermer les notifications') : t('nav.notifications', 'Notifications')}
                     {commentAlerts > 0 && (
                       <span className="ml-auto bg-neutral-900 text-white text-xs font-bold px-2 py-1 rounded-full">
                         {commentAlerts}

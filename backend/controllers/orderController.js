@@ -2369,6 +2369,7 @@ const captureGroupPayment = async ({
   transactionCode,
   sponsoredStatus
 }) => {
+  if (sponsoredStatus === 'accepted' && paymentOption === 'deposit') throw Object.assign(new Error('Le proche doit régler 100 % des articles.'), { status: 400 });
   if (getPawaPayConfig().exclusiveMode && paymentMode !== 'pawapay') {
     throw Object.assign(
       new Error('Les paiements manuels sont désactivés. Utilisez PawaPay.'),
@@ -2397,7 +2398,7 @@ const captureGroupPayment = async ({
     order.paymentName = name;
     order.paymentTransactionCode = code;
     order.paymentSource = 'mobile_money';
-    if (paymentOption === 'full') {
+    if (paymentOption === 'full' || (paymentOption === 'goods' && !order.deliveryFeeTotal)) {
       order.status = 'paid';
       order.paymentStatus = 'PAID_FULL';
       order.paymentCompletedAt = now;
@@ -2405,7 +2406,7 @@ const captureGroupPayment = async ({
       order.remainingAmount = 0;
     } else {
       order.paymentStatus = 'PARTIAL';
-      order.paidAmount = sponsorshipDeposit(order);
+      order.paidAmount = paymentOption === 'goods' ? Math.max(0, order.totalAmount - order.deliveryFeeTotal) : sponsorshipDeposit(order);
       order.remainingAmount = Math.max(0, Number(order.totalAmount || 0) - order.paidAmount);
     }
     order.sponsoredPayment.status = sponsoredStatus;
@@ -2499,6 +2500,7 @@ const summarizeSponsorshipGroup = (orders = []) => {
     paidAmount: orders.reduce((sum, order) => sum + Number(order.paidAmount || 0), 0),
     remainingAmount: orders.reduce((sum, order) => sum + Math.max(0, Number(order.totalAmount || 0) - Number(order.paidAmount || 0)), 0),
     // Requested deposit for legacy manual payments, not an amount already paid.
+    goodsAmount: sponsorshipAmounts(orders, 'goods').amount,
     depositAmount: sponsorshipAmounts(orders, 'deposit').amount,
     productTitles: orders
       .flatMap((order) => (order.items || []).map((item) => item?.snapshot?.title).filter(Boolean))

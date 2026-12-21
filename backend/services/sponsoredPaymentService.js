@@ -15,7 +15,7 @@ const isReserved = (checkout) => checkout && (checkout.paymentState === 'CONFIRM
   !['FAILED', 'EXPIRED', 'CANCELLED'].includes(checkout.status));
 
 export const sponsorshipAmounts = (orders, paymentOption = 'full') => {
-  if (!['deposit', 'full'].includes(paymentOption)) fail('Option de paiement invalide.', 400);
+  if (!['deposit', 'goods', 'full'].includes(paymentOption)) fail('Option de paiement invalide.', 400);
   const entries = orders.map(order => ({ key: String(order._id), amount: paymentOption === 'full'
     ? Number(order.totalAmount || 0)
     : Math.max(0, Number(order.totalAmount || 0) - Number(order.deliveryFeeTotal || 0)) }));
@@ -31,6 +31,7 @@ const groupOrders = (groupId, session = null) => Order.find({
 export const quoteSponsoredCheckout = async ({ groupId, kind, userId, paymentOption = 'full', amount, session = null }) => {
   if (typeof groupId !== 'string' || !groupId.trim() || groupId !== groupId.trim() || groupId.length > 200 ||
     !['SPONSORSHIP_ACCEPT', 'SPONSORSHIP_PAY_SELF'].includes(kind)) fail('Demande invalide.', 400);
+  if (kind === 'SPONSORSHIP_ACCEPT' && paymentOption === 'deposit') fail('Le proche doit régler 100 % des articles.', 400);
   const orders = await groupOrders(groupId, session);
   if (!orders.length || orders.some(order => String(order.sponsoredPayment[actorField(kind)]) !== String(userId))) {
     fail('Demande introuvable.', 404);

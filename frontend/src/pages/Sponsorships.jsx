@@ -26,6 +26,7 @@ function StatusPill({ status, remainingAmount = 0 }) {
 // The server quotes the 25% deposit and the full amount for both payment paths.
 function GroupPaymentForm({
   totalAmount,
+  goodsAmount,
   depositAmount,
   busy,
   onCancel,
@@ -33,9 +34,10 @@ function GroupPaymentForm({
   actionContext
 }) {
   // Deposit only makes sense when it is a real partial amount.
-  const hasDepositOption = Number(depositAmount) >= 10 && Number(depositAmount) < Number(totalAmount);
+  const sponsored = actionContext.kind === 'SPONSORSHIP_ACCEPT';
+  const hasDepositOption = !sponsored && Number(depositAmount) >= 10 && Number(depositAmount) < Number(totalAmount);
   const [paymentOption, setPaymentOption] = useState(hasDepositOption ? 'deposit' : 'full');
-  const amountToPay = paymentOption === 'full' ? Number(totalAmount) : Number(depositAmount);
+  const amountToPay = sponsored ? Number(goodsAmount) : paymentOption === 'full' ? Number(totalAmount) : Number(depositAmount);
 
   return (
     <div className="mt-3 space-y-3 rounded-xl border border-gray-200 bg-gray-50 p-3">
@@ -67,14 +69,14 @@ function GroupPaymentForm({
             purpose="CHECKOUT_FUNDING"
             actionContext={{
               ...actionContext,
-              paymentOption
+              paymentOption: sponsored ? 'goods' : paymentOption
             }}
             returnPath="/sponsorships"
             label="Continuer avec PawaPay"
             onResult={onResult}
           />
           <p className="mt-2 text-[11px] font-semibold text-emerald-800">
-            {paymentOption === 'deposit' ? 'L’acompte confirme la commande. Le solde reste à régler à la livraison ou au retrait.' : 'La demande est réglée automatiquement dès confirmation PawaPay.'}
+            {sponsored ? `100 % des articles · ${formatCurrency(amountToPay)}. Livraison à régler séparément : ${formatCurrency(totalAmount - amountToPay)}.` : paymentOption === 'deposit' ? 'L’acompte confirme la commande. Le solde reste à régler à la livraison ou au retrait.' : 'La demande est réglée automatiquement dès confirmation PawaPay.'}
           </p>
         </div>
       )}
@@ -255,7 +257,7 @@ export default function Sponsorships() {
         {isPending && formOpen && (
           <GroupPaymentForm
             totalAmount={req.totalAmount}
-            depositAmount={req.depositAmount}
+            goodsAmount={req.goodsAmount} depositAmount={req.depositAmount}
             busy={busy}
             actionContext={{ kind: 'SPONSORSHIP_ACCEPT', groupId: gid }}
             onCancel={() => setActiveForm(null)}
@@ -377,7 +379,7 @@ export default function Sponsorships() {
         {isDeclinedOrExpired && formKind === 'pay' && (
           <GroupPaymentForm
             totalAmount={req.totalAmount}
-            depositAmount={req.depositAmount}
+            goodsAmount={req.goodsAmount} depositAmount={req.depositAmount}
             busy={busy}
             actionContext={{ kind: 'SPONSORSHIP_PAY_SELF', groupId: gid }}
             onCancel={() => setActiveForm(null)}
