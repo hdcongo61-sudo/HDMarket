@@ -50,7 +50,7 @@ export const quoteNewInstallment = async ({ userId, action, amount, session = nu
   const attrs = validateSelectedAttributesForProduct({ productAttributes: product.attributes, selectedAttributes: action.selectedAttributes });
   if (!attrs.valid) fail(attrs.message, 400);
   const qty = Number(action.quantity ?? 1);
-  const variant = resolveSelectedAttributesPrice({ productAttributes: product.attributes, selectedAttributes: attrs.selectedAttributes, basePrice: product.price });
+  const variant = resolveSelectedAttributesPrice({ productAttributes: product.attributes, selectedAttributes: attrs.selectedAttributes, discount: product?.discount, basePrice: product.price });
   const pricing = variant.applied ? { unitPrice: variant.unitPrice, lineTotal: variant.unitPrice * qty } : getWholesalePricing(product, qty);
   const subtotal = money(pricing.lineTotal);
   if (!Number.isSafeInteger(subtotal) || subtotal < 10) fail('Montant du produit invalide.', 400);

@@ -7,7 +7,11 @@ for (const touch of [true, false]) {
     const images = [400, 200, 300].map(height => 'data:image/svg+xml,' +
       encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="${height}"/>`));
     const product = { _id: '111111111111111111111111', slug: 'swipe-test', title: 'Article test',
-      images, price: 10000, status: 'approved', user: { _id: 'aaaaaaaaaaaaaaaaaaaaaaaa', name: 'Boutique' } };
+      images, price: 9000, priceBeforeDiscount: 10000, discount: 10,
+      attributes: [{ name: 'Modèle', type: 'select', options: ['A', 'B', 'C'],
+        optionImages: { a: 0, b: 1, c: 2 }, optionPrices: { a: 15000, b: 20000, c: 30000 },
+        optionDiscounts: { b: 25 } }],
+      status: 'approved', user: { _id: 'aaaaaaaaaaaaaaaaaaaaaaaa', name: 'Boutique' } };
     await page.route('https://**', route => route.abort());
     await page.route('**/api/**', route => route.fulfill({
       json: new URL(route.request().url()).pathname.endsWith('/products/public/swipe-test') ? product : {}
@@ -16,6 +20,8 @@ for (const touch of [true, false]) {
     const gallery = page.locator('.swiper[aria-label="Photos du produit"]');
     const active = gallery.locator('.swiper-slide-active img');
     await expect(active).toHaveAttribute('src', images[0], { timeout: 15000 });
+    const price = page.locator('.home-anim-pop:visible').filter({ hasText: /[0-9]/ }).first();
+    await expect(price).toContainText(/13\s*500/);
     const { x, y, width, height } = await active.boundingBox();
     const cy = y + height * 0.45;
     for (let i = 0; i <= 10; i++) {
@@ -30,6 +36,7 @@ for (const touch of [true, false]) {
     if (touch) await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     else await page.mouse.up();
     await expect(active).toHaveAttribute('src', images[1]);
+    await expect(price).toContainText(/15\s*000/);
     const counter = page.locator('.hd-photo-count');
     await expect(counter).toHaveText(/2\s*\/\s*3/);
     await expect(counter).toHaveCSS('animation-name', 'hd-count-in');

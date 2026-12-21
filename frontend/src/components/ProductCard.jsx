@@ -287,7 +287,7 @@ function ProductCard({
 
   // === CALCULS ET DÉRIVATIONS ===
   const cardPricing = getProductCardPricing(p);
-  const hasDiscount = cardPricing.productHasDiscount;
+  const hasDiscount = cardPricing.hasDiscount;
   const promoPercent = Number(p?.promoPercent || 0);
   const hasActivePromo = Boolean(p?.hasActivePromo && promoPercent > 0);
   const hasActiveBoost = Boolean(p?.boosted || p?.isBoosted || p?.activeBoostRequestId);
@@ -586,7 +586,7 @@ function ProductCard({
     const mobilePromoLabel = hasActivePromo
       ? `${promoScopeLabel} -${promoPercentLabel}%`
       : hasDiscount
-        ? `Officiel -${Math.round(Number(p.discount || 0))}%`
+        ? `Officiel -${cardPricing.discount}%`
         : hasActiveBoost
           ? 'Sélection HDMarket'
           : freeDeliveryAvailable
@@ -600,7 +600,7 @@ function ProductCard({
       : productCity || conditionLabel;
     // One photo badge only: the image stays scannable and product-first.
     const primaryBadge = hasDiscount
-      ? { key: 'discount', label: `-${Math.round(Number(p.discount || 0))}%` }
+      ? { key: 'discount', label: `-${cardPricing.discount}%` }
       : isNew
         ? { key: 'new', label: 'Nouveau' }
         : p.certified
@@ -838,7 +838,7 @@ function ProductCard({
             </div>
             <div className={`flex flex-wrap items-baseline gap-1.5 ${singleColumn ? 'order-first [overflow-wrap:anywhere]' : useHomeFeed ? 'hd-feed-pricing' : useCommerceMobileCard ? '-mt-0.5' : ''}`}>
               <span className={`${singleColumn ? 'text-2xl leading-tight' : useHomeFeed ? 'text-[20px] leading-tight tracking-[-0.02em]' : useCommerceMobileCard ? 'text-[18px] leading-tight' : priceClass} hd-product-price font-black tracking-tight text-[#e85d00] dark:text-orange-400`}>
-                {priceDisplay}
+                {cardPricing.hasVariantPrice && <small className="mr-1 font-medium">À partir de</small>}{priceDisplay}
               </span>
               {originalPrice && !isShopProfileCompact && (!useCommerceMobileCard || useHomeFeed) ? (
                 <span className="text-xs font-medium text-stone-500 line-through dark:text-neutral-400">{originalPrice}</span>
@@ -1030,7 +1030,7 @@ function ProductCard({
         </article>
 
         {previewId && previewId === p._id && (
-          <QuickPreview product={p} images={productImages} price={discountedPrice} originalPrice={originalPrice}
+          <QuickPreview product={p} images={productImages} price={cardPricing.hasVariantPrice ? `À partir de ${discountedPrice}` : discountedPrice} originalPrice={originalPrice}
             city={productCity} owner={isOwner} inCart={inCart} adding={adding} error={addError}
             onAdd={handleAddToCart} onClose={() => setPreviewId(null)} to={resolvedProductLink} />
         )}
@@ -1259,7 +1259,7 @@ function ProductCard({
           {/* Badge Promotion Principal */}
           {hasDiscount && !hideDenseMobileBadges && (
             <div className="bg-neutral-900 text-white px-1.5 sm:px-2 py-0.5 sm:py-1 rounded sm:rounded-md text-[9px] sm:text-[10px] font-black shadow-sm border border-white/20">
-              -{p.discount}%
+              -{cardPricing.discount}%
             </div>
           )}
           
@@ -1396,7 +1396,7 @@ function ProductCard({
         {/* Prix avec réduction */}
         <div className={`flex items-baseline flex-wrap ${isShopProfileCompact ? 'gap-0.5' : useCompactMobile ? 'gap-1' : 'gap-1.5 sm:gap-2'}`}>
           <span className={`${isShopProfileCompact ? 'text-[17px]' : useCompactMobile ? 'text-[18px]' : 'text-lg sm:text-xl'} font-black text-[#e85d00] dark:text-orange-400`}>
-            {priceDisplay}
+            {cardPricing.hasVariantPrice && <small className="mr-1 font-medium">À partir de</small>}{priceDisplay}
           </span>
           {originalPrice && (
             <span className="text-[10px] sm:text-xs text-gray-400 line-through">{originalPrice}</span>

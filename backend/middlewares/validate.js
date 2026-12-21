@@ -87,6 +87,9 @@ const productAttributeSchema = Joi.object({
   options: Joi.array().items(Joi.string().max(80)).optional(),
   required: Joi.boolean().optional(),
   defaultValue: Joi.alternatives().try(Joi.string().max(120), Joi.number()).allow('', null),
+  optionDiscounts: Joi.object()
+    .pattern(Joi.string().max(80), Joi.number().min(0).max(99.99).precision(2))
+    .optional().allow(null),
   optionPrices: Joi.object()
     .pattern(Joi.string().max(80), Joi.number().positive().max(1_000_000_000))
     .optional()

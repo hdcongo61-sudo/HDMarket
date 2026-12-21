@@ -5,6 +5,7 @@ import { createIdempotencyKey } from '../../utils/idempotency';
 import { formatPriceWithStoredSettings } from '../../utils/priceFormatter';
 import BaseModal, { ModalBody, ModalHeader } from '../modals/BaseModal';
 import {
+  optionPricing,
   getDefaultSelectedAttributes,
   isProductAttributeSelectionRequired,
   normalizeProductAttributes,
@@ -28,6 +29,7 @@ const createQuotationItem = (entry) => {
   const resolvedPrice = resolveSelectedAttributesPrice({
     productAttributes: attributes,
     selectedAttributes: initialSelected,
+    discount: source?.discount,
     basePrice: source?.price
   });
   const resolvedImage = resolveSelectedAttributesImage({
@@ -40,6 +42,7 @@ const createQuotationItem = (entry) => {
     title: source?.title || 'Produit',
     images: Array.isArray(source?.images) ? source.images : [],
     image: resolvedImage.image || source?.images?.[0] || '',
+    discount: source?.discount,
     basePrice: Number(source?.price || 0),
     publicPrice: Number(resolvedPrice.unitPrice || source?.price || 0),
     attributes,
@@ -102,7 +105,7 @@ export default function QuotationRequestModal({ isOpen, onClose, products = [], 
       const selectedAttributes = normalizeSelectedAttributes(item.selectedAttributes)
         .filter((entry) => entry.name.toLowerCase() !== name.toLowerCase());
       if (normalizedValue) selectedAttributes.push({ name, value: normalizedValue });
-      const resolvedPrice = resolveSelectedAttributesPrice({ productAttributes: item.attributes, selectedAttributes, basePrice: item.basePrice });
+      const resolvedPrice = resolveSelectedAttributesPrice({ productAttributes: item.attributes, selectedAttributes, discount: item?.discount, basePrice: item.basePrice });
       const resolvedImage = resolveSelectedAttributesImage({ productAttributes: item.attributes, selectedAttributes, images: item.images });
       return { ...item, selectedAttributes, publicPrice: Number(resolvedPrice.unitPrice || item.basePrice), image: resolvedImage.image || item.images?.[0] || item.image };
     }));
@@ -181,7 +184,7 @@ export default function QuotationRequestModal({ isOpen, onClose, products = [], 
                             const swatch = isColorAttribute(attribute) ? resolveSwatchColor(option) : '';
                             return <button key={option} type="button" disabled={unavailable} onClick={() => updateItemAttribute(index, attribute, option)} className={`inline-flex min-h-10 items-center gap-2 rounded-xl border px-3 text-xs font-black transition ${active ? 'border-[#231f1b] bg-[#231f1b] text-white' : 'border-[#ded6ca] bg-white text-[#57534e]'} disabled:cursor-not-allowed disabled:opacity-40`}>
                               {swatch ? <span className="h-4 w-4 rounded-full border border-black/15" style={{ backgroundColor: swatch }} /> : null}
-                              {option}{attribute.optionPrices?.[optionKey] ? <small className={active ? 'text-orange-200' : 'text-[#e85d00]'}>{formatPriceWithStoredSettings(attribute.optionPrices[optionKey])}</small> : null}
+                              {option}{attribute.optionPrices?.[optionKey] ? <small className={active ? 'text-orange-200' : 'text-[#e85d00]'}>{formatPriceWithStoredSettings(optionPricing(attribute, optionKey, item.discount)?.unitPrice)}</small> : null}
                             </button>;
                           })}</div>
                         ) : <input type={attribute.type === 'number' ? 'number' : 'text'} value={selectedValue} onChange={(event) => updateItemAttribute(index, attribute, event.target.value)} className={`${fieldClass} mt-1.5`} />}

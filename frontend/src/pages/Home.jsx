@@ -1,3 +1,4 @@
+import { getProductCardPricing } from '../utils/productPricing';
 import ProductMasonryGrid from '../components/ProductMasonryGrid';
 import usePhotoFrame from '../hooks/usePhotoFrame';
 import { getProductCardImageUrl, getProductCardSrcSet } from '../utils/productImageUrl';
@@ -269,7 +270,7 @@ const PourVousSection = ({ user, t, formatPrice, buildProductLink, externalLinkP
               <div className="p-2.5">
                 <p className="line-clamp-2 text-[13px] font-semibold text-stone-900">{product.title}</p>
                 <p className="mt-1 break-words text-[15px] font-black text-[#e85d00]">
-                  {formatPrice(product.price || 0)}
+                  {formatPrice(getProductCardPricing(product).currentPrice)}
                 </p>
               </div>
             </Link>
@@ -876,12 +877,7 @@ const loadDiscountProducts = async () => {
     });
     const discountItems = Array.isArray(data) ? data : data.items || [];
     
-    const realDiscountProducts = discountItems.filter(product => 
-      product.discount > 0 && 
-      product.priceBeforeDiscount && // Vérifier que priceBeforeDiscount existe
-      product.price < product.priceBeforeDiscount // Comparer avec priceBeforeDiscount
-    );
-    
+    const realDiscountProducts = discountItems.filter(product => getProductCardPricing(product).hasDiscount);
     const shuffled = [...realDiscountProducts].sort(() => Math.random() - 0.5);
     setDiscountProducts(shuffled.slice(0, Math.min(4, compactSecondaryLimit || 4)));
   } catch (error) {
@@ -2038,7 +2034,9 @@ const loadDiscountProducts = async () => {
               </Link>
             </div>
             <div className="-mx-5 flex gap-3 overflow-x-auto px-5 pb-2 hide-scrollbar max-[375px]:-mx-4 max-[375px]:px-4" style={scrollStyle}>
-              {displayFlashDeals.map((product, idx) => (
+              {displayFlashDeals.map((product, idx) => {
+                const pricing = getProductCardPricing(product);
+                return (
                 <Link
                   key={`flash-${product._id}-${idx}`}
                   to={buildHomeProductLink(product)}
@@ -2061,9 +2059,9 @@ const loadDiscountProducts = async () => {
                         {formatCountdown(product.flashPromo.endDate, flashNow)}
                       </span>
                     )}
-                    {product.discount > 0 && (
+                    {pricing.discount > 0 && (
                       <span className="absolute left-1.5 top-1.5 rounded-full bg-[#f26522] px-2 py-1 text-[10px] font-black text-white">
-                        -{product.discount}%
+                        -{pricing.discount}%
                       </span>
                     )}
                     {installmentsEnabled && isInstallmentOfferActive(product) && (
@@ -2076,21 +2074,21 @@ const loadDiscountProducts = async () => {
                   <div className="flex min-h-0 flex-col px-1 pb-1 pt-2">
                     <p className="truncate text-[13px] font-extrabold text-[#1b1d22]">{product.title}</p>
                     <p className="mt-0.5 text-[15px] font-black text-[#f26522]">
-                      {Number(product.promoPrice ?? product.price ?? 0).toLocaleString()} F
+                      {Number(pricing.hasVariantPrice ? pricing.currentPrice : product.promoPrice ?? pricing.currentPrice).toLocaleString()} F
                     </p>
-                    {product.priceBeforeDiscount > product.price && (
+                    {pricing.hasDiscount && (
                       <p className="text-[11.5px] text-[#a0a5af] line-through">
-                        {Number(product.priceBeforeDiscount).toLocaleString()} F
+                        {Number(pricing.originalPrice).toLocaleString()} F
                       </p>
                     )}
-                    {Number(product.promoSavedAmount || 0) > 0 && (
+                    {!pricing.hasVariantPrice && Number(product.promoSavedAmount || 0) > 0 && (
                       <p className="text-[10px] text-neutral-600 font-semibold">
                         {t('home.saveLabel', 'Éco')}: {formatPrice(product.promoSavedAmount)}
                       </p>
                     )}
                   </div>
                 </Link>
-              ))}
+              ); })}
             </div>
           </section>
         )}
@@ -2210,7 +2208,7 @@ const loadDiscountProducts = async () => {
                     </div>
                     <div className="p-2 flex flex-col min-h-0">
                       <p className="text-[11px] text-gray-700 font-medium truncate">{product.title}</p>
-                      <p className="text-xs font-bold text-gray-900">{Number(product.price || 0).toLocaleString()} F</p>
+                      <p className="text-xs font-bold text-gray-900">{getProductCardPricing(product).currentPrice.toLocaleString()} F</p>
                     </div>
                   </Link>
                 ))}
@@ -2265,7 +2263,7 @@ const loadDiscountProducts = async () => {
                   </div>
                   <div className="flex min-h-0 flex-col px-1 pb-1 pt-2">
                     <p className="truncate text-[13px] font-extrabold text-[#1b1d22]">{product.title}</p>
-                    <p className="mt-0.5 text-[15px] font-black text-[#f26522]">{Number(product.price || 0).toLocaleString()} F</p>
+                    <p className="mt-0.5 text-[15px] font-black text-[#f26522]">{getProductCardPricing(product).currentPrice.toLocaleString()} F</p>
                   </div>
                 </Link>
               ))}
@@ -2444,7 +2442,7 @@ const loadDiscountProducts = async () => {
                         )}
                       </div>
                       <div className="p-2 flex flex-col min-h-0">
-                        <p className="text-xs font-bold text-gray-900 truncate">{Number(product.price || 0).toLocaleString()} F</p>
+                        <p className="text-xs font-bold text-gray-900 truncate">{getProductCardPricing(product).currentPrice.toLocaleString()} F</p>
                         <p className="text-[10px] text-gray-500 truncate">{product.title}</p>
                       </div>
                     </Link>
@@ -3066,7 +3064,7 @@ const loadDiscountProducts = async () => {
                     </div>
                     <div className="p-3 flex flex-col flex-1 min-h-0">
                       <p className="text-sm font-medium text-gray-700 truncate">{product.title}</p>
-                      <p className="text-sm font-bold text-gray-900 mt-0.5">{formatPrice(product.price || 0)}</p>
+                      <p className="text-sm font-bold text-gray-900 mt-0.5">{formatPrice(getProductCardPricing(product).currentPrice)}</p>
                     </div>
                   </Link>
                 ))}
@@ -3198,7 +3196,7 @@ const loadDiscountProducts = async () => {
                     </div>
                     <div className="p-3 flex flex-col flex-1 min-h-0">
                       <p className="text-sm font-medium text-gray-700 truncate group-hover:text-neutral-900 transition-colors">{product.title}</p>
-                      <p className="text-sm font-bold text-gray-900 mt-0.5">{formatPrice(product.price || 0)}</p>
+                      <p className="text-sm font-bold text-gray-900 mt-0.5">{formatPrice(getProductCardPricing(product).currentPrice)}</p>
                       {topProductsTab === 'favorites' && (
                         <div className="flex items-center gap-1 mt-1 text-xs text-gray-500">
                           <HeartIcon className="w-3 h-3 text-neutral-500" fill="currentColor" />

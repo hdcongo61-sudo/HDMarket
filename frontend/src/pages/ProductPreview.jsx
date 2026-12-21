@@ -1,3 +1,4 @@
+import { getProductCardPricing, getSelectedProductPricing } from '../utils/productPricing';
 import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import 'swiper/css';
@@ -290,7 +291,8 @@ export default function ProductPreview() {
 
   const photos = Array.isArray(product?.images) ? product.images.filter(Boolean) : [];
   if (!photos.length) photos.push(PLACEHOLDER_IMAGE);
-  const hasProductDiscount = product?.discount > 0 && product?.priceBeforeDiscount > product?.price;
+  const pricing = getSelectedProductPricing({ product, imageIndex: photoIndex });
+  const hasProductDiscount = pricing.hasDiscount;
   const shopName = product?.user?.shopName || product?.shop?.name || '';
   const cityLabel = [product?.commune, product?.city].filter(Boolean).join(' - ');
   const productRatingAverage = Number(product?.ratingAverage || 0);
@@ -382,7 +384,7 @@ export default function ProductPreview() {
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-24 bg-gradient-to-t from-black/35 to-transparent" />
                   {hasProductDiscount ? (
                     <span className="pointer-events-none absolute left-3 top-3 z-10 rounded-full bg-[#e85d00] px-2.5 py-1 text-xs font-black text-white shadow-sm">
-                      -{product.discount}%
+                      -{pricing.discount}%
                     </span>
                   ) : null}
                   <span aria-live="polite" className="pointer-events-none absolute bottom-3 right-3 z-10 rounded-full bg-black/60 px-2.5 py-1 text-xs font-black text-white">
@@ -395,11 +397,11 @@ export default function ProductPreview() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline gap-2">
                         <p className="text-[28px] font-black leading-none text-[#e85d00]">
-                          {formatCurrency(product.price)}
+                          {formatCurrency(pricing.currentPrice)}
                         </p>
                         {hasProductDiscount ? (
                           <p className="text-sm font-bold text-gray-400 line-through">
-                            {formatCurrency(product.priceBeforeDiscount)}
+                            {formatCurrency(pricing.originalPrice)}
                           </p>
                         ) : null}
                       </div>
@@ -501,7 +503,8 @@ export default function ProductPreview() {
                 <div className="grid grid-cols-3 gap-2">
                   {filteredRelatedPicks.map((pick, index) => {
                     const pickRatingAverage = Number(pick.product?.ratingAverage || 0);
-                    const pickHasDiscount = pick.product?.discount > 0 && pick.product?.priceBeforeDiscount > pick.product?.price;
+                    const pickPricing = getProductCardPricing(pick.product);
+                    const pickHasDiscount = pickPricing.hasDiscount;
                     const soldCount = pick.product?.salesCount || pick.product?.soldCount || pick.product?.ordersCount || 0;
 
                     return (
@@ -520,7 +523,7 @@ export default function ProductPreview() {
                           />
                           {pickHasDiscount ? (
                             <span className="absolute left-1.5 top-1.5 rounded-full bg-[#e85d00] px-1.5 py-0.5 text-[9px] font-black leading-none text-white">
-                              -{pick.product.discount}%
+                              -{pickPricing.discount}%
                             </span>
                           ) : null}
                         </div>
@@ -529,7 +532,7 @@ export default function ProductPreview() {
                             {pick.product?.title}
                           </p>
                           <p className="mt-1 truncate text-sm font-black leading-none text-[#e85d00]">
-                            {formatCurrency(pick.product?.price)}
+                            {formatCurrency(pickPricing.currentPrice)}
                           </p>
                           <div className="mt-1 flex min-h-[16px] items-center gap-1 text-[9px] font-bold text-gray-500">
                             {pickRatingAverage > 0 ? (

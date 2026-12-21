@@ -31,6 +31,7 @@ import {
   normalizeProductAttributes,
   normalizeSelectedAttributes,
   resolveSelectedAttributesImage,
+  optionPricing,
   resolveSelectedCombinationsTotal,
   selectAttributesForImage,
   validateSelectedAttributes
@@ -1696,7 +1697,6 @@ export default function ProductDetails() {
   }, [quantityLimit]);
 
   // 🎨 CALCULS ET FORMATAGES
-  const hasDiscount = Number(product?.discount || 0) > 0;
   const selectedImageIndex = (Array.isArray(product?.images) ? product.images : [])
     .map((src, imageIndex) => ({ src: String(src || '').trim(), imageIndex }))
     .filter((item) => item.src)
@@ -1707,13 +1707,9 @@ export default function ProductDetails() {
     selectedAttributes: normalizedSelectedAttributes,
     imageIndex: selectedImageIndex
   });
-  // A selected variant (e.g. size or photo) replaces the base price and does
-  // not inherit the base product's original price or discount calculation.
-  const variantPricing = pricingSummary.variantPricing;
-  const originalPrice = pricingSummary.originalPrice;
+  const hasVariantPrice = pricingSummary.hasVariantPrice;
   const finalPrice = pricingSummary.currentPrice;
 
-  const discountPercentage = product?.discount || 0;
   // Taobao-style variant strip + "Tout" sheet: driven by the first select
   // attribute whose options are mapped to product photos.
   const imageVariantAttribute = useMemo(
@@ -1754,12 +1750,12 @@ export default function ProductDetails() {
   const wholesaleEnabled = Boolean(product?.wholesaleEnabled) && wholesaleTiers.length > 0;
   const activeWholesaleTier = useMemo(() => {
     // Wholesale tiers quote the base price — skip them for variant prices.
-    if (!wholesaleEnabled || variantPricing.applied) return null;
+    if (!wholesaleEnabled || hasVariantPrice) return null;
     return wholesaleTiers.reduce((active, tier) => {
       if (normalizedQuantity >= tier.minQty) return tier;
       return active;
     }, null);
-  }, [wholesaleEnabled, wholesaleTiers, normalizedQuantity, variantPricing.applied]);
+  }, [wholesaleEnabled, wholesaleTiers, normalizedQuantity, hasVariantPrice]);
   const appliedUnitPrice = activeWholesaleTier?.unitPrice || finalPrice;
   // Multi-choice ("Choix multiple") selections: each selected option becomes
   // its own cart line, so the buyer-facing price is the total of the selection.
@@ -1768,21 +1764,29 @@ export default function ProductDetails() {
       resolveSelectedCombinationsTotal({
         productAttributes: productOptionDefinitions,
         selectedCombinations: selectedAttributeCombinations,
+        discount: product?.discount,
         basePrice: product?.price || 0
       }),
-    [productOptionDefinitions, selectedAttributeCombinations, product?.price]
+    [productOptionDefinitions, selectedAttributeCombinations, product?.price, product?.discount]
   );
   const hasMultiSelectionTotal =
     selectedAttributeCombinations.length > 1 && selectedCombinationsPricing.applied;
   // Display the same selection and quantity pricing used by the cart.
   const showSelectionTotal = hasMultiSelectionTotal;
   const displayUnitPrice = hasMultiSelectionTotal ? selectedCombinationsPricing.total : appliedUnitPrice;
+  const originalPrice = hasMultiSelectionTotal
+    ? resolveSelectedCombinationsTotal({
+        productAttributes: productOptionDefinitions.map(attr => ({ ...attr, optionDiscounts: undefined })),
+        selectedCombinations: selectedAttributeCombinations,
+        basePrice: product?.priceBeforeDiscount || product?.price
+      }).total
+    : pricingSummary.originalPrice;
+  const discountPercentage = pricingSummary.discount;
   const hasDisplayedDiscount = Boolean(
-    pricingSummary.hasDiscount &&
-    !hasMultiSelectionTotal &&
     !activeWholesaleTier &&
     Number(originalPrice || 0) > Number(displayUnitPrice || 0)
   );
+  const hasDiscount = hasDisplayedDiscount && !hasMultiSelectionTotal;
   const computedLineTotal = Number((appliedUnitPrice * normalizedQuantity).toFixed(2));
   const wholesaleSavingsAmount = Math.max(
     0,
@@ -2818,7 +2822,7 @@ export default function ProductDetails() {
                         {(Array.isArray(attribute.options) ? attribute.options : []).map((option) => {
                           const active = selectedValues.some((value) => value.toLowerCase() === String(option).toLowerCase());
                           const optionKey = String(option).trim().toLowerCase();
-                          const optionPrice = attribute.optionPrices?.[optionKey];
+                          const optionPrice = optionPricing(attribute, optionKey, product.discount)?.unitPrice;
                           const optionUnavailable = Boolean(attribute.optionOutOfStock?.[optionKey]);
                           const optionImageIdx = attribute.optionImages?.[optionKey];
                           const optionThumb = Number.isInteger(optionImageIdx)
@@ -2864,7 +2868,7 @@ export default function ProductDetails() {
                         {(Array.isArray(attribute.options) ? attribute.options : []).map((option) => {
                           const active = selectedValues.some((value) => value.toLowerCase() === String(option).toLowerCase());
                           const swatch = isColor ? resolveSwatchColor(option) : '';
-                          const optionPrice = attribute.optionPrices?.[String(option).trim().toLowerCase()];
+                          const optionPrice = optionPricing(attribute, String(option).trim().toLowerCase(), product.discount)?.unitPrice;
                           return (
                             <button key={`${attribute.name}-${option}`} type="button"
                               onClick={() => handleAttributeValueChange(attribute, option)}
@@ -3410,7 +3414,7 @@ export default function ProductDetails() {
                       {attribute.options.map((option) => {
                         const optionKey = String(option).trim().toLowerCase();
                         const active = selectedValues.some((value) => value.toLowerCase() === optionKey);
-                        const optionPrice = attribute.optionPrices?.[optionKey];
+                        const optionPrice = optionPricing(attribute, optionKey, product.discount)?.unitPrice;
                         const optionUnavailable = Boolean(attribute.optionOutOfStock?.[optionKey]);
                         const optionImageIdx = attribute.optionImages?.[optionKey];
                         const optionThumb = Number.isInteger(optionImageIdx)
@@ -3815,17 +3819,17 @@ className="text-white drop-shadow-md h-5 w-5"
                   {hasDisplayedDiscount ? (
                   <>
                     <div className="flex flex-wrap items-baseline gap-3">
-                      <span className="text-4xl sm:text-5xl font-black text-[#FF3D00]">{formatPriceWithStoredSettings(finalPrice)}</span>
+                      <span className="text-4xl sm:text-5xl font-black text-[#FF3D00]">{formatPriceWithStoredSettings(displayUnitPrice)}</span>
                       <span className="text-xl sm:text-2xl text-gray-400 line-through font-bold">{formatPriceWithStoredSettings(originalPrice)}</span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="bg-[#FFEDE3] text-[#FF3D00] px-4 py-2 rounded-xl text-sm font-black shadow-sm">
-                        Économisez {formatPriceWithStoredSettings(originalPrice - finalPrice)}
+                        Économisez {formatPriceWithStoredSettings(originalPrice - displayUnitPrice)}
                       </span>
                     </div>
                   </>
                 ) : (
-                  <span className="text-4xl sm:text-5xl font-black text-[#FF3D00]">{formatPriceWithStoredSettings(finalPrice)}</span>
+                  <span className="text-4xl sm:text-5xl font-black text-[#FF3D00]">{formatPriceWithStoredSettings(displayUnitPrice)}</span>
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-3 border-y border-gray-100 py-3 text-xs text-gray-600">
@@ -4853,7 +4857,7 @@ className={`h-7 w-7 ${star <= userRating
                   {(Array.isArray(attribute.options) ? attribute.options : []).map((option) => {
                     const active = selectedValues.some((value) => value.toLowerCase() === String(option).toLowerCase());
                     const optionKey = String(option).trim().toLowerCase();
-                    const optionPrice = attribute.optionPrices?.[optionKey];
+                    const optionPrice = optionPricing(attribute, optionKey, product.discount)?.unitPrice;
                     const optionUnavailable = Boolean(attribute.optionOutOfStock?.[optionKey]);
                     const optionImageIdx = attribute.optionImages?.[optionKey];
                     const optionThumb = Number.isInteger(optionImageIdx)
@@ -4902,7 +4906,7 @@ className={`h-7 w-7 ${star <= userRating
                   {(Array.isArray(attribute.options) ? attribute.options : []).map((option) => {
                     const active = selectedValues.some((value) => value.toLowerCase() === String(option).toLowerCase());
                     const swatch = isColorAttribute(attribute) ? resolveSwatchColor(option) : '';
-                    const optionPrice = attribute.optionPrices?.[String(option).trim().toLowerCase()];
+                    const optionPrice = optionPricing(attribute, String(option).trim().toLowerCase(), product.discount)?.unitPrice;
                     return (
                       <button
                         key={`${attribute.name}-${option}`}

@@ -52,11 +52,16 @@ test('editing preserves a photo-specific price and only submits at the review st
   });
   await page.goto('/e2e/fixtures/product-form.html?edit', { waitUntil: 'domcontentloaded' });
   await expect(page.getByLabel('Titre de l’annonce')).toHaveValue('Commode en bois clair');
+  await page.getByLabel('Remise (%)', { exact: true }).fill('10');
   await page.getByLabel('Titre de l’annonce').press('Enter');
   expect(savedBody).toBe('');
   await page.getByRole('button', { name: 'Continuer', exact: true }).click();
   await expect(page.locator('.pf-step-intro h2')).toHaveText('Photos & médias');
   await expect(page.locator('.pf-panel:not([hidden]) input[type="number"]').first()).toHaveValue('45000');
+  const preview = page.locator('.pf-variant-fields strong').first();
+  await expect(preview).toHaveText(/40\s*500/);
+  await page.getByLabel('Remise de cette option (%)').first().fill('20');
+  await expect(preview).toHaveText(/36\s*000/);
   await page.screenshot({ path: '/tmp/hdmarket-product-form-photos.png', fullPage: true, animations: 'disabled' });
   await page.getByRole('navigation').getByRole('button', { name: 'Vente' }).click();
   await page.getByRole('switch', { name: 'Activer la garantie' }).click();
@@ -73,6 +78,7 @@ test('editing preserves a photo-specific price and only submits at the review st
   await page.getByRole('button', { name: 'Enregistrer les modifications' }).click();
   await expect.poll(() => savedBody).toContain('optionPrices');
   expect(savedBody).toContain('45000');
+  expect(savedBody).toContain('optionDiscounts');
   await expect.poll(() => page.evaluate(() => window.formSaved)).toBe(true);
 });
 

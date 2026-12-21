@@ -5,7 +5,7 @@ export const buildImageVariantAttribute = (imageVariants = {}, name = '') => {
   const entries = Object.entries(imageVariants)
     .map(([index, entry]) => ({
       index: Number(index), label: toTrimmedString(entry?.label),
-      price: Number(entry?.price), outOfStock: Boolean(entry?.outOfStock)
+      discount: entry?.discount, price: Number(entry?.price), outOfStock: Boolean(entry?.outOfStock)
     }))
     .filter(entry => Number.isInteger(entry.index) && entry.index >= 0 &&
       (entry.label || (Number.isFinite(entry.price) && entry.price > 0) || entry.outOfStock))
@@ -13,7 +13,7 @@ export const buildImageVariantAttribute = (imageVariants = {}, name = '') => {
   if (!entries.length) return null;
   const reserved = new Set(entries.map(entry => entry.label.toLowerCase()).filter(Boolean));
   const seen = new Set();
-  const options = [], optionPrices = {}, optionImages = {}, optionOutOfStock = {};
+  const options = [], optionPrices = {}, optionDiscounts = {}, optionImages = {}, optionOutOfStock = {};
   entries.forEach(entry => {
     let label = entry.label || `Photo ${entry.index + 1}`;
     let suffix = 2;
@@ -25,17 +25,42 @@ export const buildImageVariantAttribute = (imageVariants = {}, name = '') => {
     options.push(label);
     optionImages[key] = entry.index;
     if (Number.isFinite(entry.price) && entry.price > 0) optionPrices[key] = entry.price;
+    if (optionPrices[key] && String(entry.discount ?? '').trim()) optionDiscounts[key] = Number(entry.discount);
     if (entry.outOfStock) optionOutOfStock[key] = true;
   });
   return {
     name: toTrimmedString(name) || 'Variante', type: 'select', options,
     required: Object.keys(optionPrices).length > 0, defaultValue: '', optionImages,
+    ...(Object.keys(optionDiscounts).length ? { optionDiscounts } : {}),
     ...(Object.keys(optionPrices).length ? { optionPrices } : {}),
     ...(Object.keys(optionOutOfStock).length ? { optionOutOfStock } : {})
   };
 };
 
 // Optional per-option unit prices (e.g. size → price), keys lowercased.
+
+// Option prices are gross. The persisted base price is already discounted.
+const normalizeOptionDiscounts = (input, prices) => {
+  if (!prices || !input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const entries = Object.entries(input).flatMap(([label, raw]) => {
+    const key = label.trim().toLowerCase();
+    if (!Object.hasOwn(prices, key) || !['number', 'string'].includes(typeof raw) || !String(raw).trim()) return [];
+    const rate = Number(raw);
+    return rate >= 0 && rate <= 99.99 ? [[key, Math.round(rate * 100) / 100]] : [];
+  });
+  return entries.length ? Object.fromEntries(entries) : null;
+};
+
+export function optionPricing(attribute, key, discount = 0) {
+  const price = Number(attribute.optionPrices?.[key]);
+  if (!(price > 0) || !Number.isFinite(price)) return null;
+  const rate = Number(attribute.optionDiscounts?.[key] ?? discount);
+  if (!(rate > 0 && rate < 100)) return { unitPrice: price, applied: true };
+  const retained = 10000 - Math.round(rate * 100);
+  const unitPrice = Math.max(0.01, Math.round(Math.round(price * 100) * retained / 10000) / 100);
+  return { unitPrice, applied: true, originalPrice: price, discount: rate };
+}
+
 const normalizeOptionPrices = (input, options = []) => {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   const allowed = new Set(options.map((option) => option.toLowerCase()));
@@ -90,6 +115,7 @@ export const normalizeProductAttributes = (input) => {
         ? entry.options.map((option) => toTrimmedString(option)).filter(Boolean)
         : [];
       const optionPrices = type === 'select' ? normalizeOptionPrices(entry.optionPrices, options) : null;
+      const optionDiscounts = normalizeOptionDiscounts(entry.optionDiscounts, optionPrices);
       const optionImages = type === 'select' ? normalizeOptionImages(entry.optionImages, options) : null;
       const optionOutOfStock = type === 'select' ? normalizeOptionOutOfStock(entry.optionOutOfStock, options) : null;
       return {
@@ -100,6 +126,7 @@ export const normalizeProductAttributes = (input) => {
         required: Boolean(entry.required),
         defaultValue: toTrimmedString(entry.defaultValue),
         ...(optionPrices ? { optionPrices } : {}),
+        ...(optionDiscounts ? { optionDiscounts } : {}),
         ...(optionImages ? { optionImages } : {}),
         ...(optionOutOfStock ? { optionOutOfStock } : {})
       };
@@ -122,6 +149,7 @@ export const hydrateImageVariantsFromAttributes = (input) => {
     if (!Number.isInteger(index) || index < 0) return;
     imageVariants[index] = {
       label: option,
+      ...(imageLinkedAttribute.optionDiscounts?.[key] != null ? { discount: imageLinkedAttribute.optionDiscounts[key] } : {}),
       price: imageLinkedAttribute.optionPrices?.[key] ?? '',
       outOfStock: Boolean(imageLinkedAttribute.optionOutOfStock?.[key])
     };
@@ -165,6 +193,7 @@ export const resolveSelectedAttributesImage = ({
 export const resolveSelectedAttributesPrice = ({
   productAttributes = [],
   selectedAttributes = [],
+  discount = 0,
   basePrice = 0
 }) => {
   const attributes = normalizeProductAttributes(productAttributes);
@@ -172,8 +201,7 @@ export const resolveSelectedAttributesPrice = ({
   const selectedByName = new Map(
     selected.map((entry) => [entry.name.toLowerCase(), entry.value.toLowerCase()])
   );
-  let unitPrice = Number(basePrice) || 0;
-  let applied = false;
+  let result = { unitPrice: Number(basePrice) || 0, applied: false };
   attributes.forEach((attribute) => {
     if (attribute.type !== 'select' || !attribute.optionPrices) return;
     let value = selectedByName.get(attribute.name.toLowerCase()) || '';
@@ -181,11 +209,10 @@ export const resolveSelectedAttributesPrice = ({
     if (!value) return;
     const optionPrice = attribute.optionPrices[value];
     if (Number.isFinite(optionPrice) && optionPrice > 0) {
-      unitPrice = optionPrice;
-      applied = true;
+      result = optionPricing(attribute, value, discount);
     }
   });
-  return { unitPrice, applied };
+  return result;
 };
 
 // Total across every selected combination for multi-choice ("Choix multiple")
@@ -196,6 +223,7 @@ export const resolveSelectedAttributesPrice = ({
 export const resolveSelectedCombinationsTotal = ({
   productAttributes = [],
   selectedCombinations = [],
+  discount = 0,
   basePrice = 0
 }) => {
   const combinations = Array.isArray(selectedCombinations) ? selectedCombinations : [];
@@ -204,32 +232,31 @@ export const resolveSelectedCombinationsTotal = ({
     const { unitPrice } = resolveSelectedAttributesPrice({
       productAttributes,
       selectedAttributes,
+      discount,
       basePrice
     });
     total += Number(unitPrice) || 0;
   });
   if (total <= 0) return { total: Number(basePrice) || 0, applied: false };
-  return { total, applied: true };
+  return { total: Math.round(total * 100) / 100, applied: true };
 };
 
 // Resolve the price attached to a gallery image. Photo-linked variants store
 // their image indexes in optionImages and their prices in optionPrices.
-export const resolveProductImagePrice = ({ productAttributes = [], imageIndex = -1 }) => {
+export const resolveProductImagePrice = ({ productAttributes = [], imageIndex = -1, discount = 0 }) => {
   if (!Number.isInteger(imageIndex) || imageIndex < 0) return { unitPrice: 0, applied: false };
   const attributes = normalizeProductAttributes(productAttributes);
-  let unitPrice = 0;
-  let applied = false;
+  let result = { unitPrice: 0, applied: false };
   attributes.forEach((attribute) => {
     if (attribute.type !== 'select' || !attribute.optionImages || !attribute.optionPrices) return;
     Object.entries(attribute.optionImages).forEach(([optionKey, linkedIndex]) => {
       const price = Number(attribute.optionPrices?.[optionKey]);
       if (linkedIndex === imageIndex && Number.isFinite(price) && price > 0) {
-        unitPrice = price;
-        applied = true;
+        result = optionPricing(attribute, optionKey, discount);
       }
     });
   });
-  return { unitPrice, applied };
+  return result;
 };
 
 // A gallery choice is also a purchase choice when the seller links the photo
@@ -257,17 +284,19 @@ export const getHighestProductPrice = ({ productAttributes = [], basePrice = 0 }
 
 // Product cards advertise the lowest available photo/variant price. The base
 // price is used only when no photo-linked option has its own valid price.
-export const getLowestProductPrice = ({ productAttributes = [], basePrice = 0 }) => {
-  const optionPrices = [];
-  normalizeProductAttributes(productAttributes).forEach((attribute) => {
-    if (!attribute.optionImages) return;
-    Object.keys(attribute.optionImages).forEach((optionKey) => {
-      const price = Number(attribute.optionPrices?.[optionKey]);
-      if (Number.isFinite(price) && price > 0) optionPrices.push(price);
-    });
-  });
-  return optionPrices.length ? Math.min(...optionPrices) : Number(basePrice) || 0;
+export const getLowestOptionPricing = (productAttributes, discount) => {
+  let lowest = null;
+  for (const attribute of normalizeProductAttributes(productAttributes)) {
+    for (const key of Object.keys(attribute.optionImages || {})) {
+      const price = optionPricing(attribute, key, discount);
+      if (price && (!lowest || price.unitPrice < lowest.unitPrice)) lowest = price;
+    }
+  }
+  return lowest;
 };
+
+export const getLowestProductPrice = ({ productAttributes = [], basePrice = 0, discount = 0 } = {}) =>
+  getLowestOptionPricing(productAttributes, discount)?.unitPrice ?? (Number(basePrice) || 0);
 
 export const normalizeSelectedAttributes = (input) => {
   const list = Array.isArray(input) ? input : [];

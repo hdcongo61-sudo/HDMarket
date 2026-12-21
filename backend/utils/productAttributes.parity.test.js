@@ -86,3 +86,13 @@ describe('backend/frontend productAttributes parity', () => {
     );
   });
 });
+
+it('charges the same mixed total for inherited, zero and custom discounts', () => {
+  const attributes = [{ name: 'Style', type: 'select', options: ['A', 'B', 'C'],
+    optionPrices: { a: 10000, b: 12000, c: 15000 }, optionDiscounts: { B: 0, c: 25 } }];
+  for (const api of [backendAttrs, frontendAttrs]) {
+    const selectedCombinations = ['A', 'B', 'C'].map(value => [{ name: 'Style', value }]);
+    expect(api.resolveSelectedCombinationsTotal({ productAttributes: attributes,
+      selectedCombinations, discount: 10, basePrice: 5000 }).total).toBe(32250);
+  }
+});

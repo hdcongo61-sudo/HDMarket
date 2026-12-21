@@ -1,3 +1,4 @@
+import { getProductCardPricing } from '../utils/productPricing';
 import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import { resolveSelectedAttributesPrice } from '../utils/productAttributes';
 import { startVideoWatch, stopVideoWatch } from '../utils/videoWatchTracker';
@@ -228,8 +229,7 @@ function VideoSlide({
     [video.caption, video.hashtags]
   );
   const visibleHashtags = hashtagsExpanded ? hashtags : hashtags.slice(0, 3);
-  const originalPrice = Number(product.priceBeforeDiscount || 0);
-  const discounted = Number(product.discount || 0) > 0;
+  const { originalPrice, currentPrice, discount, hasDiscount: discounted } = getProductCardPricing(product);
   const mp4Source = getVideoSource(video, liteSource);
 
   // Adaptive bitrate: prefer the HLS stream when available, fall back to MP4.
@@ -507,11 +507,11 @@ function VideoSlide({
           >
             <span className="line-clamp-1 text-base font-bold">{product.title}</span>
             <span className="mt-1 flex flex-wrap items-center gap-2">
-              <span className="text-lg font-black">{formatPrice(product.price)}</span>
+              <span className="text-lg font-black">{formatPrice(currentPrice)}</span>
               {discounted ? (
                 <>
                   {originalPrice ? <span className="text-xs text-white/60 line-through">{formatPrice(originalPrice)}</span> : null}
-                  <span className="rounded-md bg-rose-500 px-1.5 py-0.5 text-[11px] font-bold">-{product.discount}%</span>
+                  <span className="rounded-md bg-rose-500 px-1.5 py-0.5 text-[11px] font-bold">-{discount}%</span>
                 </>
               ) : null}
             </span>
@@ -590,6 +590,7 @@ function CartOptionsSheet({ buying, video, formatPrice, submitting, onClose, onC
   const { unitPrice: displayPrice } = resolveSelectedAttributesPrice({
     productAttributes: attributes,
     selectedAttributes: Object.entries(selections).map(([name, value]) => ({ name, value })),
+    discount: product.discount,
     basePrice: product.price
   });
 

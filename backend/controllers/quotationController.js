@@ -139,7 +139,7 @@ export const createQuotation = asyncHandler(async (req, res) => {
   }
 
   const products = await Product.find({ _id: { $in: requestedItems.map((entry) => entry.productId) } })
-    .select('title slug images price currency countryId user quotationEnabled status attributes')
+    .select('title slug images price discount currency countryId user quotationEnabled status attributes')
     .lean();
   const uniqueRequestedProductIds = new Set(requestedItems.map((entry) => entry.productId));
   if (products.length !== uniqueRequestedProductIds.size) return res.status(404).json({ message: 'Un produit du prix à débattre est introuvable.' });
@@ -174,6 +174,7 @@ export const createQuotation = asyncHandler(async (req, res) => {
     const resolvedPrice = resolveSelectedAttributesPrice({
       productAttributes: product.attributes,
       selectedAttributes: selection.selectedAttributes,
+      discount: product?.discount,
       basePrice: product.price
     });
     const resolvedImage = resolveSelectedAttributesImage({

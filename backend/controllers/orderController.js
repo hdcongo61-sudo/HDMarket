@@ -472,7 +472,7 @@ const baseOrderQuery = () =>
     .populate('customer', 'name email phone address city commune accountType')
     .populate({
       path: 'items.product',
-      select: 'title price images attributes status user slug category categoryId subcategoryId',
+      select: 'title price discount images attributes status user slug category categoryId subcategoryId',
       populate: { path: 'user', select: 'name shopName phone shopAddress city commune' }
     })
     .populate({
@@ -705,6 +705,7 @@ const buildOrderItemFromProduct = (product, quantity = 1, selectedAttributes = [
   const variant = resolveSelectedAttributesPrice({
     productAttributes: product.attributes,
     selectedAttributes,
+    discount: product?.discount,
     basePrice: product.price
   });
   const pricing = variant.applied

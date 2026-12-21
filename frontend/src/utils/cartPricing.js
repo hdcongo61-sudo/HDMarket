@@ -49,6 +49,7 @@ export const getOptimisticCartLinePricing = (product = {}, quantity = 1, selecte
   const variant = resolveSelectedAttributesPrice({
     productAttributes: product?.attributes,
     selectedAttributes,
+    discount: product?.discount,
     basePrice: product?.price
   });
   if (variant.applied) {

@@ -1,3 +1,4 @@
+import CheckoutDeliveryFee from '../components/CheckoutDeliveryFee';
 import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import { paymentPreview } from '../utils/paymentPreview';
 import FormSteps from '../components/FormSteps';
@@ -451,6 +452,10 @@ function OrderCheckoutContent() {
   const deliveryPending = deliveryMode === 'DELIVERY' &&
     Object.values(deliveryPreviewBySeller).some((entry) => entry.pending);
   const deliveryEstimatePending = !hasFreeDelivery && deliveryPending;
+  const deliveryFeeRow = deliveryMode === 'DELIVERY' && (
+    <CheckoutDeliveryFee fee={deliveryFeePreviewTotal} pending={deliveryPending}
+      waived={hasFreeDelivery} formatCurrency={formatCurrency} t={t} />
+  );
   const previewPayment = (percent) => {
     const amount = paymentPreview(percent, {
       subtotal: checkoutSubtotal,
@@ -1688,16 +1693,7 @@ function OrderCheckoutContent() {
                 {formatCurrency(summaryOrderTotal)}
               </span>
             </div>
-            {deliveryMode === 'DELIVERY' && (
-              <div className="flex items-center justify-between px-1 py-1">
-                <span className="text-base font-bold text-[#6b6459]">{t('checkout.delivery', 'Livraison')}</span>
-                <span className="text-lg font-black text-[#231f1b]">
-                  {(hasFreeDelivery)
-                    ? t('checkout.offered', 'Offerte')
-                    : deliveryEstimatePending ? 'À confirmer' : formatCurrency(effectiveDeliveryFeePreviewTotal)}
-                </span>
-              </div>
-            )}
+            {deliveryFeeRow}
             {deliveryEstimatePending && (
               <p role="status" className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
                 {deliveryEstimate.error || (deliveryEstimate.loading ? 'Calcul des frais de livraison…' : 'Choisissez une ville et une commune pour calculer le total livré.')}
@@ -1987,6 +1983,7 @@ function OrderCheckoutContent() {
               </div>
             )}
             </fieldset>
+            {deliveryFeeRow}
             <RewardPointsRedeemBox
               orderSubtotal={Number(totals.subtotal || 0)}
               singleSeller={sellerGroups.length === 1}

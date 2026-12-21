@@ -1,4 +1,4 @@
-import { normalizeProductAttributes } from './productAttributes.js';
+import { normalizeProductAttributes, optionPricing } from './productAttributes.js';
 
 const toPositivePrice = (value) => {
   const parsed = Number(value);
@@ -7,16 +7,53 @@ const toPositivePrice = (value) => {
 
 // The visible catalog price is the lowest price among photo-linked options,
 // falling back to the persisted product price when no linked option is priced.
-export const getLowestProductPrice = ({ productAttributes = [], basePrice = 0 } = {}) => {
-  const optionPrices = [];
-  normalizeProductAttributes(productAttributes).forEach((attribute) => {
-    if (!attribute.optionImages) return;
-    Object.keys(attribute.optionImages).forEach((optionKey) => {
-      const price = toPositivePrice(attribute.optionPrices?.[optionKey]);
-      if (price > 0) optionPrices.push(price);
-    });
-  });
-  return optionPrices.length ? Math.min(...optionPrices) : toPositivePrice(basePrice);
+export const getLowestOptionPricing = (productAttributes, discount) => {
+  let lowest = null;
+  for (const attribute of normalizeProductAttributes(productAttributes)) {
+    for (const key of Object.keys(attribute.optionImages || {})) {
+      const price = optionPricing(attribute, key, discount);
+      if (price && (!lowest || price.unitPrice < lowest.unitPrice)) lowest = price;
+    }
+  }
+  return lowest;
+};
+
+export const getLowestProductPrice = ({ productAttributes = [], basePrice = 0, discount = 0 } = {}) =>
+  getLowestOptionPricing(productAttributes, discount)?.unitPrice ?? toPositivePrice(basePrice);
+
+// Match overrides by option key. Missing values inherit, including when the
+// product rate is zero. Round positive currency half up, as in optionPricing.
+const overrideRate = {
+  $arrayElemAt: [
+    { $map: {
+      input: { $filter: {
+        input: { $objectToArray: { $ifNull: ['$$this.optionDiscounts', {}] } },
+        as: 'override',
+        cond: { $eq: ['$$override.k', '$$priceEntry.k'] }
+      } },
+      as: 'match',
+      in: '$$match.v'
+    } },
+    0
+  ]
+};
+const cents = value => ({ $floor: { $add: [0.5, { $multiply: [value, 100] }] } });
+const discountedEntryPrice = {
+  $let: {
+    vars: {
+      gross: { $convert: { input: '$$priceEntry.v', to: 'double', onError: null, onNull: null } },
+      rate: { $ifNull: [overrideRate, { $ifNull: ['$discount', 0] }] }
+    },
+    in: { $cond: [
+      { $gt: ['$$gross', 0] },
+      { $max: [0.01, { $divide: [
+        { $floor: { $add: [0.5, { $divide: [
+          { $multiply: [cents('$$gross'), { $subtract: [10000, cents('$$rate')] }] }, 10000
+        ] }] } }, 100
+      ] }] },
+      null
+    ] }
+  }
 };
 
 // MongoDB expression equivalent of getLowestProductPrice. It is used before
@@ -58,14 +95,7 @@ export const buildPublicDisplayPriceExpression = () => ({
                     }
                   },
                   as: 'priceEntry',
-                  in: {
-                    $convert: {
-                      input: '$$priceEntry.v',
-                      to: 'double',
-                      onError: null,
-                      onNull: null
-                    }
-                  }
+                  in: discountedEntryPrice
                 }
               }
             ]

@@ -61,6 +61,29 @@ const normalizeAttributeDefaultValue = ({ type, value }) => {
 
 // Optional per-option unit prices for select attributes (e.g. size → price).
 // Keys are stored lowercase and must match a declared option.
+
+// Option prices are gross. The persisted base price is already discounted.
+const normalizeOptionDiscounts = (input, prices) => {
+  if (!prices || !input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const entries = Object.entries(input).flatMap(([label, raw]) => {
+    const key = label.trim().toLowerCase();
+    if (!Object.hasOwn(prices, key) || !['number', 'string'].includes(typeof raw) || !String(raw).trim()) return [];
+    const rate = Number(raw);
+    return rate >= 0 && rate <= 99.99 ? [[key, Math.round(rate * 100) / 100]] : [];
+  });
+  return entries.length ? Object.fromEntries(entries) : null;
+};
+
+export function optionPricing(attribute, key, discount = 0) {
+  const price = Number(attribute.optionPrices?.[key]);
+  if (!(price > 0) || !Number.isFinite(price)) return null;
+  const rate = Number(attribute.optionDiscounts?.[key] ?? discount);
+  if (!(rate > 0 && rate < 100)) return { unitPrice: price, applied: true };
+  const retained = 10000 - Math.round(rate * 100);
+  const unitPrice = Math.max(0.01, Math.round(Math.round(price * 100) * retained / 10000) / 100);
+  return { unitPrice, applied: true, originalPrice: price, discount: rate };
+}
+
 const normalizeOptionPrices = (input, options = []) => {
   const parsed = parseMaybeJson(input);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
@@ -115,6 +138,7 @@ export const normalizeProductAttributes = (input) => {
       if (!name) return null;
       const options = type === 'select' ? normalizeOptionList(entry.options) : [];
       const optionPrices = type === 'select' ? normalizeOptionPrices(entry.optionPrices, options) : null;
+      const optionDiscounts = normalizeOptionDiscounts(entry.optionDiscounts, optionPrices);
       const optionImages = type === 'select' ? normalizeOptionImages(entry.optionImages, options) : null;
       const optionOutOfStock = type === 'select' ? normalizeOptionOutOfStock(entry.optionOutOfStock, options) : null;
       const defaultValue = normalizeAttributeDefaultValue({
@@ -129,6 +153,7 @@ export const normalizeProductAttributes = (input) => {
         required: normalizeBoolean(entry.required, false),
         defaultValue,
         ...(optionPrices ? { optionPrices } : {}),
+        ...(optionDiscounts ? { optionDiscounts } : {}),
         ...(optionImages ? { optionImages } : {}),
         ...(optionOutOfStock ? { optionOutOfStock } : {})
       };
@@ -242,6 +267,7 @@ export const resolveSelectedAttributesImage = ({
 export const resolveSelectedAttributesPrice = ({
   productAttributes = [],
   selectedAttributes = [],
+  discount = 0,
   basePrice = 0
 }) => {
   const attributes = normalizeProductAttributes(productAttributes);
@@ -249,8 +275,7 @@ export const resolveSelectedAttributesPrice = ({
   const selectedByName = new Map(
     selected.map((entry) => [entry.name.toLowerCase(), entry.value.toLowerCase()])
   );
-  let unitPrice = Number(basePrice) || 0;
-  let applied = false;
+  let result = { unitPrice: Number(basePrice) || 0, applied: false };
   for (const attribute of attributes) {
     if (attribute.type !== 'select' || !attribute.optionPrices) continue;
     let value = selectedByName.get(attribute.name.toLowerCase()) || '';
@@ -258,11 +283,10 @@ export const resolveSelectedAttributesPrice = ({
     if (!value) continue;
     const optionPrice = attribute.optionPrices[value];
     if (Number.isFinite(optionPrice) && optionPrice > 0) {
-      unitPrice = optionPrice;
-      applied = true;
+      result = optionPricing(attribute, value, discount);
     }
   }
-  return { unitPrice, applied };
+  return result;
 };
 
 // Total across every selected combination for multi-choice ("Choix multiple")
@@ -273,6 +297,7 @@ export const resolveSelectedAttributesPrice = ({
 export const resolveSelectedCombinationsTotal = ({
   productAttributes = [],
   selectedCombinations = [],
+  discount = 0,
   basePrice = 0
 }) => {
   const combinations = Array.isArray(selectedCombinations) ? selectedCombinations : [];
@@ -281,12 +306,13 @@ export const resolveSelectedCombinationsTotal = ({
     const { unitPrice } = resolveSelectedAttributesPrice({
       productAttributes,
       selectedAttributes,
+      discount,
       basePrice
     });
     total += Number(unitPrice) || 0;
   }
   if (total <= 0) return { total: Number(basePrice) || 0, applied: false };
-  return { total, applied: true };
+  return { total: Math.round(total * 100) / 100, applied: true };
 };
 
 export const buildSelectedAttributesSelectionKey = (selectedAttributes = []) =>

@@ -1,7 +1,7 @@
 import React from 'react';
 import { ChevronRightIcon, ReceiptPercentIcon } from '@heroicons/react/24/outline';
 import { useAppSettings } from '../../context/AppSettingsContext';
-import { getLowestProductPrice } from '../../utils/productAttributes';
+import { getProductCardPricing } from '../../utils/productPricing';
 
 /**
  * Taobao-style coupon banner shown when the shop has an active promotion.
@@ -12,16 +12,9 @@ export default function ShopPromoBanner({ shop, hasActivePromo, promoProduct, on
   if (!hasActivePromo) return null;
 
   const promoCount = Number(shop?.activePromoCountNow || 0);
-  const discount = Math.round(Number(promoProduct?.discount || 0));
+  const { discount, currentPrice } = getProductCardPricing(promoProduct);
   const title = String(promoProduct?.title || promoProduct?.name || '').trim();
-  const price = promoProduct
-    ? formatPrice(
-        getLowestProductPrice({
-          productAttributes: promoProduct?.attributes,
-          basePrice: promoProduct?.price
-        })
-      )
-    : null;
+  const price = promoProduct ? formatPrice(currentPrice) : null;
 
   return (
     <div className="mx-3 sm:mx-0">

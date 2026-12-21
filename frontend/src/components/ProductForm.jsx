@@ -13,7 +13,7 @@ import useCommissionRate from '../hooks/useCommissionRate';
 import { formatPriceWithStoredSettings } from '../utils/priceFormatter';
 import BaseModal from './modals/BaseModal';
 import { appAlert, appConfirm } from '../utils/appDialog';
-import { buildImageVariantAttribute as serializeImageVariants, getHighestProductPrice, hydrateImageVariantsFromAttributes, normalizeProductAttributes } from '../utils/productAttributes';
+import { optionPricing, buildImageVariantAttribute as serializeImageVariants, getHighestProductPrice, hydrateImageVariantsFromAttributes, normalizeProductAttributes } from '../utils/productAttributes';
 import { isValidSocialVideoUrl } from '../utils/socialVideo';
 import { formatFileSize, optimizeImageFiles, PRODUCT_IMAGE_ACCEPT } from '../utils/mediaOptimizer';
 import { invalidateProductViews } from '../utils/routeViewCache';
@@ -1447,6 +1447,7 @@ export default function ProductForm(props) {
         ...current,
         options,
         optionPrices: migrateKey(current.optionPrices),
+        optionDiscounts: migrateKey(current.optionDiscounts),
         optionImages: migrateKey(current.optionImages),
         optionOutOfStock: migrateKey(current.optionOutOfStock)
       };
@@ -1458,6 +1459,7 @@ export default function ProductForm(props) {
     setImageVariants((prev) => {
       const current = prev[combinedIndex] || { label: '', price: '', outOfStock: false };
       const entry = { ...current, [field]: value };
+      if (field === 'price' && !Number(value)) delete entry.discount;
       const next = { ...prev, [combinedIndex]: entry };
       if (!String(entry.label || '').trim() && String(entry.price ?? '') === '' && !entry.outOfStock) {
         delete next[combinedIndex];
@@ -1526,6 +1528,8 @@ export default function ProductForm(props) {
   const renderImageVariantFields = (combinedIndex) => {
     const entry = imageVariants[combinedIndex] || {};
     const imageDescription = imageDescriptions[combinedIndex] || '';
+    const preview = optionPricing({ optionPrices: { photo: entry.price } }, 'photo',
+      entry.discount === '' || entry.discount == null ? form.discount : entry.discount);
     return <div className="pf-variant-fields">
       <label><span>{String(imageVariantName || '').trim() || 'Option'}</span>
         <input type="text" value={entry.label || ''} onChange={e => updateImageVariant(combinedIndex, 'label', e.target.value)}
@@ -1535,7 +1539,19 @@ export default function ProductForm(props) {
         <input type="number" min="0" inputMode="numeric" value={entry.price ?? ''}
           onChange={e => updateImageVariant(combinedIndex, 'price', e.target.value)} placeholder="Utiliser le prix principal" className="pf-input" />
       </label>
-      <p>Un prix différent ? Indiquez-le ici pour cette photo.</p>
+      {preview && <>
+        <label><span>Remise de cette option (%)</span>
+          <input type="number" min="0" max="99" step="0.01" inputMode="decimal"
+            value={entry.discount ?? ''} placeholder={String(form.discount || 0)}
+            onChange={e => updateImageVariant(combinedIndex, 'discount', e.target.value === '' ? '' : Math.min(99, Math.max(0, Number(e.target.value))))}
+            className="pf-input" />
+        </label>
+        <p>Vide = remise globale · 0 = sans remise</p>
+        <p>Prix final <strong>{formatPriceWithStoredSettings(preview.unitPrice)}</strong>
+          {preview.originalPrice && <> · <s>{formatPriceWithStoredSettings(preview.originalPrice)}</s>
+            {' '}· Économie de {formatPriceWithStoredSettings(preview.originalPrice - preview.unitPrice)}</>}
+        </p>
+      </>}
       <label className="pf-stock"><span>Rupture de stock</span>
         <input type="checkbox" checked={Boolean(entry.outOfStock)} onChange={e => updateImageVariant(combinedIndex, 'outOfStock', e.target.checked)} />
       </label>
@@ -1567,6 +1583,7 @@ export default function ProductForm(props) {
         ...current,
         options: options.length ? options : [''],
         optionPrices: dropKey(current.optionPrices),
+        optionDiscounts: dropKey(current.optionDiscounts),
         optionImages: dropKey(current.optionImages),
         optionOutOfStock: dropKey(current.optionOutOfStock)
       };
@@ -1792,7 +1809,7 @@ export default function ProductForm(props) {
         // generic attribute editor carries price-neutral choices.
         ...(Array.isArray(form.attributes) ? form.attributes : []).map((attribute) =>
           attribute && typeof attribute === 'object'
-            ? { ...attribute, optionImages: undefined, optionPrices: undefined, optionOutOfStock: undefined }
+            ? { ...attribute, optionImages: undefined, optionPrices: undefined, optionDiscounts: undefined, optionOutOfStock: undefined }
             : attribute
         )
       ]);
@@ -1828,6 +1845,7 @@ export default function ProductForm(props) {
           ['discount', 'installmentMinAmount', 'installmentDuration', 'installmentLatePenaltyRate', 'deliveryFee'].includes(k) &&
           (v === '' || v === null || v === undefined)
         ) {
+          if (k === 'discount' && Number(baseline?.discount) > 0) data.append(k, '0');
           return;
         }
         if (['installmentStartDate', 'installmentEndDate'].includes(k) && !v) return;
@@ -2006,7 +2024,7 @@ export default function ProductForm(props) {
       ...(imageVariantAttribute ? [imageVariantAttribute] : []),
       ...(Array.isArray(form.attributes) ? form.attributes : []).map((attribute) =>
         attribute && typeof attribute === 'object'
-          ? { ...attribute, optionImages: undefined, optionPrices: undefined, optionOutOfStock: undefined }
+          ? { ...attribute, optionImages: undefined, optionPrices: undefined, optionDiscounts: undefined, optionOutOfStock: undefined }
           : attribute
       )
     ]);
@@ -2328,7 +2346,7 @@ export default function ProductForm(props) {
     previouslyPaidFee: initialValues?.listingFeePaid,
     ratePercent: commissionRatePercent
   });
-  const priceGridClass = isEditing ? 'grid-cols-1 md:grid-cols-3' : 'grid-cols-1 md:grid-cols-2';
+  const priceGridClass = 'grid-cols-1 md:grid-cols-3';
   const normalizedWholesalePreviewTiers = (Array.isArray(form.wholesaleTiers) ? form.wholesaleTiers : [])
     .map((tier) => ({
       minQty: Number(tier?.minQty),
@@ -2596,7 +2614,6 @@ export default function ProductForm(props) {
               {fieldErrors.price && <p className="text-xs font-semibold text-red-500 mt-1">{fieldErrors.price}</p>}
             </div>
 
-            {isEditing && (
               <div className="space-y-2">
                 <label className="flex items-center space-x-2 text-sm font-medium text-gray-700">
                   <TagIcon className="w-4 h-4 text-amber-500" />
@@ -2606,7 +2623,7 @@ export default function ProductForm(props) {
                   type="number"
                   className={inputClass}
                   placeholder="Ex: 5"
-                  value={form.discount}
+                  aria-label="Remise (%)" step="0.01" value={form.discount}
                   onChange={(e) => {
                     const value = e.target.value;
                     if (value === '') {
@@ -2620,10 +2637,10 @@ export default function ProductForm(props) {
                   max="99"
                 />
                 <p className="text-[11px] text-gray-500">
-                  Laissez vide pour aucune remise. Le pourcentage maximum est de 99%.
+                  Appliquée à chaque prix individuel sauf remise personnalisée. Maximum 99 %.
                 </p>
               </div>
-            )}
+
           </div>
 
           {isPerishableCategory && (

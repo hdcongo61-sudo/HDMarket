@@ -135,6 +135,7 @@ const formatCart = async (cart) => {
       const variant = resolveSelectedAttributesPrice({
         productAttributes: product.attributes,
         selectedAttributes: item.selectedAttributes,
+        discount: product?.discount,
         basePrice: product.price
       });
       const pricing = variant.applied

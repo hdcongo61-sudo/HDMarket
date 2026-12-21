@@ -544,6 +544,7 @@ const withCategoryCompatibility = (input) => {
   const wholesaleEnabled = Boolean(base.wholesaleEnabled) && wholesaleTiers.length > 0;
   const displayPrice = getLowestProductPrice({
     productAttributes: base.attributes,
+    discount: base.discount,
     basePrice: base.price
   });
   return {
