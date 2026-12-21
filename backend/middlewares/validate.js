@@ -801,7 +801,7 @@ export const schemas = {
   restrictionParam: Joi.object({
     id: Joi.string().hex().length(24).required(),
     type: Joi.string()
-      .valid('canComment', 'canOrder', 'canMessage', 'canAddFavorites', 'canUploadImages', 'canBeViewed')
+      .valid('canLogin', 'canPublish', 'canComment', 'canOrder', 'canMessage', 'canAddFavorites', 'canUploadImages', 'canBeViewed')
       .required()
   }),
   slugParam: Joi.object({

@@ -12,7 +12,14 @@ import { appConfirm, appPrompt } from '../utils/appDialog';
 import { hasAnyPermission } from '../utils/permissions';
 import { resolveUserProfileImage } from '../utils/userAvatar';
 
+const localDateInput = value => {
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
+
 const RESTRICTION_TYPES = [
+  { key: 'canLogin', label: 'Connexion au compte', icon: LockClosedIcon, color: 'red', shopOnly: false },
+  { key: 'canPublish', label: 'Publication des annonces', icon: CubeIcon, color: 'orange', shopOnly: false },
   { key: 'canComment', label: 'Commentaires', icon: ChatBubbleLeftRightIcon, color: 'orange', shopOnly: false },
   { key: 'canOrder', label: 'Commandes', icon: ShoppingCartIcon, color: 'red', shopOnly: false },
   { key: 'canMessage', label: 'Messages', icon: ChatBubbleLeftRightIcon, color: 'purple', shopOnly: false },
@@ -197,6 +204,8 @@ const restrictionFilterOptions = [
   { value: 'all', label: 'Toutes restrictions' },
   { value: 'any_active', label: 'Avec restriction(s)' },
   { value: 'none', label: 'Sans restriction' },
+  { value: 'canLogin', label: 'Connexion' },
+  { value: 'canPublish', label: 'Publication' },
   { value: 'canComment', label: 'Commentaires' },
   { value: 'canOrder', label: 'Commandes' },
   { value: 'canMessage', label: 'Messages' },
@@ -1171,8 +1180,8 @@ export default function AdminUsers() {
     setRestrictionForm({
       type: restrictionType,
       restricted: currentRestriction.restricted || false,
-      startDate: currentRestriction.startDate ? new Date(currentRestriction.startDate).toISOString().slice(0, 16) : '',
-      endDate: currentRestriction.endDate ? new Date(currentRestriction.endDate).toISOString().slice(0, 16) : '',
+      startDate: currentRestriction.startDate ? localDateInput(currentRestriction.startDate) : '',
+      endDate: currentRestriction.endDate ? localDateInput(currentRestriction.endDate) : '',
       reason: currentRestriction.reason || ''
     });
     setActionError('');
@@ -1196,8 +1205,8 @@ export default function AdminUsers() {
     try {
       await api.patch(`/admin/users/${restrictionModal.user.id}/restrictions/${restrictionForm.type}`, {
         restricted: restrictionForm.restricted,
-        startDate: restrictionForm.startDate || null,
-        endDate: restrictionForm.endDate || null,
+        startDate: restrictionForm.startDate ? new Date(restrictionForm.startDate).toISOString() : null,
+        endDate: restrictionForm.endDate ? new Date(restrictionForm.endDate).toISOString() : null,
         reason: restrictionForm.reason
       });
       // Refresh user data
@@ -2214,6 +2223,7 @@ export default function AdminUsers() {
                       <div className="relative">
                         <button
                           type="button"
+                          aria-label={`Restrictions de ${user.name}`}
                           onClick={() => setRestrictionMenuOpen(restrictionMenuOpen === user.id ? null : user.id)}
                           disabled={!canManageUsers}
                           className={`inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-semibold ${
@@ -2513,7 +2523,8 @@ export default function AdminUsers() {
                             <div className="relative">
                               <button
                                 type="button"
-                                onClick={() => setRestrictionMenuOpen(restrictionMenuOpen === user.id ? null : user.id)}
+                                aria-label={`Restrictions de ${user.name}`}
+                          onClick={() => setRestrictionMenuOpen(restrictionMenuOpen === user.id ? null : user.id)}
                                 disabled={!canManageUsers}
                                 className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold hover:bg-amber-50 ${
                                   getActiveRestrictionsCount(user) > 0 ? 'border-amber-500 text-amber-600 bg-amber-50' : 'border-gray-300 text-gray-600'
@@ -2648,6 +2659,23 @@ export default function AdminUsers() {
 
               {/* Content */}
               <div className="flex-1 overflow-y-auto p-6 space-y-6">
+                <div>
+                  <h4 className="font-bold">Profil de modération</h4>
+                  <ul className="mt-2 space-y-1 text-sm">
+                    {RESTRICTION_TYPES.filter(rt => restrictionModal.user.restrictions?.[rt.key]?.restricted).map(rt => {
+                      const rule = restrictionModal.user.restrictions[rt.key];
+                      const status = rule.isActive ? 'Active' : rule.startDate && new Date(rule.startDate) > new Date() ? 'Programmée' : 'Terminée';
+                      return <li key={rt.key}>{rt.label} · {status}{rule.endDate && ' · ' + new Date(rule.endDate).toLocaleString('fr-FR')}</li>;
+                    })}
+                  </ul>
+                </div>
+                <label className="block text-sm font-bold">Droit à gérer
+                  <select className="mt-1 block w-full rounded-lg border p-2" value={restrictionForm.type}
+                    onChange={e => openRestrictionModal(restrictionModal.user, e.target.value)}>
+                    {RESTRICTION_TYPES.filter(rt => !rt.shopOnly || restrictionModal.user.accountType === 'shop')
+                      .map(rt => <option key={rt.key} value={rt.key}>{rt.label}</option>)}
+                  </select>
+                </label>
                 {/* Status Toggle */}
                 <div className="bg-gray-50 rounded-xl p-5 border-2 border-dashed border-gray-200">
                   <label className="flex items-center justify-between cursor-pointer group">
@@ -2686,6 +2714,12 @@ export default function AdminUsers() {
                         <CalendarIcon className="h-4 w-4" />
                         Période de restriction
                       </h4>
+                      <div className="mb-3 flex flex-wrap gap-2">
+                        {[1, 7, 30].map(days => <button type="button" key={days} className="rounded border bg-white px-3 py-1 text-sm"
+                          onClick={() => setRestrictionForm(prev => ({ ...prev, startDate: '', endDate: localDateInput(Date.now() + days * 86400000) }))}>
+                          {days === 1 ? '24 heures' : days + ' jours'}
+                        </button>)}
+                      </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                           <label className="block text-xs font-semibold text-gray-700 mb-2">

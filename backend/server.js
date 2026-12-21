@@ -546,9 +546,9 @@ io.use(async (socket, next) => {
     }
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     const user = await User.findById(decoded.id).select(
-      'name role isBlocked blockedReason isActive isLocked sessionsInvalidatedAt'
+      'name role isBlocked blockedReason isActive isLocked restrictions sessionsInvalidatedAt'
     );
-    if (!user || user.isBlocked || !user.isActive || user.isLocked || wasSessionInvalidated(user, decoded)) {
+    if (!user || isRestricted(user, 'canLogin') || user.isBlocked || !user.isActive || user.isLocked || wasSessionInvalidated(user, decoded)) {
       return next(new Error('Not authorized'));
     }
     socket.data.authToken = token;
@@ -626,7 +626,7 @@ io.on('connection', (socket) => {
       if (Date.now() - sendWindow.started > 60_000) sendWindow = { started: Date.now(), count: 0 };
       if (++sendWindow.count > 30) return socket.emit('chat:error', { message: 'Trop de messages. Réessayez dans une minute.' });
       const sender = await User.findById(socketUserId).select('name role restrictions isBlocked isActive isLocked');
-      if (!sender || sender.isBlocked || !sender.isActive || sender.isLocked || isRestricted(sender, 'canMessage')) {
+      if (!sender || isRestricted(sender, 'canLogin') || sender.isBlocked || !sender.isActive || sender.isLocked || isRestricted(sender, 'canMessage')) {
         return socket.emit('chat:error', { message: 'Envoi de messages non autorisé.' });
       }
       const { error, value } = schemas.orderMessage.validate(input, { stripUnknown: true });
@@ -659,8 +659,8 @@ io.on('connection', (socket) => {
     if (accessCheckRunning) return;
     accessCheckRunning = true;
     try {
-      const current = await User.findById(socketUserId).select('role isBlocked isActive isLocked sessionsInvalidatedAt');
-      if (!current || current.isBlocked || !current.isActive || current.isLocked || current.role !== socketRole ||
+      const current = await User.findById(socketUserId).select('role isBlocked isActive isLocked restrictions sessionsInvalidatedAt');
+      if (!current || isRestricted(current, 'canLogin') || current.isBlocked || !current.isActive || current.isLocked || current.role !== socketRole ||
           wasSessionInvalidated(current, { iat: socket.data.authIssuedAt }) ||
           await isTokenBlacklisted(socket.data.authToken)) return socket.disconnect(true);
       // jwt.verify also closes connections whose access token expired while open.

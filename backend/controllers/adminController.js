@@ -2897,7 +2897,7 @@ export const exportPhones = asyncHandler(async (req, res) => {
 // USER RESTRICTIONS MANAGEMENT
 // ============================================================================
 
-const VALID_RESTRICTION_TYPES = ['canComment', 'canOrder', 'canMessage', 'canAddFavorites', 'canUploadImages', 'canBeViewed'];
+const VALID_RESTRICTION_TYPES = getRestrictionTypes();
 
 /** Get all restrictions for a user */
 export const getUserRestrictions = asyncHandler(async (req, res) => {
@@ -2990,8 +2990,10 @@ export const setUserRestriction = asyncHandler(async (req, res) => {
     restrictedAt: restricted ? new Date() : null
   };
 
-  // Force session invalidation so restriction takes effect immediately
-  if (restricted) {
+  // Keep existing session revocation for legacy restrictions.
+  const activeLoginSuspension = type === 'canLogin' && (!parsedStartDate || parsedStartDate <= new Date()) &&
+    (!parsedEndDate || parsedEndDate > new Date());
+  if (restricted && (activeLoginSuspension || !['canLogin', 'canPublish'].includes(type))) {
     user.sessionsInvalidatedAt = new Date();
   }
 

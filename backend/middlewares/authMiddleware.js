@@ -1,3 +1,4 @@
+import { isRestricted, getRestrictionMessage } from '../utils/restrictionCheck.js';
 import jwt from 'jsonwebtoken';
 import User from '../models/userModel.js';
 import { buildReqUser } from '../services/sessionFactory.js';
@@ -60,6 +61,9 @@ export const protect = async (req, res, next) => {
         code: 'ACCOUNT_INACTIVE'
       });
     }
+    if (isRestricted(user, 'canLogin')) {
+      return res.status(403).json({ code: 'ACCOUNT_RESTRICTED', message: getRestrictionMessage('canLogin') });
+    }
     if (user.isBlocked) {
       const reason = user.blockedReason ? ` Motif : ${user.blockedReason}` : '';
       return res.status(403).json({
@@ -85,6 +89,7 @@ export const protect = async (req, res, next) => {
 
     // Build canonical session shape (includes id, _id, and all needed fields)
     req.user = buildReqUser(user, decoded);
+    req.user.publishingRestricted = isRestricted(user, 'canPublish');
     // Preserve raw token & decoded JWT on request for edge cases
     req.authToken = token;
     req.authDecoded = decoded;
@@ -107,10 +112,11 @@ export const optionalProtect = async (req, _res, next) => {
     if (await isTokenBlacklisted(token)) return next();
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     const user = await User.findById(decoded.id).select(USER_SESSION_FIELDS).lean();
-    if (!user || !user.isActive || user.isBlocked || user.isLocked || wasSessionInvalidated(user, decoded)) {
+    if (!user || isRestricted(user, 'canLogin') || !user.isActive || user.isBlocked || user.isLocked || wasSessionInvalidated(user, decoded)) {
       return next();
     }
     req.user = buildReqUser(user, decoded);
+    req.user.publishingRestricted = isRestricted(user, 'canPublish');
     req.authToken = token;
     req.authDecoded = decoded;
   } catch {

@@ -116,7 +116,13 @@ const verifyProviderCredential = async (idToken, providerName) => {
   }
 };
 
+import { isRestricted, getRestrictionMessage } from '../utils/restrictionCheck.js';
+
 const assertUserCanSignIn = (user, res) => {
+  if (isRestricted(user, 'canLogin')) {
+    res.status(403).json({ message: getRestrictionMessage('canLogin'), code: 'ACCOUNT_RESTRICTED' });
+    return false;
+  }
   if (user.isBlocked) {
     res.status(403).json({ message: 'Votre compte est suspendu.', code: 'ACCOUNT_BLOCKED' });
     return false;
@@ -531,6 +537,10 @@ export const login = asyncHandler(async (req, res) => {
     await user.save();
   }
 
+  if (isRestricted(user, 'canLogin')) {
+    res.status(403).json({ message: getRestrictionMessage('canLogin'), code: 'ACCOUNT_RESTRICTED' });
+    return false;
+  }
   if (user.isBlocked) {
     const reason = user.blockedReason ? ` Motif : ${user.blockedReason}` : '';
     return res.status(403).json({

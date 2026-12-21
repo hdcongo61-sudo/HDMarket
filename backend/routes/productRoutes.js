@@ -50,6 +50,11 @@ import {
 } from '../controllers/ratingController.js';
 import { getUserRecommendations } from '../controllers/recommendationController.js';
 
+import { getRestrictionMessage } from '../utils/restrictionCheck.js';
+
+const requirePublishing = (req, res, next) => req.user.publishingRestricted
+  ? res.status(403).json({ message: getRestrictionMessage('canPublish'), restrictionType: 'canPublish' })
+  : next();
 const router = express.Router();
 router.use(optionalProtect, attachCountryContext);
 router.post('/writing-assistant', protect, rateLimit({
@@ -137,6 +142,7 @@ router.get('/:id', protect, validate(schemas.identifierParam, 'params'), getProd
 router.post(
   '/',
   protect,
+  requirePublishing,
   upload.fields([
     { name: 'images', maxCount: 20 },
     { name: 'editedImages', maxCount: 20 },
@@ -164,6 +170,7 @@ router.delete('/draft', protect, clearProductDraftActivity);
 router.put(
   '/:id',
   protect,
+  requirePublishing,
   upload.fields([
     { name: 'images', maxCount: 20 },
     { name: 'editedImages', maxCount: 20 },
@@ -176,9 +183,9 @@ router.put(
 );
 router.delete('/:id', protect, productMutationIdempotency, deleteProduct);
 router.patch('/:id/disable', protect, productMutationIdempotency, disableProduct);
-router.patch('/:id/enable', protect, productMutationIdempotency, enableProduct);
+router.patch('/:id/enable', protect, requirePublishing, productMutationIdempotency, enableProduct);
 // Bulk actions
-router.post('/bulk/enable', protect, productMutationIdempotency, validate(schemas.bulkProductAction), bulkEnableProducts);
+router.post('/bulk/enable', protect, requirePublishing, productMutationIdempotency, validate(schemas.bulkProductAction), bulkEnableProducts);
 router.post('/bulk/disable', protect, productMutationIdempotency, validate(schemas.bulkProductAction), bulkDisableProducts);
 router.post('/bulk/delete', protect, productMutationIdempotency, validate(schemas.bulkProductAction), bulkDeleteProducts);
 

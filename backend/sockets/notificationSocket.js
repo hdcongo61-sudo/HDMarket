@@ -1,3 +1,4 @@
+import { isRestricted } from '../utils/restrictionCheck.js';
 import jwt from 'jsonwebtoken';
 import User from '../models/userModel.js';
 import { initRedis, getRedisClient, isRedisReady } from '../config/redisClient.js';
@@ -63,12 +64,13 @@ export const registerNotificationSocket = (io) => {
       if (await isTokenBlacklisted(token)) return next(new Error('TOKEN_BLACKLISTED'));
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
       const user = await User.findById(decoded.id).select(
-        '_id role accountType city isBlocked isActive isLocked sessionsInvalidatedAt'
+        '_id role accountType city isBlocked isActive isLocked restrictions sessionsInvalidatedAt'
       );
-      if (!user || user.isBlocked || !user.isActive || user.isLocked || wasSessionInvalidated(user, decoded)) {
+      if (!user || isRestricted(user, 'canLogin') || user.isBlocked || !user.isActive || user.isLocked || wasSessionInvalidated(user, decoded)) {
         return next(new Error('NOT_AUTHORIZED'));
       }
 
+      socket.data.issuedAt = decoded.iat;
       socket.data.user = {
         id: String(user._id),
         role: user.role,
@@ -112,7 +114,17 @@ export const registerNotificationSocket = (io) => {
       return result;
     });
 
-    const heartbeat = setInterval(() => {
+    const heartbeat = setInterval(async () => {
+      try {
+        const current = await User.findById(userId).select('restrictions.canLogin sessionsInvalidatedAt').lean();
+        if (!current || isRestricted(current, 'canLogin') || wasSessionInvalidated(current, { iat: socket.data.issuedAt })) {
+          socket.disconnect(true);
+          return;
+        }
+      } catch {
+        socket.disconnect(true);
+        return;
+      }
       void touchPresenceConnection({
         userId,
         role: userRole,

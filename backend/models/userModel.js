@@ -343,6 +343,22 @@ const userSchema = new mongoose.Schema(
     blockedAt: { type: Date },
     blockedReason: { type: String },
     restrictions: {
+      canLogin: {
+        restricted: { type: Boolean, default: false },
+        startDate: { type: Date, default: null },
+        endDate: { type: Date, default: null },
+        reason: { type: String, default: '' },
+        restrictedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+        restrictedAt: { type: Date, default: null }
+      },
+      canPublish: {
+        restricted: { type: Boolean, default: false },
+        startDate: { type: Date, default: null },
+        endDate: { type: Date, default: null },
+        reason: { type: String, default: '' },
+        restrictedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+        restrictedAt: { type: Date, default: null }
+      },
       canComment: {
         restricted: { type: Boolean, default: false },
         startDate: { type: Date, default: null },

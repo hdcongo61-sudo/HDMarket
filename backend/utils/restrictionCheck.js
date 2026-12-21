@@ -3,6 +3,8 @@
  */
 
 const RESTRICTION_MESSAGES = {
+  canLogin: 'Votre accès au compte est suspendu.',
+  canPublish: 'Votre droit de publier des annonces est suspendu.',
   canComment: "Vous n'êtes pas autorisé à commenter pour le moment.",
   canOrder: "Vous n'êtes pas autorisé à passer des commandes pour le moment.",
   canMessage: "Vous n'êtes pas autorisé à envoyer des messages pour le moment.",
@@ -12,6 +14,8 @@ const RESTRICTION_MESSAGES = {
 };
 
 const RESTRICTION_LABELS = {
+  canLogin: 'Connexion',
+  canPublish: 'Publication des annonces',
   canComment: 'Commentaires',
   canOrder: 'Commandes',
   canMessage: 'Messages',
@@ -38,7 +42,7 @@ export const isRestricted = (user, restrictionType) => {
   if (start && now < start) return false;
 
   // Already expired
-  if (end && now > end) return false;
+  if (end && now >= end) return false;
 
   return true;
 };
@@ -93,7 +97,7 @@ export const formatRestriction = (restriction) => {
 
   let isActive = restriction.restricted;
   if (isActive && start && now < start) isActive = false;
-  if (isActive && end && now > end) isActive = false;
+  if (isActive && end && now >= end) isActive = false;
 
   return {
     restricted: restriction.restricted || false,
