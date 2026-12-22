@@ -25,6 +25,13 @@ import { getProductCardPricing } from '../utils/productPricing';
 import ProductCardGallery from './product-card/ProductCardGallery';
 import { resolveProductCardGalleryConfig } from '../utils/productCardGalleryConfig';
 
+let detailPageRequest;
+function preloadProductDetails() {
+  const connection = navigator.connection;
+  if (connection?.saveData || /2g/.test(connection?.effectiveType || '')) return;
+  detailPageRequest ??= import('../pages/ProductDetails').catch(() => { detailPageRequest = undefined; });
+}
+
 function ProductDetailLink({ disabled = false, children, onClick, to, target, rel, ...props }) {
   if (disabled) {
     return (
@@ -35,7 +42,7 @@ function ProductDetailLink({ disabled = false, children, onClick, to, target, re
   }
 
   return (
-    <Link to={to} target={target} rel={rel} onClick={onClick} {...props}>
+    <Link to={to} target={target} rel={rel} onClick={onClick} onPointerEnter={preloadProductDetails} onFocus={preloadProductDetails} onPointerDown={preloadProductDetails} {...props}>
       {children}
     </Link>
   );
@@ -125,6 +132,10 @@ function ProductCard({
   const showMultiImageGallery = Boolean(hasMultipleImages && galleryConfig.enabled);
   const galleryViewedCountRef = useRef(1);
   const galleryCurrentIndexRef = useRef(0);
+  const changeGalleryIndex = useCallback(index => {
+    galleryCurrentIndexRef.current = index;
+    setCurrentImageIndex(index);
+  }, []);
   const shouldShowCarousel = hasMultipleImages; // Enable carousel for multiple images
   // The modern gallery owns its one-shot auto preview. Keep the unreachable
   // legacy branch from starting a second interval in the background.
@@ -701,10 +712,7 @@ function ProductCard({
                 images={productImages}
                 title={p.title || 'Produit'}
                 currentIndex={currentImageIndex}
-                onIndexChange={(index) => {
-                  galleryCurrentIndexRef.current = index;
-                  setCurrentImageIndex(index);
-                }}
+                onIndexChange={changeGalleryIndex}
                 onAnalytics={trackGalleryAnalytics}
                 config={galleryConfig}
                 imageWidth={singleColumn ? 840 : isListCard ? 420 : categoryListing ? 520 : 640}

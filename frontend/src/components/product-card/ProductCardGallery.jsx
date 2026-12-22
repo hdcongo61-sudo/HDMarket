@@ -5,6 +5,8 @@ import { PLACEHOLDER_IMAGE } from '../../utils/placeholderImage';
 
 const SWIPE_HINT_STORAGE_KEY = 'hd_product_card_swipe_hint_completed_v1';
 let swipeHintClaimed = false;
+// Leave a quiet interval between automatic movements anywhere in the feed.
+let nextPreviewAt = 0;
 
 const canClaimSwipeHint = () => {
   if (swipeHintClaimed || typeof window === 'undefined') return false;
@@ -226,17 +228,19 @@ function ProductCardGallery({
       imageCount < 2 ||
       autoPreviewDoneRef.current ||
       interactedRef.current ||
-      reducedMotion
+      reducedMotion || lite
     ) return undefined;
 
     autoPreviewTimerRef.current = window.setTimeout(() => {
-      if (interactedRef.current) return;
+      if (interactedRef.current || document.hidden || getReducedMotion()) return;
+      if (performance.now() < nextPreviewAt) return;
+      nextPreviewAt = performance.now() + Math.max(6000, animationSpeedMs * 2 + 2200);
       autoPreviewDoneRef.current = true;
       selectImage(1, 'auto_preview');
       autoReturnTimerRef.current = window.setTimeout(() => {
         if (!interactedRef.current) selectImage(0, 'auto_return');
-      }, Math.max(1200, animationSpeedMs + 900));
-    }, 2000);
+      }, Math.max(2200, animationSpeedMs + 900));
+    }, 2600);
 
     return () => {
       if (autoPreviewTimerRef.current) window.clearTimeout(autoPreviewTimerRef.current);
@@ -250,6 +254,7 @@ function ProductCardGallery({
     hovering,
     imageCount,
     reducedMotion,
+    lite,
     selectImage,
     visible
   ]);
