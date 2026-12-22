@@ -54,6 +54,16 @@ test('shop catalog uses server totals and searches beyond the initial page', asy
   await page.keyboard.press('Escape');
   await expect(grid.getByText('Article 1').first()).toBeVisible();
   expect(requests.some(request => request.page === '2')).toBe(false);
+  const filterRow = grid.locator('.sticky');
+  const header = page.locator('.fixed').filter({ has: page.getByRole('button', { name: 'Partager', exact: true }) }).filter({ hasText: 'Maison' }).last();
+  for (const height of [800, 710]) {
+    await page.setViewportSize({ width: 360, height });
+    await grid.evaluate(el => window.scrollBy({ top: el.getBoundingClientRect().bottom - 175, behavior: 'instant' }));
+    await expect.poll(async () => {
+      const [row, bar] = await Promise.all([filterRow.boundingBox(), header.boundingBox()]);
+      return row && bar ? Math.abs(row.y - (bar.y + bar.height)) : Infinity;
+    }).toBeLessThan(2);
+  }
   await grid.getByText('Voir plus de produits').click();
   await expect(grid.getByText('Article 2').first()).toBeVisible();
   await page.getByPlaceholder('Rechercher dans la boutique', { exact: true }).first().fill('Article 101');

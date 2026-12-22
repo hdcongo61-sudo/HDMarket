@@ -157,7 +157,7 @@ export default function ShopProductsSection({
       </div>
 
       {/* ── Category chips ── */}
-      <div className="sticky top-[calc(3.75rem+env(safe-area-inset-top))] z-30 flex items-center bg-white sm:top-16 dark:bg-neutral-950">
+      <div className="sticky top-[calc(var(--shop-mobile-header-height)+env(safe-area-inset-top,0px))] z-30 flex items-center bg-white sm:top-16 dark:bg-neutral-950">
       <ShopCatalogTools filters={filters} setFilters={setFilters} single={single} setSingle={setSingle} mobile={useCompactCards} />
       <div onClick={centerChoice} className="min-w-0 flex-1 overflow-x-auto border-b border-gray-100 px-4 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden dark:border-neutral-800">
         <div className="flex w-max items-center gap-1.5">

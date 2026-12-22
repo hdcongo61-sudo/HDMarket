@@ -976,15 +976,16 @@ export default function ShopProfile() {
 
   return (
     <div
-      className={`w-full max-w-full overflow-x-clip [overflow-wrap:anywhere] bg-[#F6F6F6] text-slate-900 dark:bg-neutral-950 dark:text-slate-100 ${
+      className={`w-full max-w-full sm:overflow-x-clip [overflow-wrap:anywhere] bg-[#F6F6F6] text-slate-900 dark:bg-neutral-950 dark:text-slate-100 ${
         isMobile ? 'pb-24' : 'pb-12'
       }`}
       style={{
+        '--shop-mobile-header-height': '3.375rem',
         '--shop-color': shopColor,
         '--shop-color-contrast': shopColorContrast
       }}
     >
-      <div className="mx-auto w-full max-w-7xl min-w-0 overflow-x-clip px-0 py-0 sm:px-6 sm:py-5 lg:px-8">
+      <div className="mx-auto w-full max-w-7xl min-w-0 sm:overflow-x-clip px-0 py-0 sm:px-6 sm:py-5 lg:px-8">
         {isOfflineSnapshot && (
           <div className="mx-3 mb-2 rounded border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800 sm:mx-0 sm:mb-4">
             {offlineBannerText ||
@@ -1051,8 +1052,8 @@ export default function ShopProfile() {
             t={t}
           />
 
-          <div className="grid min-w-0 gap-2 overflow-x-clip sm:gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-            <div className="min-w-0 space-y-2 overflow-x-clip sm:space-y-4">
+          <div className="grid min-w-0 gap-2 sm:overflow-x-clip sm:gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+            <div className="min-w-0 space-y-2 sm:overflow-x-clip sm:space-y-4">
 
 
               <ShopProductsSection

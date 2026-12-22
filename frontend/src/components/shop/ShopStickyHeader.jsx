@@ -43,12 +43,12 @@ export default function ShopStickyHeader({
 
   return (
     <div
-      className={`fixed inset-x-0 top-0 z-40 transition-transform duration-300 sm:hidden ${
+      className={`fixed inset-x-0 top-0 z-40 bg-white dark:bg-neutral-950 transition-transform duration-300 sm:hidden ${
         visible ? 'translate-y-0' : '-translate-y-full'
       }`}
       style={{ paddingTop: 'env(safe-area-inset-top)' }}
     >
-      <div className="flex items-center gap-2 border-b border-[#eee7e0] bg-white/95 px-3 py-2 shadow-sm backdrop-blur-md">
+      <div className="flex h-[var(--shop-mobile-header-height)] items-center gap-2 border-b border-[#eee7e0] bg-white/95 px-3 py-2 shadow-sm backdrop-blur-md">
         <button
           type="button"
           onClick={onBack}
