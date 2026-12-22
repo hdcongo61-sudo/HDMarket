@@ -622,10 +622,10 @@ function ProductCard({
         ? 'p-2.5'
         : 'p-3 sm:p-3.5';
     const titleClass = isShopProfileCompact
-      ? 'line-clamp-1 min-h-[1.2rem] text-[11px]'
+      ? 'line-clamp-1 [overflow-wrap:anywhere] text-[11px]'
       : useCompactMobile
-        ? 'line-clamp-2 min-h-[2rem] text-xs'
-        : 'line-clamp-2 min-h-[2.5rem] text-sm';
+        ? 'line-clamp-2 [overflow-wrap:anywhere] text-xs'
+        : 'line-clamp-2 [overflow-wrap:anywhere] text-sm';
     const priceClass = isShopProfileCompact
       ? 'text-[17px]'
       : useCompactMobile
@@ -814,9 +814,9 @@ function ProductCard({
                       ? 'block text-lg font-bold leading-snug text-stone-950 [overflow-wrap:anywhere] dark:text-white'
                       : useHomeFeed
                       ? 'hd-home-product-title overflow-hidden text-[13px] font-semibold leading-[1.35] text-[#141210] transition hover:text-[#57534e] dark:text-white dark:hover:text-neutral-200'
-                      : 'line-clamp-2 min-h-[2.15rem] text-[13px] font-black leading-[1.15] text-slate-950 transition hover:text-slate-800'}
+                      : 'line-clamp-2 [overflow-wrap:anywhere] text-[13px] font-black leading-[1.15] text-slate-950 transition hover:text-slate-800'}
                   >
-                    <span>{p.title}</span>
+                    {p.title}
                   </ProductDetailLink>
                 ) : (
                   <ProductDetailLink
@@ -1382,12 +1382,12 @@ function ProductCard({
       >
         {/* Titre du produit */}
         <h3
-          className={`font-bold text-gray-900 line-clamp-2 leading-tight ${
+          className={`font-bold text-gray-900 [overflow-wrap:anywhere] leading-tight ${
             isShopProfileCompact
               ? 'text-[10px] line-clamp-1'
               : useCompactMobile
-              ? 'text-[11px] min-h-[1.5rem]'
-              : 'text-xs sm:text-sm min-h-[2rem] sm:min-h-[2.5rem]'
+              ? 'text-[11px] line-clamp-2'
+              : 'text-xs sm:text-sm line-clamp-2'
           }`}
         >
           {p.title}
