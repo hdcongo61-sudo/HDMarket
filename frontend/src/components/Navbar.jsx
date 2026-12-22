@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { searchIntentPath } from '../utils/aiSearchIntent';
 import SearchMediaControls from './search/SearchMediaControls';
 import useServiceAvailability from '../hooks/useServiceAvailability';
@@ -4913,7 +4914,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
       )}
 
       {/* BARRE DE NAVIGATION FIXE MOBILE - DESIGN MODERNE ET AMÉLIORÉE */}
-      {!hideMobileTabBar && !isProductDetailRoute && !isProductVideosRoute ? (
+      {!hideMobileTabBar && !isProductDetailRoute && !isProductVideosRoute ? createPortal(
       <div
         role="navigation"
         aria-label={t('nav.mobileNavigation', 'Navigation principale mobile')}
@@ -4925,7 +4926,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
         onTouchMove={handleBottomBarTouchMove}
         onTouchEnd={handleBottomBarTouchEnd}
       >
-        {secondaryItems.length > 0 && (
+        {!bottomBarExpanded && secondaryItems.length > 0 && (
           <button
             type="button"
             aria-label={bottomBarExpanded ? t('nav.hideMoreOptions', 'Masquer les options') : t('nav.showMoreOptions', 'Afficher plus d’options')}
@@ -4940,7 +4941,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
           </button>
         )}
 
-        <div className={`mx-auto max-w-3xl px-2 transition-all duration-300 ${bottomBarExpanded ? 'py-3' : 'py-2'}`}>
+        <div className="mx-auto max-w-3xl px-2 py-2">
           {/* Primary Navigation Items */}
           <div className="flex items-center justify-around">
             {primaryItems.map((item) => {
@@ -5104,16 +5105,17 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
           {/* Secondary Navigation Items (Expanded) */}
           {bottomBarExpanded && secondaryItems.length > 0 && (
             <>
-              <div className="mt-2 pt-2 border-t border-gray-200 dark:border-gray-700">
+              <div className="absolute inset-x-0 bottom-full max-h-[min(65dvh,28rem)] overflow-y-auto overscroll-contain rounded-t-2xl border border-gray-200 bg-white p-2 shadow-lg dark:border-gray-700 dark:bg-neutral-950">
                 <div className="flex items-center justify-between mb-2 px-2">
-                  <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">{t('nav.moreOptions', "PlusIcon d'options")}</span>
+                  <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">{t('nav.moreOptions', "Plus d'options")}</span>
                   <button
                     type="button"
                     onClick={() => {
                       setBottomBarExpanded(false);
                       triggerHaptic('light');
                     }}
-                    className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                    aria-label={t('nav.hideMoreOptions', 'Masquer les options')}
+                    className="grid h-11 w-11 place-items-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
                   >
                     <ChevronUpIcon className="rotate-180 h-4 w-4" />
                   </button>
@@ -5210,7 +5212,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
             </>
           )}
         </div>
-      </div>
+      </div>, document.body
       ) : null}
 
       <ImageSearchModal open={imageSearchOpen} onClose={() => setImageSearchOpen(false)} />
