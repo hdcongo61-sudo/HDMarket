@@ -5,7 +5,7 @@ import { startVideoWatch, stopVideoWatch } from '../utils/videoWatchTracker';
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import Hls from 'hls.js';
-import { ArrowPathIcon, ArrowUturnLeftIcon, BookmarkIcon, ChatBubbleLeftIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, EllipsisHorizontalIcon, HeartIcon, MagnifyingGlassIcon, MapPinIcon, PaperAirplaneIcon, PlayIcon, ShareIcon, ShoppingBagIcon, ShoppingCartIcon, SpeakerWaveIcon, SpeakerXMarkIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { ArrowLeftIcon, ArrowPathIcon, ArrowUturnLeftIcon, BookmarkIcon, ChatBubbleLeftIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, EllipsisHorizontalIcon, HeartIcon, MagnifyingGlassIcon, MapPinIcon, PaperAirplaneIcon, PlayIcon, ShareIcon, ShoppingBagIcon, ShoppingCartIcon, SpeakerWaveIcon, SpeakerXMarkIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import AuthContext from '../context/AuthContext';
@@ -1134,42 +1134,49 @@ export default function ProductVideos() {
     <div className="relative mx-auto h-[calc(100dvh-64px-env(safe-area-inset-top,0px))] w-full overflow-hidden bg-neutral-950 lg:h-[calc(100dvh-7rem-env(safe-area-inset-top,0px))] lg:max-w-[520px] lg:rounded-t-3xl lg:shadow-2xl">
       {/* z-30 keeps the header under the navbar's mobile menu overlay (z-40). */}
       <header className="pointer-events-none absolute inset-x-0 top-0 z-30 bg-gradient-to-b from-black/60 via-black/25 to-transparent pb-8 pt-3">
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            setSubmittedSearch(search.trim());
-          }}
-          className="pointer-events-auto mx-3 flex h-11 min-w-0 items-center gap-1.5 rounded-full border border-white/20 bg-black/40 pl-3.5 pr-1.5 text-white shadow-lg backdrop-blur-2xl transition-colors focus-within:border-[#FF6A00]/80 focus-within:bg-black/55"
-        >
-          <MagnifyingGlassIcon className="shrink-0 text-white/60 h-4 w-4" />
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Produits, boutiques, #tags"
-            enterKeyHint="search"
-            aria-label="Rechercher dans les vidéos"
-            className="min-w-0 flex-1 !border-0 !bg-transparent !p-0 text-sm !text-white !shadow-none outline-none placeholder:!text-white/75"
-          />
-          {search ? (
-            <button
-              type="button"
-              aria-label="Effacer"
-              onClick={() => { setSearch(''); setSubmittedSearch(''); }}
-              className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/15 text-white/80 transition-colors hover:bg-white/25"
-            >
-              <XMarkIcon className="h-3.5 w-3.5" />
-            </button>
-          ) : null}
-          {search.trim() ? (
-            <button
-              type="submit"
-              aria-label="Rechercher"
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-r from-[#FFB000] to-[#FF6A00] text-white shadow-md"
-            >
-              <MagnifyingGlassIcon strokeWidth={2.5} className="h-[15px] w-[15px]" />
-            </button>
-          ) : null}
-        </form>
+        <div className="mx-3 flex items-center gap-2">
+          <button type="button" aria-label="Retour" title="Retour"
+            onClick={() => window.history.state?.idx > 0 ? navigate(-1) : navigate('/', { replace: true })}
+            className="pointer-events-auto grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/20 bg-black/55 text-white focus-visible:outline focus-visible:outline-2">
+            <ArrowLeftIcon aria-hidden="true" className="h-5 w-5" />
+          </button>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              setSubmittedSearch(search.trim());
+            }}
+            className="pointer-events-auto flex flex-1 h-11 min-w-0 items-center gap-1.5 rounded-full border border-white/20 bg-black/40 pl-3.5 pr-1.5 text-white shadow-lg backdrop-blur-2xl transition-colors focus-within:border-[#FF6A00]/80 focus-within:bg-black/55"
+          >
+            <MagnifyingGlassIcon className="shrink-0 text-white/60 h-4 w-4" />
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Produits, boutiques, #tags"
+              enterKeyHint="search"
+              aria-label="Rechercher dans les vidéos"
+              className="min-w-0 flex-1 !border-0 !bg-transparent !p-0 text-sm !text-white !shadow-none outline-none placeholder:!text-white/75"
+            />
+            {search ? (
+              <button
+                type="button"
+                aria-label="Effacer"
+                onClick={() => { setSearch(''); setSubmittedSearch(''); }}
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/15 text-white/80 transition-colors hover:bg-white/25"
+              >
+                <XMarkIcon className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
+            {search.trim() ? (
+              <button
+                type="submit"
+                aria-label="Rechercher"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-r from-[#FFB000] to-[#FF6A00] text-white shadow-md"
+              >
+                <MagnifyingGlassIcon strokeWidth={2.5} className="h-[15px] w-[15px]" />
+              </button>
+            ) : null}
+          </form>
+        </div>
         <div className="pointer-events-auto mt-2 flex gap-1.5 overflow-x-auto px-3 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {FILTERS.map(([key, label]) => (
             <button
