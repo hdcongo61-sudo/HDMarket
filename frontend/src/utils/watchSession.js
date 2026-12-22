@@ -35,7 +35,7 @@ export function watchSession({ token, api, readToken, expire, changed }) {
   }
   const resume = () => { void check(); };
   const sync = event => {
-    if (event.key === 'qm_token' || event.key === null) resume();
+    if (event.key === 'qm_token' || event.key === 'qm_tab_session_id' || event.key === null) resume();
   };
   const responses = api.interceptors.response;
   const interceptor = responses.use(undefined, error => {

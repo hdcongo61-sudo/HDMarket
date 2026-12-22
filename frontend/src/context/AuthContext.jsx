@@ -32,6 +32,7 @@ const isJwtExpired = (payload) => {
 const readPersistedUser = async () => {
   if (typeof window === 'undefined') return null;
   try {
+    await storage.restoreTabSession();
     const token = await storage.get('qm_token');
     if (!token) return null;
 

@@ -6,6 +6,7 @@ import { Preferences } from '@capacitor/preferences';
 // platforms have no meaningful "close the browser" boundary, so this only
 // applies on web.
 const SESSION_SCOPED_KEYS = new Set(['qm_token', 'qm_user']);
+const SESSION_ID = 'qm_tab_session_id';
 const REMEMBER_ME_FLAG_KEY = 'qm_remember_me_off';
 
 /**
@@ -21,6 +22,57 @@ class UnifiedStorage {
     }
     this.sessionOnly = null;
     this.maxLocalStorageSize = 5 * 1024 * 1024; // 5MB limit for localStorage
+  }
+
+  // Only an opaque login identifier is shared persistently. Temporary login
+  // credentials are copied directly between open tabs on the same origin.
+  async restoreTabSession() {
+    if (this.isNative || typeof window.BroadcastChannel !== 'function') return;
+    try {
+      if (!this.channel) {
+        this.channel = new BroadcastChannel('hdmarket-session');
+        this.channel.onmessage = ({ data }) => {
+          if (data?.type !== 'request' || data.id !== sessionStorage.getItem(SESSION_ID) ||
+              data.id !== localStorage.getItem(SESSION_ID)) return;
+          const token = sessionStorage.getItem('qm_token');
+          if (token) this.channel.postMessage({ type: 'response', id: data.id, token, user: sessionStorage.getItem('qm_user') });
+        };
+      }
+      let id = localStorage.getItem(SESSION_ID);
+      const previous = sessionStorage.getItem(SESSION_ID);
+      if (previous && previous !== id) {
+        for (const key of [...SESSION_SCOPED_KEYS, SESSION_ID, REMEMBER_ME_FLAG_KEY]) sessionStorage.removeItem(key);
+        this.sessionOnly = null;
+      }
+      // Adopt temporary sessions created before tab sharing was introduced.
+      if (!id && sessionStorage.getItem('qm_token') && !sessionStorage.getItem(SESSION_ID) && !localStorage.getItem('qm_token')) {
+        id = crypto.randomUUID();
+        sessionStorage.setItem(SESSION_ID, id);
+        localStorage.setItem(SESSION_ID, id);
+      }
+      if (!id || localStorage.getItem('qm_token') ||
+          (sessionStorage.getItem(SESSION_ID) === id && sessionStorage.getItem('qm_token'))) return;
+      await new Promise(resolve => {
+        const finish = () => {
+          clearTimeout(timer);
+          this.channel.removeEventListener('message', receive);
+          resolve();
+        };
+        const receive = ({ data }) => {
+          if (data?.type !== 'response' || data.id !== id || !data.token) return;
+          try {
+            if (localStorage.getItem(SESSION_ID) === id) {
+              sessionStorage.setItem(SESSION_ID, id);
+              sessionStorage.setItem('qm_token', data.token);
+              if (data.user) sessionStorage.setItem('qm_user', data.user);
+            }
+          } finally { finish(); }
+        };
+        const timer = setTimeout(finish, 1200);
+        this.channel.addEventListener('message', receive);
+        this.channel.postMessage({ type: 'request', id });
+      });
+    } catch { /* Storage can be unavailable in private browsing. */ }
   }
 
   _useNativeStorage() {
@@ -51,6 +103,16 @@ class UnifiedStorage {
     if (this.isNative || typeof window === 'undefined') return;
     this.sessionOnly = !remember;
     try {
+      if (remember) {
+        localStorage.removeItem(SESSION_ID);
+        sessionStorage.removeItem(SESSION_ID);
+      } else {
+        const id = crypto.randomUUID();
+        sessionStorage.setItem(SESSION_ID, id);
+        localStorage.setItem(SESSION_ID, id);
+      }
+    } catch {}
+    try {
       if (remember) sessionStorage.removeItem(REMEMBER_ME_FLAG_KEY);
       else sessionStorage.setItem(REMEMBER_ME_FLAG_KEY, '1');
     } catch { /* Keep the in-memory preference if storage is blocked. */ }
@@ -69,6 +131,8 @@ class UnifiedStorage {
   async get(key) {
     try {
       if (this._isSessionScoped(key)) {
+        const id = sessionStorage.getItem(SESSION_ID);
+        if (id && id !== localStorage.getItem(SESSION_ID)) return null;
         const rawValue = sessionStorage.getItem(key);
         if (!rawValue || rawValue === 'null') return null;
         try {
