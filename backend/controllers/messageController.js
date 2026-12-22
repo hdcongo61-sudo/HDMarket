@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import asyncHandler from 'express-async-handler';
 import mongoose from 'mongoose';
 import OrderMessage from '../models/orderMessageModel.js';
@@ -592,7 +593,12 @@ export const uploadOrderMessageAttachment = asyncHandler(async (req, res) => {
       ? 'audio'
       : 'document';
 
+    const documentExtension = {
+      'application/pdf': 'pdf', 'text/plain': 'txt', 'application/msword': 'doc',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx'
+    }[req.file.mimetype];
     const uploaded = await uploadToCloudinary({
+      options: documentExtension ? { public_id: randomUUID() + '.' + documentExtension } : {},
       buffer: req.file.buffer,
       resourceType: fileType === 'image' ? 'image' : fileType === 'audio' ? 'video' : 'raw',
       folder: 'order-messages/attachments'

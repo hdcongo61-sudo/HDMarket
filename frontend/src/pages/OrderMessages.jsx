@@ -905,6 +905,7 @@ export default function OrderMessages() {
       {/* Chat Modal - single instance, opens when a conversation is selected */}
       {selectedOrder && (
         <OrderChat
+          key={selectedOrder.conversationId || selectedOrder._id}
           order={selectedOrder}
           conversationId={selectedOrder?.conversationId}
           onClose={closeChat}

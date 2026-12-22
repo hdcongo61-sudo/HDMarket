@@ -3,7 +3,7 @@ import React, { useCallback, useContext, useEffect, useRef, useState, useMemo } 
 import { Link } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArchiveBoxIcon, ArrowDownTrayIcon, ArrowLeftIcon, ArrowPathIcon, ArrowTopRightOnSquareIcon, ArrowUpIcon, BuildingStorefrontIcon, ChatBubbleLeftIcon, CheckIcon, DocumentIcon, EllipsisVerticalIcon, ExclamationTriangleIcon, LockClosedIcon, MagnifyingGlassIcon, MicrophoneIcon, PauseIcon, PencilIcon, PlayIcon, PlusIcon, ShieldCheckIcon, TrashIcon, UserGroupIcon, UserIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { ArchiveBoxIcon, ArrowDownTrayIcon, ArrowLeftIcon, ArrowPathIcon, ArrowTopRightOnSquareIcon, ArrowUpIcon, BuildingStorefrontIcon, ChatBubbleLeftIcon, CheckIcon, DocumentIcon, EllipsisVerticalIcon, ExclamationTriangleIcon, LockClosedIcon, MagnifyingGlassIcon, MicrophoneIcon, PauseIcon, PencilIcon, PlayIcon, PaperClipIcon, ShieldCheckIcon, TrashIcon, UserGroupIcon, UserIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import AuthContext from '../context/AuthContext';
 import api from '../services/api';
 import storage from '../utils/storage';
@@ -781,7 +781,7 @@ export default function OrderChat({ order, conversationId: conversationIdProp = 
     const hasAttachments = messageAttachments?.length || attachments.length;
     const hasVoice = voiceMsg;
     if (!hasText && !hasAttachments && !hasVoice) return;
-    if (sending) return;
+    if (sending || uploadProgress != null) return;
 
     let text = draftText.trim();
     let encryptedText = null;
@@ -901,14 +901,24 @@ export default function OrderChat({ order, conversationId: conversationIdProp = 
 
   const handleFileSelect = async (e) => {
     const files = Array.from(e.target.files || []);
-    if (files.length === 0) return;
+    if (!files.length) return;
+    if (files.length + attachments.length > 5) {
+      setError('Vous pouvez joindre 5 fichiers par message.');
+      e.target.value = '';
+      return;
+    }
+    const oversized = files.find(file => file.size > (file.type.startsWith('image/') ? 5 : 10) * 1024 * 1024);
+    if (oversized) {
+      setError(oversized.name + ' dépasse la limite de ' + (oversized.type.startsWith('image/') ? '5' : '10') + ' Mo.');
+      e.target.value = '';
+      return;
+    }
 
     setUploadProgress(0);
     setUploadingLabel(files.length > 1 ? `1/${files.length}` : files[0].name || '');
     setError('');
 
     try {
-      const uploadedAttachments = [];
       const total = files.length;
 
       for (let i = 0; i < files.length; i++) {
@@ -936,20 +946,20 @@ export default function OrderChat({ order, conversationId: conversationIdProp = 
           }
         });
 
-        uploadedAttachments.push({
+        const attachment = {
           type: data.type,
           url: data.url,
           filename: data.filename,
           size: data.size,
           mimeType: data.mimeType
-        });
+        };
+        setAttachments(prev => [...prev, attachment]);
       }
 
       setUploadProgress(100);
-      setAttachments((prev) => [...prev, ...uploadedAttachments]);
+
     } catch (error) {
-      console.error('DocumentIcon upload error:', error);
-      setError('Erreur lors de l\'upload du fichier.');
+      setError(error.response?.data?.message || 'Impossible de joindre le fichier. Réessayez.');
     } finally {
       setUploadProgress(null);
       setUploadingLabel('');
@@ -1954,10 +1964,11 @@ export default function OrderChat({ order, conversationId: conversationIdProp = 
                                     <a
                                       href={att.url}
                                       download={att.filename}
+                                      target="_blank" rel="noopener noreferrer"
                                       className={`flex items-center gap-2 rounded-[16px] px-3 py-2 ${isOwnMessage ? 'bg-white/20 hover:bg-white/30' : 'bg-gray-50 hover:bg-gray-100 dark:bg-neutral-800 dark:hover:bg-neutral-700'}`}
                                     >
                                       <DocumentIcon className="h-4 w-4" />
-                                      <span className="text-xs">{att.filename}</span>
+                                      <span className="min-w-0 break-all text-xs">{att.filename}</span>
                                       <ArrowDownTrayIcon className="h-3 w-3" />
                                     </a>
                                   )}
@@ -2237,7 +2248,7 @@ export default function OrderChat({ order, conversationId: conversationIdProp = 
                   ) : (
                     <div className="flex items-center gap-2 rounded-[16px] bg-gray-50 px-2 py-1 ring-1 ring-gray-200 dark:bg-neutral-900 dark:ring-neutral-800">
                       <DocumentIcon className="h-4 w-4" />
-                      <span className="text-xs">{att.filename}</span>
+                      <span className="min-w-0 break-all text-xs">{att.filename}</span>
                       <button
                         type="button"
                         onClick={() => setAttachments(prev => prev.filter((_, i) => i !== idx))}
@@ -2266,19 +2277,19 @@ export default function OrderChat({ order, conversationId: conversationIdProp = 
                 ref={fileInputRef}
                 type="file"
                 multiple
-                accept="image/*,video/*,application/pdf,.doc,.docx,.txt,audio/*"
+                accept="image/jpeg,image/png,image/gif,image/webp,.pdf,.doc,.docx,.txt,audio/mpeg,audio/wav,audio/ogg,audio/webm"
                 onChange={handleFileSelect}
                 className="hidden"
               />
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={uploadProgress != null}
+                disabled={uploadProgress != null || !orderId || isOffline || sending}
                 className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full bg-[#f6f3ee] text-[#57534e] transition hover:text-[#e85d00] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-neutral-800 dark:text-neutral-300"
-                title="Ajouter une photo ou un document"
-                aria-label="Ajouter une photo ou un document"
+                title="Joindre un fichier"
+                aria-label="Joindre un fichier"
               >
-                <PlusIcon className="h-5 w-5" />
+                <PaperClipIcon className="h-5 w-5" />
               </button>
             </div>
 
@@ -2330,7 +2341,7 @@ export default function OrderChat({ order, conversationId: conversationIdProp = 
 
             <button
               type="submit"
-              disabled={(!messageText.trim() && attachments.length === 0) || sending || isRecording}
+              disabled={(!messageText.trim() && attachments.length === 0) || sending || uploadProgress != null || isRecording}
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#e85d00] text-white transition hover:bg-[#f45f00] disabled:cursor-not-allowed disabled:opacity-40"
               aria-label="Envoyer"
             >
