@@ -90,6 +90,7 @@ const isTruthyFlag = (value) => {
   return false;
 };
 
+const Cart = React.lazy(() => import('../pages/Cart'));
 const NotificationPage = React.lazy(() => import('../pages/NotificationPage'));
 
 export default function Navbar({ hideMobileTabBar = false, pageSearch = false, home = false }) {
@@ -105,18 +106,23 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
   const isProductVideosRoute = location.pathname.startsWith('/videos');
   const { user, logout } = useContext(AuthContext);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [cartOpen, setCartOpen] = useState(false);
+  const onCartRoute = /^\/cart\/?$/.test(location.pathname);
+  const cartActive = cartOpen || onCartRoute;
+  const CartIcon = cartActive ? XMarkIcon : ShoppingCartIcon;
   const navigationRef = useRef(null);
-  const notificationPanelRef = useRef(null);
+  const panelRef = useRef(null);
   const onNotificationsRoute = location.pathname === '/notifications';
 
   useEffect(() => {
     setNotificationsOpen(false);
+    setCartOpen(false);
   }, [location.key, user?._id]);
 
   React.useLayoutEffect(() => {
-    if (!notificationsOpen) return;
+    if (!notificationsOpen && !cartOpen) return;
     const nav = navigationRef.current;
-    const panel = notificationPanelRef.current;
+    const panel = panelRef.current;
     if (!nav || !panel) return;
     const main = document.getElementById('main-content');
     const wasInert = main?.inert;
@@ -126,7 +132,10 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
     const observer = new ResizeObserver(positionPanel);
     observer.observe(nav);
     const closeOnEscape = event => {
-      if (event.key === 'Escape') setNotificationsOpen(false);
+      if (event.key === 'Escape') {
+        setNotificationsOpen(false);
+        setCartOpen(false);
+      }
     };
     window.addEventListener('keydown', closeOnEscape);
     return () => {
@@ -134,7 +143,7 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
       window.removeEventListener('keydown', closeOnEscape);
       if (main) main.inert = wasInert;
     };
-  }, [notificationsOpen]);
+  }, [notificationsOpen, cartOpen]);
 
   const { categoryGroups } = useCategories();
   const { t, cities, isFeatureEnabled, getRuntimeValue, app, ui } = useAppSettings();
@@ -649,7 +658,7 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const body = document.body;
-    if (isMenuOpen || isSearchFullScreen || notificationsOpen) {
+    if (isMenuOpen || isSearchFullScreen || notificationsOpen || cartOpen) {
       body.style.overflow = 'hidden';
       if (isMenuOpen) body.classList.add('menu-open');
     } else {
@@ -660,7 +669,7 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
       body.style.overflow = '';
       body.classList.remove('menu-open');
     };
-  }, [isMenuOpen, isSearchFullScreen, notificationsOpen]);
+  }, [isMenuOpen, isSearchFullScreen, notificationsOpen, cartOpen]);
 
   // Keyboard shortcut: '/' to focus search
   useEffect(() => {
@@ -751,12 +760,13 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
   }, []);
 
   // Default navigation items
+  const cartLabel = cartActive ? t('nav.closeCart', 'Fermer le panier') : t('nav.cart', 'Panier');
   const defaultNavItems = [
     { id: 'home', label: t('nav.home', 'Accueil'), path: '/', icon: HomeIcon, badge: null, visible: true, order: 0 },
     { id: 'discover', label: t('nav.discover', 'Découvrir'), path: '/discover', icon: MapIcon, badge: null, visible: true, order: productVideosEnabled ? 5 : 1 },
     { id: 'videos', label: 'Vidéos', path: '/videos', icon: FilmIcon, badge: null, visible: productVideosEnabled, order: 1 },
     { id: 'favorites', label: t('nav.favorites', 'Favoris'), path: '/favorites', icon: HeartIcon, badge: favoritesCount, visible: true, order: 2 },
-    { id: 'cart', label: t('nav.cart', 'Panier'), path: '/cart', icon: ShoppingCartIcon, badge: cartCount, visible: true, order: 3 },
+    { id: 'cart', label: cartLabel, path: '/cart', icon: CartIcon, badge: cartActive ? 0 : cartCount, visible: true, order: 3 },
     { id: 'menu', label: t('nav.menu', 'Menu'), path: null, icon: Bars3Icon, badge: adminPendingTotal, visible: true, order: 4, isButton: true },
     // Additional items for expanded view
     { id: 'shops', label: t('nav.shops', 'Boutiques'), path: '/shops/verified', icon: BuildingStorefrontIcon, badge: null, visible: true, order: 5 },
@@ -820,7 +830,22 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
     setIsMenuOpen(false);
     setBottomBarExpanded(false);
   };
+  const toggleCart = (event) => {
+    if (event?.metaKey || event?.ctrlKey || event?.shiftKey || event?.altKey) return;
+    event?.preventDefault();
+    closeNavigation();
+    setShowQuickActions(null);
+    setNotificationsOpen(false);
+    if (onCartRoute) {
+      if (window.history.state?.idx > 0) navigate(-1);
+      else navigate('/', { replace: true });
+    } else {
+      setCartOpen(open => !open);
+    }
+    triggerHaptic('light');
+  };
   const toggleNotifications = () => {
+    setCartOpen(false);
     closeNavigation();
     setShowQuickActions(null);
 
@@ -942,7 +967,7 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
       ],
       cart: [
         { label: t('nav.clearCart', 'Vider le panier'), action: () => { /* Clear cart */ triggerHaptic('warning'); } },
-        { label: t('nav.viewCart', 'Voir le panier'), action: () => { navigate('/cart'); triggerHaptic('light'); } }
+        { label: t('nav.viewCart', 'Voir le panier'), action: () => toggleCart() }
       ],
       profile: [
         { label: t('nav.preferences', 'Paramètres'), action: () => { navigate('/profile'); triggerHaptic('light'); } },
@@ -3244,7 +3269,7 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
         ref={navigationRef}
         aria-label={t('nav.mainNavigation', 'Navigation principale')}
         className={`hd-main-nav fixed top-0 left-0 right-0 z-50 shadow-sm transition-transform duration-300 ${
-          topNavHidden && !notificationsOpen ? '-translate-y-full' : 'translate-y-0'
+          topNavHidden && !notificationsOpen && !cartOpen ? '-translate-y-full' : 'translate-y-0'
         }`}
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
       >
@@ -3398,11 +3423,13 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
                   </Link>
                   <Link
                     to="/cart"
+                    onClick={toggleCart}
+                    aria-expanded={cartActive}
                     className="relative flex items-center justify-center w-10 h-10 rounded-full bg-gray-100 text-gray-500 hover:bg-orange-100 transition-all duration-200"
-                    aria-label={t('nav.cart', 'Panier')}
+                    aria-label={cartLabel}
                   >
-                    <ShoppingCartIcon className="h-[18px] w-[18px]" />
-                    {cartCount > 0 && (
+                    <CartIcon className="h-[18px] w-[18px]" />
+                    {!cartActive && cartCount > 0 && (
                         <span className="absolute -top-1 -right-1 bg-[#e85d00] text-white text-xs font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center">
                         {cartCount > 99 ? '99+' : cartCount}
                       </span>
@@ -3760,11 +3787,13 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
                         </Link>
                         <Link
                           to="/cart"
+                          onClick={toggleCart}
+                          aria-expanded={cartActive}
                           className="relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700/60 transition-colors"
                         >
-                          <ShoppingCartIcon className="text-gray-500 dark:text-gray-400 shrink-0 h-[18px] w-[18px]" />
-                          <span className="text-sm font-medium">{t('nav.cart', 'Panier')}</span>
-                          {cartCount > 0 && (
+                          <CartIcon className="text-gray-500 dark:text-gray-400 shrink-0 h-[18px] w-[18px]" />
+                          <span className="text-sm font-medium">{cartLabel}</span>
+                          {!cartActive && cartCount > 0 && (
                             <span className="ml-auto bg-neutral-800 text-white text-xs font-bold px-2 py-0.5 rounded-full min-w-[22px] text-center">
                               {cartCount}
                             </span>
@@ -4185,14 +4214,14 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
         </div>
 
       </nav>
-      {notificationsOpen && user && (
+      {(cartOpen || (notificationsOpen && user)) && (
         <section
-          ref={notificationPanelRef}
-          aria-label={t('nav.notifications', 'Notifications')}
+          ref={panelRef}
+          aria-label={cartOpen ? t('nav.cart', 'Panier') : t('nav.notifications', 'Notifications')}
           className="hd-notification-panel fixed inset-x-0 bottom-0 z-[49] overflow-y-auto overscroll-contain bg-white pb-24 dark:bg-neutral-950 md:pb-0"
         >
           <React.Suspense fallback={<div role="status" className="p-6 text-center">…</div>}>
-            <NotificationPage onClose={() => setNotificationsOpen(false)} />
+            {cartOpen ? <Cart onClose={() => setCartOpen(false)} /> : <NotificationPage onClose={() => setNotificationsOpen(false)} />}
           </React.Suspense>
         </section>
       )}
@@ -4242,12 +4271,13 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
 
               <NavLink
                 to="/cart"
-                onClick={() => setIsMenuOpen(false)}
+                onClick={toggleCart}
+                aria-expanded={cartActive}
                 className="relative flex min-h-12 items-center justify-center gap-2 px-2 py-3 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 font-medium hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
               >
-                <ShoppingCartIcon className="h-5 w-5" />
-                {t('nav.cart', 'Panier')}
-                {cartCount > 0 && (
+                <CartIcon className="h-5 w-5" />
+                {cartLabel}
+                {!cartActive && cartCount > 0 && (
                   <span className="ml-auto bg-black text-white text-xs font-bold px-2 py-1 rounded-full">
                     {cartCount}
                   </span>
@@ -5026,7 +5056,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                 <NavLink
                   key={item.id}
                   to={item.path}
-                  data-item-id={item.id}
+                  data-item-id={item.id} aria-expanded={item.id === 'cart' ? cartActive : undefined}
                   onTouchStart={handleBottomBarTouchStart}
                   onTouchEnd={handleBottomBarTouchEnd}
                   className={({ isActive: navIsActive }) =>
@@ -5037,6 +5067,10 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                     }`
                   }
                   onClick={(event) => {
+                    if (item.id === 'cart') {
+                      toggleCart(event);
+                      return;
+                    }
                     if (item.id === 'notifications') {
                       event.preventDefault();
                       toggleNotifications();
@@ -5130,7 +5164,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                       <NavLink
                         key={item.id}
                         to={item.path}
-                        data-item-id={item.id}
+                        data-item-id={item.id} aria-expanded={item.id === 'cart' ? cartActive : undefined}
                         onTouchStart={handleBottomBarTouchStart}
                         onTouchEnd={handleBottomBarTouchEnd}
                         className={({ isActive: navIsActive }) =>
@@ -5141,6 +5175,10 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                           }`
                         }
                         onClick={(event) => {
+                          if (item.id === 'cart') {
+                            toggleCart(event);
+                            return;
+                          }
                           if (item.id === 'notifications') {
                             event.preventDefault();
                             toggleNotifications();

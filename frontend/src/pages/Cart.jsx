@@ -89,15 +89,15 @@ const lineKey = item => buildCartItemMutationKey({
   productId: item.product?._id || item.product, selectedAttributes: item.selectedAttributes
 });
 
-export default function Cart() {
+export default function Cart({ onClose }) {
   const { country } = useCountry();
   const { user } = useContext(AuthContext);
   const countryId = country?.id || country?._id;
   const scope = 'hdmarket:saved:' + (user?._id || user?.id || 'guest') + ':' + countryId;
-  return <CartContent key={scope} scope={scope} countryId={countryId} />;
+  return <CartContent key={scope} onClose={onClose} scope={scope} countryId={countryId} />;
 }
 
-function CartContent({ scope, countryId }) {
+function CartContent({ scope, countryId, onClose }) {
   const navigate = useNavigate();
   const { cart, loading, error, addItem, updateItem, removeItem, clearCart } = useContext(CartContext);
   const { user } = useContext(AuthContext);
@@ -361,8 +361,8 @@ function CartContent({ scope, countryId }) {
     <div className="hd-products-flow min-h-screen">
       <div className="max-w-7xl mx-auto px-3 py-5 pb-24 sm:px-6 sm:py-8 lg:px-8 space-y-5 sm:space-y-7">
       <header className="flex min-h-[60px] items-center border-b border-[#f5f2ee] bg-white px-2 sm:rounded-2xl sm:border">
-        <button type="button" onClick={() => navigate(-1)} className="inline-flex h-11 w-11 items-center justify-center text-[#231f1b]" aria-label="Retour">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-5 w-5"><path d="m15 18-6-6 6-6" /></svg>
+        <button type="button" onClick={onClose || (() => window.history.state?.idx > 0 ? navigate(-1) : navigate('/', { replace: true }))} className="inline-flex h-11 w-11 items-center justify-center text-[#231f1b]" aria-label={t('nav.closeCart', 'Fermer le panier')}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-5 w-5"><path d="m6 6 12 12M18 6 6 18" /></svg>
         </button>
         <h1 className="min-w-0 flex-1 text-[17px] font-black text-[#231f1b]">
           {t('cartPage.title', 'Mon panier')} <span className="font-semibold text-[#8a8378]">({items.length})</span>

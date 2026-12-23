@@ -22,3 +22,23 @@ test('more options opens above the bottom tabs on a scrolled home page', async (
   await close.click();
   await expect(expand).toBeVisible();
 });
+
+test('Panier toggles without replacing the page behind it', async ({ page }) => {
+  await page.route('**/api/**', route => route.fulfill({ json: {} }));
+  await page.goto('/confidentialite');
+  await page.getByRole('button', { name: 'Tout refuser' }).click();
+  const tab = page.locator('.hd-mobile-tabbar [data-item-id="cart"]');
+  const content = page.locator('#mes-droits');
+  await content.evaluate(el => { el.dataset.cartTest = 'mounted'; });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-expanded', 'true');
+  const close = page.getByRole('button', { name: 'Fermer le panier' });
+  await expect(close).toBeVisible();
+  await tab.click();
+  await expect(close).toHaveCount(0);
+  await expect(page).toHaveURL(/\/confidentialite$/);
+  await expect(content).toHaveAttribute('data-cart-test', 'mounted');
+  await tab.click();
+  await close.click();
+  await expect(tab).toHaveAttribute('aria-expanded', 'false');
+});
