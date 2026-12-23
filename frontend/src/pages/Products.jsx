@@ -448,7 +448,7 @@ const fetchProducts = useCallback(async (signal) => {
                   className="hd-primary-button min-h-0 rounded-full px-4 py-2 text-sm font-black"
                 >
                   <MagnifyingGlassIcon className="h-4 w-4 sm:hidden" />
-                  <span className="hidden sm:inline">Rechercher</span>
+                  <span className="sr-only sm:not-sr-only">Rechercher</span>
                 </button>
               </div>
             </form>
