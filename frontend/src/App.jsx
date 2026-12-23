@@ -1,7 +1,6 @@
 import ProductMonitoring from './components/ProductMonitoring';
 import React, { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import api, { abortPendingRequests } from './services/api';
 import Navbar from './components/Navbar';
 import SplashScreen from './components/SplashScreen';
@@ -369,7 +368,6 @@ function SellerOrdersEntryRedirect() {
 const isShopProfileRoute = (path) => /^\/shop\/[^/]+$/.test(path || '');
 
 function AppContent() {
-  const reduceMotion = useReducedMotion();
   const location = useLocation();
   const navigate = useNavigate();
   const { showToast, connectionError, setConnectionError } = useToast();
@@ -656,15 +654,7 @@ function AppContent() {
             <button type="button" aria-label="Fermer" className="h-11 w-11 text-xl" onClick={() => setConnectionError(false)}>×</button>
           </div>
         )}
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={pageTransitionKey}
-            className="route-content"
-            initial={reduceMotion ? false : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={reduceMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: -6 }}
-            transition={{ duration: reduceMotion ? 0 : 0.22, ease: 'easeOut' }}
-          >
+        <div key={pageTransitionKey} className="route-content">
         <Suspense
           fallback={<RoutePageSkeleton />}
         >
@@ -853,7 +843,7 @@ function AppContent() {
             path="/profile/saved-videos"
             element={
               <ProtectedRoute>
-                {appSettingsLoading ? null : productVideosEnabled ? <SavedProductVideos /> : <Navigate to="/" replace />}
+                {appSettingsLoading ? <RoutePageSkeleton /> : productVideosEnabled ? <SavedProductVideos /> : <Navigate to="/" replace />}
               </ProtectedRoute>
             }
           />
@@ -1097,7 +1087,7 @@ function AppContent() {
             />
             <Route
               path="videos"
-              element={appSettingsLoading ? null : productVideosEnabled ? <SellerProductVideos /> : <Navigate to="/seller/products" replace />}
+              element={appSettingsLoading ? <RoutePageSkeleton /> : productVideosEnabled ? <SellerProductVideos /> : <Navigate to="/seller/products" replace />}
             />
             <Route path="settlements" element={<SellerSettlements />} />
             <Route path="*" element={<Navigate to="/seller/products" replace />} />
@@ -1154,7 +1144,7 @@ function AppContent() {
               path="videos"
               element={
                 <ProtectedRoute roles={['admin', 'founder']}>
-                  {appSettingsLoading ? null : productVideosEnabled ? <AdminProductVideos /> : <Navigate to="/admin" replace />}
+                  {appSettingsLoading ? <RoutePageSkeleton /> : productVideosEnabled ? <AdminProductVideos /> : <Navigate to="/admin" replace />}
                 </ProtectedRoute>
               }
             />
@@ -1441,8 +1431,7 @@ function AppContent() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </Suspense>
-          </motion.div>
-        </AnimatePresence>
+        </div>
       </main>
       {routeHierarchy.showFooter ? (
         <Suspense fallback={null}>

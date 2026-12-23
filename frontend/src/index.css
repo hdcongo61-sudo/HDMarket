@@ -3098,7 +3098,10 @@ body :where(.blur-2xl, .blur-3xl) {
 }
 .skip-to-content:focus { transform: translateY(0); }
 /* Footer pages already reserve space for fixed controls inside the footer. */
-#main-content[data-has-footer],
+#main-content[data-has-footer] {
+  padding-bottom: 0;
+}
+
 #main-content[data-has-footer] > .route-content > :is(main, div, section):not(.fixed, .absolute),
 #main-content[data-has-footer] > .route-content > :is(main, div, section) > .mx-auto:not(.fixed, .absolute, .sticky) {
   min-height: 0;

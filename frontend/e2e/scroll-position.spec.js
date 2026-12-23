@@ -78,3 +78,26 @@ test('Back waits for content taller than the first render', async ({ page }) => 
   await grow();
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(8500);
 });
+
+for (const width of [390, 1280]) {
+  test(`footer stays below the fold during a slow page load at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.route('**/api/**', route => route.fulfill({ json: {} }));
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route('**/src/pages/LegalPage.jsx*', async route => {
+      await gate;
+      await route.continue();
+    });
+    try {
+      await page.goto('/confidentialite', { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('#main-content [data-skeleton]')).toBeVisible();
+      const footer = page.locator('footer').last();
+      await expect(footer).toBeAttached();
+      expect(await footer.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(800);
+    } finally {
+      release();
+    }
+    await expect(page.locator('#mes-droits')).toBeAttached();
+  });
+}

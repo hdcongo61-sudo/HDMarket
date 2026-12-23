@@ -70,9 +70,10 @@ export default function ScrollToTop() {
     }
     const restore = () => {
       if (!pending) return;
-      // AnimatePresence keeps the old route mounted while the new one loads.
+      // Saved offsets and anchors need the destination content to be mounted.
       const marker = main?.querySelector('[data-scroll-entry]');
-      if (marker?.dataset.scrollEntry !== key || document.body.hasAttribute('data-hdmarket-modal-scroll-y')) return;
+      if (document.body.hasAttribute('data-hdmarket-modal-scroll-y')) return;
+      if ((anchor || saved > 0) && marker?.dataset.scrollEntry !== key) return;
       if (anchor && saved === undefined) {
         const target = document.getElementById(anchor);
         if (!target) return;
@@ -112,12 +113,15 @@ export default function ScrollToTop() {
       if (!pending || saved !== undefined) save(entry, lastY);
     };
     const onVisibility = () => { if (document.hidden) persist(); };
+    // A router link can replace a tall page before its last scroll event fires.
+    document.addEventListener('click', track, true);
     window.addEventListener('scroll', track, { passive: true });
     window.addEventListener('pagehide', persist);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       persist();
       finish();
+      document.removeEventListener('click', track, true);
       window.removeEventListener('scroll', track);
       window.removeEventListener('pagehide', persist);
       document.removeEventListener('visibilitychange', onVisibility);
