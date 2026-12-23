@@ -18,9 +18,53 @@ import GlobalErrorBoundary from './components/GlobalErrorBoundary';
 
 initErrorTracking();
 
+// The HTML launch screen is already visible while the app bundle loads.
+function LaunchHandoff() {
+  React.useEffect(() => {
+    const splash = document.getElementById('launch-screen');
+    const app = document.getElementById('root');
+    if (!splash) return;
+    const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+    let frame;
+    let timer;
+    const cancel = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+    const revealApp = () => {
+      splash.hidden = true;
+      app.inert = false;
+      splash.querySelector('.hd-boot-recovery').hidden = true;
+    };
+    const afterPaint = () => {
+      cancel();
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => { timer = setTimeout(revealApp, 800); });
+      });
+    };
+    const onVisibility = () => {
+      if (document.hidden && standalone) {
+        cancel();
+        splash.hidden = false;
+        app.inert = true;
+      } else if (!document.hidden && !splash.hidden) {
+        afterPaint();
+      }
+    };
+    afterPaint();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      cancel();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+  return null;
+}
+
 const root = createRoot(document.getElementById('root'));
 root.render(
   <React.StrictMode>
+    <LaunchHandoff />
     <GlobalErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>

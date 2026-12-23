@@ -53,6 +53,8 @@
     <link rel="manifest" href="%VITE_API_URL%/settings/manifest.webmanifest" />
     <title>HDMarket</title>
     <style>
+        #launch-screen { position: fixed; inset: 0; z-index: 2147483647; overflow: auto; background: white; }
+        #launch-screen:not([hidden]) + #root { visibility: hidden; }
         .hd-boot-shell {
           box-sizing: border-box;
           min-height: 100vh;
@@ -109,19 +111,10 @@
       </style>
   </head>
   <body>
-    <div id="root">
-      <style>
-        html,
-        body {
-          margin: 0;
-          min-height: 100%;
-          background: #fff8f1;
-        }
-
-      </style>
+    <div id="launch-screen">
       <div class="hd-boot-shell" aria-label="HDMarket">
         <div class="hd-boot-art" aria-hidden="true">
-          <img src="/images/market-launch.webp" width="640" height="800" alt="" />
+          <img fetchpriority="high" src="/images/market-launch.webp" width="640" height="800" alt="" />
           <p>Vos prochaines<br />trouvailles.</p>
         </div>
         <div class="hd-boot-card">
@@ -138,13 +131,14 @@
               var recovery = document.currentScript.previousElementSibling;
               recovery.querySelector('button').onclick = function () { window.location.reload(); };
               setTimeout(function () {
-                if (recovery.isConnected) recovery.hidden = false;
+                if (!document.getElementById('launch-screen').hidden) recovery.hidden = false;
               }, 10000);
             })();
           </script>
         </div>
       </div>
     </div>
+    <div id="root" inert></div>
     <noscript>HDMarket nécessite JavaScript pour fonctionner.</noscript>
     <script type="module" src="/src/main.jsx"></script>
   </body>

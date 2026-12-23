@@ -21,3 +21,23 @@ test('startup recovers without transition events and keeps a wordmark for a fail
   await expect(page.locator('.hdsplash')).toHaveCount(0);
   expect(await page.evaluate(() => window.splashDone)).toBe(1);
 });
+
+test('launch screen precedes the app even when opening a deep link', async ({ page }) => {
+  await page.route('**/api/**', route => route.fulfill({ json: {} }));
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/src/main.jsx*', async route => {
+    await gate;
+    await route.continue();
+  });
+  await page.goto('/confidentialite', { waitUntil: 'commit' });
+  try {
+    await expect(page.locator('#launch-screen')).toBeVisible();
+    await expect(page.locator('#root')).toBeHidden();
+  } finally {
+    release();
+  }
+  await expect(page.locator('#launch-screen')).toBeHidden({ timeout: 20000 });
+  await expect(page.locator('#mes-droits')).toBeVisible();
+  await expect(page.locator('#root')).not.toHaveAttribute('inert', '');
+});
