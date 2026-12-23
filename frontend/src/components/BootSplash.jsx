@@ -88,32 +88,25 @@ export default function BootSplash({
   if (gone) return null;
 
   return (
-    <>
-      <style dangerouslySetInnerHTML={{ __html: SPLASH_CSS }} />
-      <div
-        className={`hdsplash${leaving ? ' is-leaving' : ''}`}
-        onTransitionEnd={handleTransitionEnd}
-        role="status"
-        aria-label={`Chargement de ${label}`}
-      >
-        <div className="hdsplash-glow hdsplash-glow-one" />
-        <div className="hdsplash-glow hdsplash-glow-two" />
-
-        <div className="hdsplash-brand">
-          {resolvedLogo && loadedLogo === resolvedLogo ? (
-            <img className="hdsplash-logo" src={resolvedLogo} alt={label} onError={() => setLoadedLogo('')} />
-          ) : (
-            <span className="hdsplash-wordmark">{label}</span>
-          )}
+    <div
+      className={`hd-boot-shell hdsplash${leaving ? ' is-leaving' : ''}`}
+      onTransitionEnd={handleTransitionEnd}
+      role="status"
+      aria-label={`Chargement de ${label}`}
+    >
+      <div className="hd-boot-art" aria-hidden="true">
+          <img src="/images/market-launch.webp" width="640" height="800" alt="" />
+          <p>Vos prochaines<br />trouvailles.</p>
         </div>
-
-        <div className="hdsplash-progress" aria-hidden="true">
-          <span />
-          <span />
-          <span />
-        </div>
+      <div className="hd-boot-card">
+        {resolvedLogo && loadedLogo === resolvedLogo ? (
+          <img className="hdsplash-logo" src={resolvedLogo} alt={label} onError={() => setLoadedLogo('')} />
+        ) : (
+          <span className="hdsplash-wordmark">{label}</span>
+        )}
+        <p className="hd-boot-title">Chargement de {label}</p>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -122,21 +115,3 @@ const normalizeLogoSource = (value) => {
   if (!value || typeof value !== 'object') return '';
   return String(value.secure_url || value.url || value.src || '').trim();
 };
-
-const SPLASH_CSS = `
-.hdsplash{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#fffaf6;font-family:system-ui,-apple-system,sans-serif;transition:opacity .42s ease,visibility .42s ease}
-.hdsplash.is-leaving{opacity:0;visibility:hidden}
-.hdsplash-glow{position:absolute;border-radius:999px;pointer-events:none;background:rgba(232,93,0,.1);filter:blur(1px)}
-.hdsplash-glow-one{width:48vw;height:48vw;left:-15vw;top:-12vw;animation:hdsplash-float 7s ease-in-out infinite}
-.hdsplash-glow-two{width:58vw;height:58vw;right:-22vw;bottom:-20vw;animation:hdsplash-float 9s ease-in-out reverse infinite}
-.hdsplash-brand{position:relative;z-index:1;display:flex;min-height:150px;min-width:220px;align-items:center;justify-content:center}
-.hdsplash-logo{display:block;width:min(72vw,430px);height: min(42vh,300px);object-fit:contain;object-position:center}
-.hdsplash-wordmark{font-size:clamp(2rem,8vw,4.25rem);font-weight:900;letter-spacing:-.055em;color:#e85d00}
-.hdsplash-progress{position:absolute;bottom:max(8vh,48px);display:flex;gap:9px}
-.hdsplash-progress span{width:8px;height:8px;border-radius:999px;background:#e85d00;animation:hdsplash-dot 1s ease-in-out infinite}
-.hdsplash-progress span:nth-child(2){animation-delay:.15s}.hdsplash-progress span:nth-child(3){animation-delay:.3s}
-@keyframes hdsplash-dot{0%,80%,100%{opacity:.28;transform:translateY(0)}40%{opacity:1;transform:translateY(-8px)}}
-@keyframes hdsplash-float{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(24px) scale(1.05)}}
-@media(max-width:767px){.hdsplash-logo{width:min(66vw,280px);max-height:50vh}}
-@media(prefers-reduced-motion:reduce){.hdsplash *{animation:none!important}}
-`;
