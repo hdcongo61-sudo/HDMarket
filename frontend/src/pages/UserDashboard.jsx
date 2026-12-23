@@ -2,7 +2,7 @@ import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } 
 import { Link, useSearchParams } from 'react-router-dom';
 import { formatPriceWithStoredSettings } from "../utils/priceFormatter";
 import { ArrowDownIcon, ArrowDownTrayIcon, ArrowLeftIcon, ArrowPathIcon, ArrowRightIcon, ArrowTrendingUpIcon, ArrowUpIcon, ArrowsUpDownIcon, BoltIcon, CalendarDaysIcon, CalendarIcon, ChartBarIcon, CheckCircleIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, CubeIcon, DocumentTextIcon, ExclamationCircleIcon, ExclamationTriangleIcon, EyeIcon, FunnelIcon, ListBulletIcon, MagnifyingGlassIcon, PencilIcon, PhotoIcon, PlusIcon, PowerIcon, ShareIcon, ShieldCheckIcon, SparklesIcon, Square2StackIcon, Squares2X2Icon, StopIcon, TrashIcon, XCircleIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import api from '../services/api';
+import api, { isApiCanceledError } from '../services/api';
 import { useToast } from '../context/ToastContext';
 import AuthContext from '../context/AuthContext';
 import PaymentForm from '../components/PaymentForm';
@@ -237,6 +237,7 @@ export default function UserDashboard() {
         setCurrentPage(1);
       }
     } catch (e) {
+      if (isApiCanceledError(e) && !e.isTimeout) return;
       setError(e.response?.data?.message || e.message || 'Impossible de charger vos annonces.');
       showToast(e.response?.data?.message || e.message || 'Erreur de chargement', { variant: 'error' });
     } finally {
