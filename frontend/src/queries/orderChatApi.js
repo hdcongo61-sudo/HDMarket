@@ -6,10 +6,12 @@ export const startConversation = async ({ orderId, sellerId, productId } = {}) =
   return data;
 };
 
-export const fetchOrderConversations = async ({ page = 1, limit = 12, archived = false }) => {
+export const fetchOrderConversations = async ({ page = 1, limit = 12, archived = false, search = '', unread = false }) => {
   const params = new URLSearchParams();
   params.set('page', String(page));
   params.set('limit', String(limit));
+  if (search) params.set('search', search);
+  if (unread) params.set('unread', 'true');
   params.set('archived', archived ? 'true' : 'false');
   const { data } = await api.get(`/conversations?${params.toString()}`, {
     skipCache: true,

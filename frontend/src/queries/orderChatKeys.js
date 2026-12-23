@@ -10,6 +10,8 @@ export const orderChatKeys = {
     {
       page: Number(params.page || 1),
       limit: Number(params.limit || 12),
+      search: params.search || '',
+      unread: Boolean(params.unread),
       archived: Boolean(params.archived)
     }
   ],

@@ -9,6 +9,8 @@
  *    the old "fake draft order per product question" hack
  *    (orderController.js's createInquiryOrder, now unused going forward).
  */
+import Product from '../models/productModel.js';
+import { escapeChatSearch } from '../utils/chatSecurity.js';
 import Conversation from '../models/conversationModel.js';
 import Order from '../models/orderModel.js';
 import User from '../models/userModel.js';
@@ -172,7 +174,7 @@ const buildVisibilityQuery = async (userId) => {
   return { $or: [{ buyerId: userId }, { sellerId: { $in: sellerIds } }] };
 };
 
-export const listConversationsForUser = async ({ user, page = 1, limit = 20, archived = false }) => {
+export const listConversationsForUser = async ({ user, page = 1, limit = 20, archived = false, search = '', unreadIds = null }) => {
   const userId = user?.id || user?._id;
   const pageNumber = Math.max(1, Number(page) || 1);
   const pageSize = Math.max(1, Math.min(50, Number(limit) || 20));
@@ -185,9 +187,28 @@ export const listConversationsForUser = async ({ user, page = 1, limit = 20, arc
     archivedBy: archived ? userId : { $ne: userId }
   };
 
+  if (unreadIds) filter._id = { $in: unreadIds };
+  if (search) {
+    const pattern = new RegExp(escapeChatSearch(search), 'i');
+    const matchingRefs = async (field, model, criteria) => {
+      const ids = await Conversation.distinct(field, filter);
+      return model.distinct('_id', { _id: { $in: ids }, ...criteria });
+    };
+    const [buyers, sellers, products, orders] = await Promise.all([
+      matchingRefs('buyerId', User, { name: pattern }),
+      matchingRefs('sellerId', User, { $or: [{ shopName: pattern }, { name: pattern }] }),
+      matchingRefs('productId', Product, { title: pattern }),
+      matchingRefs('orderId', Order, { deliveryCode: pattern })
+    ]);
+    filter.$and = [...(filter.$and || []), { $or: [
+      { lastMessagePreview: pattern }, { buyerId: { $in: buyers } }, { sellerId: { $in: sellers } },
+      { productId: { $in: products } }, { orderId: { $in: orders } }
+    ] }];
+  }
+
   const [items, total] = await Promise.all([
     Conversation.find(filter)
-      .sort({ lastMessageAt: -1 })
+      .sort({ lastMessageAt: -1, _id: -1 })
       .skip((pageNumber - 1) * pageSize)
       .limit(pageSize)
       .populate('buyerId', 'name profileImage shopLogo')

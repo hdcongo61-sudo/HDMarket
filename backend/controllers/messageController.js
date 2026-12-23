@@ -527,14 +527,13 @@ export const getAllOrderConversations = asyncHandler(async (req, res) => {
   const { page = 1, limit = 20, archived = 'false' } = req.query;
   const showArchived = String(archived).toLowerCase() === 'true';
 
-  const { items, total, page: pageNumber, totalPages } = await listConversationsForUser({
-    user: req.user,
-    page,
-    limit,
-    archived: showArchived
-  });
-
   const { byConversation } = await syncOrderUnreadState(userId);
+  const { items, total, page: pageNumber, totalPages } = await listConversationsForUser({
+    user: req.user, page, limit, archived: showArchived,
+    search: typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 100) : '',
+    unreadIds: req.query.unread === 'true'
+      ? Object.keys(byConversation).filter(id => byConversation[id] > 0) : null
+  });
 
   const conversations = items.map((conversation) => {
     const buyer = conversation.buyerId;
@@ -556,6 +555,7 @@ export const getAllOrderConversations = asyncHandler(async (req, res) => {
       sellerName: seller?.name || seller?.shopName || null,
       sellerProfileImage: seller?.profileImage || seller?.shopLogo || '',
       productInfo: {
+        shopName: seller?.shopName || seller?.name || null,
         title: product?.title || null,
         image: Array.isArray(product?.images) ? product.images[0] : null,
         slug: product?.slug || null

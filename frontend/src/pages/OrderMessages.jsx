@@ -2,7 +2,7 @@ import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } 
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArchiveBoxArrowDownIcon, ArchiveBoxIcon, ArrowTurnUpLeftIcon, ChatBubbleLeftIcon, CubeIcon, LockClosedIcon, MagnifyingGlassIcon, TruckIcon, XCircleIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { ArchiveBoxArrowDownIcon, ArrowTurnUpLeftIcon, ChatBubbleLeftIcon, CubeIcon, MagnifyingGlassIcon, TruckIcon, XCircleIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import api from '../services/api';
 import storage from '../utils/storage';
 import AuthContext from '../context/AuthContext';
@@ -20,7 +20,7 @@ import { loadOfflineSnapshot, saveOfflineSnapshot } from '../utils/offlineSnapsh
 
 const ACTION_NOTES = {
   delivering: { icon: TruckIcon, label: 'En livraison' },
-  inquiry: { icon: ArrowTurnUpLeftIcon, label: 'En attente de votre réponse' },
+  inquiry: { icon: ArrowTurnUpLeftIcon, label: 'Question produit' },
   cancelled: { icon: XCircleIcon, label: 'Commande annulée' }
 };
 
@@ -37,6 +37,14 @@ export default function OrderMessages() {
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [delegation, setDelegation] = useState({ show: false, assignee: null, assistant: null, busy: false });
   const [searchQuery, setSearchQuery] = useState('');
+  const [search, setSearch] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setPage(1);
+      setSearch(searchQuery.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
   const [activeFilter, setActiveFilter] = useState('all'); // all, unread, archived
   const socketRef = useRef(null);
   const handledQueryOrderRef = useRef('');
@@ -45,8 +53,8 @@ export default function OrderMessages() {
   const { rapid3GActive, shouldUseOfflineSnapshot, offlineBannerText, rapid3GBannerText } =
     useNetworkProfile();
   const snapshotKey = useMemo(
-    () => ['order-messages', userScopeId || 'guest', activeFilter, page].join(':'),
-    [activeFilter, page, userScopeId]
+    () => ['order-messages', userScopeId || 'guest', activeFilter, search, page].join(':'),
+    [activeFilter, search, page, userScopeId]
   );
   const requestedConversationId = useMemo(() => {
     const params = new URLSearchParams(location.search);
@@ -58,17 +66,16 @@ export default function OrderMessages() {
     queryKey: orderChatKeys.conversations(userScopeId, {
       page,
       limit: PAGE_SIZE,
-      archived: activeFilter === 'archived'
+      search, unread: activeFilter === 'unread', archived: activeFilter === 'archived'
     }),
     enabled: Boolean(userScopeId),
     queryFn: () =>
       fetchOrderConversations({
         page,
         limit: PAGE_SIZE,
-        archived: activeFilter === 'archived'
+        search, unread: activeFilter === 'unread', archived: activeFilter === 'archived'
       }),
-    staleTime: 20 * 1000,
-    placeholderData: (previousData) => previousData
+    staleTime: 20 * 1000
   });
 
   const unreadQuery = useQuery({
@@ -117,6 +124,7 @@ export default function OrderMessages() {
   }, [conversationsQuery.error]);
 
   useEffect(() => {
+    setOfflineSnapshotActive(false);
     if (!conversationsQuery.error || !shouldUseOfflineSnapshot) return;
     let cancelled = false;
     loadOfflineSnapshot(snapshotKey).then((snapshot) => {
@@ -134,7 +142,7 @@ export default function OrderMessages() {
 
   useEffect(() => {
     if (shouldUseOfflineSnapshot) return;
-    if (!Array.isArray(conversations)) return;
+    if (!conversationsQuery.isSuccess) return;
     saveOfflineSnapshot(snapshotKey, {
       items: conversations,
       total: Number(meta.total || 0),
@@ -142,7 +150,7 @@ export default function OrderMessages() {
       totalUnread: Number(totalUnread || 0)
     });
     setOfflineSnapshotActive(false);
-  }, [conversations, meta.total, meta.totalPages, shouldUseOfflineSnapshot, snapshotKey, totalUnread]);
+  }, [conversationsQuery.isSuccess, conversations, meta.total, meta.totalPages, shouldUseOfflineSnapshot, snapshotKey, totalUnread]);
 
   const archiveConversationMutation = useMutation({
     mutationFn: async (conversationId) => {
@@ -313,33 +321,17 @@ export default function OrderMessages() {
     return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
   };
 
-  const filteredConversations = effectiveConversations.filter((conv) => {
-    // Filter by search query
-    if (searchQuery.trim()) {
-      const query = searchQuery.toLowerCase();
-      const matchesSearch =
-        conv.productInfo?.title?.toLowerCase().includes(query) ||
-        conv.productInfo?.shopName?.toLowerCase().includes(query) ||
-        conv.latestMessage?.text?.toLowerCase().includes(query) ||
-        conv.orderCode?.toLowerCase().includes(query);
-      if (!matchesSearch) return false;
-    }
-
-    // Filter by type
-    if (activeFilter === 'unread' && (!conv.unreadCount || conv.unreadCount === 0)) {
-      return false;
-    }
-
-    return true;
-  });
-
   const buildOrderFromConversation = useCallback((conv) => {
     const customerId = conv.customerId?._id ?? conv.customerId;
     return {
       _id: conv.orderId != null ? String(conv.orderId) : conv.orderId,
       conversationId: conv.conversationId,
-      items: [{ snapshot: conv.productInfo }],
-      customer: customerId != null ? { _id: String(customerId) } : undefined,
+      items: [{ snapshot: {
+        ...conv.productInfo,
+        shopId: conv.sellerId?._id ?? conv.sellerId,
+        shopName: conv.productInfo?.shopName || conv.sellerName
+      } }],
+      customer: customerId != null ? { _id: String(customerId), name: conv.customerName } : undefined,
       status: conv.status,
       deliveryCode: conv.orderCode
     };
@@ -355,7 +347,7 @@ export default function OrderMessages() {
   const handleArchive = async (conversationId) => {
     if (!conversationId) return;
     setError('');
-    await archiveConversationMutation.mutateAsync(conversationId).catch(() => {});
+    try { await archiveConversationMutation.mutateAsync(conversationId); } catch { return; }
     setSelectedOrder(null);
   };
 
@@ -363,7 +355,7 @@ export default function OrderMessages() {
     if (!conversationId) return;
     e?.stopPropagation();
     setError('');
-    await unarchiveConversationMutation.mutateAsync(conversationId).catch(() => {});
+    try { await unarchiveConversationMutation.mutateAsync(conversationId); } catch { return; }
     setActiveFilter('all');
     setPage(1);
   };
@@ -371,7 +363,7 @@ export default function OrderMessages() {
   const handleDelete = async (conversationId) => {
     if (!conversationId) return;
     setError('');
-    await deleteConversationMutation.mutateAsync(conversationId).catch(() => {});
+    try { await deleteConversationMutation.mutateAsync(conversationId); } catch { return; }
     setSelectedOrder(null);
   };
 
@@ -521,6 +513,8 @@ export default function OrderMessages() {
         const conversationId = String(payload?.conversationId || '');
         if (!conversationId) return;
         const latestMessage = payload?.message || null;
+        // Search membership, unread counts and page boundaries can all change.
+        queryClient.invalidateQueries({ queryKey: orderChatKeys.conversationsRoot(userScopeId) });
         queryClient.setQueriesData(
           { queryKey: orderChatKeys.conversationsRoot(userScopeId) },
           (old) => {
@@ -538,7 +532,7 @@ export default function OrderMessages() {
                     latestMessage: latestMessage
                       ? {
                           _id: latestMessage._id,
-                          text: latestMessage.text,
+                          text: latestMessage.text || (latestMessage.voiceMessage?.url ? 'Message vocal' : latestMessage.attachments?.[0]?.filename || 'Message'),
                           sender: latestMessage.sender,
                           createdAt: latestMessage.createdAt
                         }
@@ -571,7 +565,7 @@ export default function OrderMessages() {
 
   const inquiryLoading = startConversationMutation.isPending;
 
-  if ((loading && effectiveConversations.length === 0 && !offlineSnapshotActive) || inquiryLoading) {
+  if (inquiryLoading) {
     return (
       <div className="hd-order-flow relative min-h-screen bg-[#f6f3ee] text-slate-950 dark:bg-neutral-950 dark:text-white">
         {inquiryLoading && (
@@ -592,21 +586,12 @@ export default function OrderMessages() {
             </ModalBody>
           </BaseModal>
         )}
-        {loading && conversations.length === 0 && !inquiryLoading && (
-          <div className="max-w-6xl mx-auto px-4 py-8">
-            <div className="flex items-center justify-center h-96">
-              <div className="text-center">
-                <div className="mx-auto mb-4 h-16 w-16 animate-spin rounded-full border-4 border-gray-200 border-t-[#e85d00]" />
-                <p className="font-semibold text-slate-600 dark:text-gray-400">Chargement des conversations...</p>
-              </div>
-            </div>
-          </div>
-        )}
+
       </div>
     );
   }
 
-  const emptyState = searchQuery
+  const emptyState = search
     ? {
         title: 'Aucun résultat',
         text: 'Aucune conversation ne correspond à votre recherche.'
@@ -634,34 +619,20 @@ export default function OrderMessages() {
             <h1 className="text-[28px] font-black leading-none tracking-[-0.03em] text-[#141210] dark:text-white">
               Messagerie
             </h1>
-            <button
-              type="button"
-              onClick={() => {
-                setPage(1);
-                setActiveFilter(activeFilter === 'archived' ? 'all' : 'archived');
-              }}
-              className={`flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#57534e] ring-1 transition hover:text-[#e85d00] dark:bg-neutral-900 dark:text-neutral-300 ${
-                activeFilter === 'archived'
-                  ? 'ring-[#e85d00] text-[#e85d00]'
-                  : 'ring-[#e7dfd5] dark:ring-neutral-800'
-              }`}
-              aria-label={activeFilter === 'archived' ? 'Afficher toutes les conversations' : 'Afficher les conversations archivées'}
-              title="Conversations archivées"
-            >
-              <ArchiveBoxIcon className="h-[19px] w-[19px]" />
-            </button>
+
           </div>
           <p className="mt-1 text-sm font-medium text-[#78716c] dark:text-neutral-400">
             {effectiveTotalUnread > 0
-              ? `${effectiveTotalUnread} message${effectiveTotalUnread > 1 ? 's' : ''} en attente de vous`
+              ? `${effectiveTotalUnread} message${effectiveTotalUnread > 1 ? 's non lus' : ' non lu'}`
               : `${effectiveMeta.total} conversation${effectiveMeta.total !== 1 ? 's' : ''}`}
           </p>
 
           <div className="relative mt-3.5">
             <MagnifyingGlassIcon className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#a8a29e]" />
             <input
+              aria-label="Rechercher une conversation" maxLength={100}
               type="search"
-              placeholder="Rechercher un produit, une boutique…"
+              placeholder="Rechercher un contact, un produit, un message…"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               className="h-11 w-full rounded-[14px] border-0 bg-white py-2 pl-[42px] pr-10 text-[15px] font-medium text-[#141210] placeholder:text-[#a8a29e] ring-1 ring-[#e7dfd5] transition focus:outline-none focus:ring-2 focus:ring-[#e85d00]/25 dark:bg-neutral-900 dark:text-white dark:ring-neutral-800"
@@ -678,7 +649,7 @@ export default function OrderMessages() {
             )}
           </div>
 
-          <div className="mt-3 inline-flex max-w-full overflow-x-auto rounded-xl bg-[#ece5db] p-[3px] [scrollbar-width:none] dark:bg-neutral-800 [&::-webkit-scrollbar]:hidden">
+          <div className="mt-3 grid grid-cols-3 rounded-xl bg-[#ece5db] p-[3px] [scrollbar-width:none] dark:bg-neutral-800 [&::-webkit-scrollbar]:hidden">
             {[
               { value: 'all', label: 'Tous' },
               {
@@ -689,12 +660,13 @@ export default function OrderMessages() {
             ].map((filter) => (
               <button
                 key={filter.value}
+                aria-pressed={activeFilter === filter.value}
                 type="button"
                 onClick={() => {
                   setPage(1);
                   setActiveFilter(filter.value);
                 }}
-                className={`shrink-0 rounded-[9px] px-4 py-[7px] text-sm transition ${
+                className={`min-h-11 rounded-[9px] px-2 py-2 text-sm transition ${
                   activeFilter === filter.value
                     ? 'bg-white font-bold text-[#141210] shadow-sm dark:bg-neutral-700 dark:text-white'
                     : 'font-semibold text-[#78716c] hover:text-[#141210] dark:text-neutral-400 dark:hover:text-white'
@@ -738,7 +710,9 @@ export default function OrderMessages() {
 
         <main className="flex min-h-0 flex-1 flex-col">
           <div className="flex flex-1 flex-col overflow-hidden rounded-[20px] bg-white shadow-sm ring-1 ring-[#ece5db] dark:bg-neutral-900 dark:ring-neutral-800">
-            {filteredConversations.length === 0 ? (
+            {loading && !offlineSnapshotActive ? (
+              <p role="status" className="p-6 text-sm text-stone-500">Chargement des conversations…</p>
+            ) : error && !offlineSnapshotActive && !effectiveConversations.length ? null : effectiveConversations.length === 0 ? (
               <div className="flex min-h-[460px] flex-1 flex-col items-center justify-center px-10 pb-20 text-center">
                 <div className="flex h-16 w-16 items-center justify-center rounded-[20px] bg-white text-[#e85d00] ring-1 ring-[#ece5db] dark:bg-neutral-800 dark:ring-neutral-700">
                   <ChatBubbleLeftIcon className="h-[30px] w-[30px]" />
@@ -778,14 +752,11 @@ export default function OrderMessages() {
                     Voir toutes les conversations
                   </button>
                 )}
-                <p className="mt-[26px] flex items-center gap-1.5 text-xs font-medium text-[#a8a29e]">
-                  <LockClosedIcon className="h-[13px] w-[13px]" />
-                  Messages chiffrés
-                </p>
+
               </div>
             ) : (
               <div>
-            {filteredConversations.map((conversation) => {
+            {effectiveConversations.map((conversation) => {
               const displayStatus = conversation.isInquiry ? 'inquiry' : conversation.status;
               const actionNote = ACTION_NOTES[displayStatus] || null;
               const ActionNoteIcon = actionNote?.icon;
@@ -793,17 +764,19 @@ export default function OrderMessages() {
 
               // Determine if user is customer or seller for display
               const isAdmin = user?.role === 'admin' || user?.role === 'founder' || user?.role === 'manager';
-              const isCustomer = conversation.customerId && String(conversation.customerId) === String(user?._id);
-              const isSeller = conversation.sellerId && String(conversation.sellerId) === String(user?._id);
+              const isCustomer = conversation.customerId && String(conversation.customerId) === String(userScopeId);
+              const isSeller = conversation.sellerId && String(conversation.sellerId) === String(userScopeId);
 
               // Client/partner name: show customer name for seller/admin, shop name for customer
-              let partnerName = conversation.productInfo?.shopName || 'Vendeur';
-              if (isAdmin || isSeller) {
+              let partnerName = conversation.productInfo?.shopName || conversation.sellerName || 'Vendeur';
+              if (isSeller || (isAdmin && !isCustomer)) {
                 partnerName = conversation.customerName || 'Client';
               } else if (isCustomer) {
-                partnerName = conversation.productInfo?.shopName || 'Vendeur';
+                partnerName = conversation.productInfo?.shopName || conversation.sellerName || 'Vendeur';
               }
 
+              const partnerImage = isSeller || (isAdmin && !isCustomer)
+                ? conversation.customerProfileImage : conversation.sellerProfileImage;
               const isSelected =
                 selectedOrder && String(selectedOrder.conversationId) === String(conversation.conversationId);
 
@@ -813,21 +786,11 @@ export default function OrderMessages() {
                   role="button"
                   tabIndex={0}
                   onClick={() => openConversation(conversation)}
-                  onKeyDown={(e) => e.key === 'Enter' && openConversation(conversation)}
+                  onKeyDown={e => { if (e.target === e.currentTarget && ['Enter', ' '].includes(e.key)) { e.preventDefault(); openConversation(conversation); } }}
                   className={`group flex cursor-pointer items-start gap-3 border-b border-[#f4efe8] px-4 py-3.5 outline-none transition last:border-b-0 hover:bg-[#fffaf3] focus-visible:bg-[#fffaf3] dark:border-neutral-800 dark:hover:bg-neutral-800 ${isSelected ? 'bg-[#fffaf3] dark:bg-neutral-800' : ''}`}
                 >
-                    <div className="shrink-0">
-                      {conversation.productInfo?.image ? (
-                        <img
-                          src={conversation.productInfo.image}
-                          alt=""
-                          className="h-[46px] w-[46px] rounded-[14px] object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-[46px] w-[46px] items-center justify-center rounded-[14px] bg-[#f6f3ee] dark:bg-neutral-800">
-                          <CubeIcon className="h-5 w-5 text-[#e85d00]" />
-                        </div>
-                      )}
+                    <div className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-full bg-orange-50 text-lg font-bold text-orange-800">
+                      {partnerImage ? <img src={partnerImage} alt="" loading="lazy" className="h-full w-full object-cover" /> : partnerName.charAt(0).toUpperCase()}
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline gap-2">
@@ -839,11 +802,11 @@ export default function OrderMessages() {
                         </time>
                       </div>
                       <p className="mt-0.5 truncate text-[13px] font-medium text-[#78716c] dark:text-neutral-400">
-                        {conversation.productInfo?.title || 'Produit'}
+                        {conversation.productInfo?.title || conversation.orderCode || 'Discussion boutique'}
                       </p>
                       {conversation.latestMessage ? (
                         <p className={`mt-1 truncate text-sm ${hasUnread ? 'font-semibold text-[#3f3a34] dark:text-neutral-200' : 'font-medium text-[#8a8378] dark:text-neutral-400'}`}>
-                          {conversation.latestMessage.text}
+                          {conversation.latestMessage.text || 'Pièce jointe'}
                         </p>
                       ) : (
                         <p className="mt-1 truncate text-sm font-medium italic text-[#a8a29e]">Aucun message</p>
@@ -865,7 +828,7 @@ export default function OrderMessages() {
                         </button>
                       )}
                     </div>
-                    {hasUnread && <span className="mt-2 h-[9px] w-[9px] shrink-0 rounded-full bg-[#e85d00]" aria-label="Non lu" />}
+                    {hasUnread && <span className="mt-1 grid min-h-5 min-w-5 shrink-0 place-items-center rounded-full bg-orange-700 px-1 text-xs font-bold text-white" aria-label={conversation.unreadCount + ' messages non lus'}>{Math.min(99, conversation.unreadCount)}{conversation.unreadCount > 99 && '+'}</span>}
                 </div>
               );
             })}
@@ -874,7 +837,7 @@ export default function OrderMessages() {
           </div>
         </main>
 
-        {filteredConversations.length > 0 && effectiveMeta.totalPages > 1 && (
+        {(effectiveMeta.totalPages > 1 || page > 1) && (
           <div className="mt-4 flex items-center justify-between gap-3 px-1">
             <p className="text-sm font-medium text-[#78716c] dark:text-neutral-400">
               Page <span className="font-semibold text-slate-900 dark:text-white">{page}</span> sur{' '}
