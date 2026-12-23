@@ -53,3 +53,27 @@ test('upload optimization preserves proportions and transparent cutouts', async 
   });
   expect(result).toEqual([1200, 1600, 0, 255]);
 });
+
+test('starting price and currency fit together in a narrow catalog card', async ({ page }) => {
+  const item = {
+    _id: '1'.repeat(24), title: 'Commode', price: 250000,
+    attributes: [{ name: 'Modèle', type: 'select', options: ['Base'], optionImages: { base: 0 }, optionPrices: { base: 250000 } }],
+    user: { _id: 'a'.repeat(24), name: 'Boutique' }
+  };
+  await page.route('**/api/**', route => route.fulfill({
+    json: new URL(route.request().url()).pathname.endsWith('/products/public') ? { items: [item] } : {}
+  }));
+  await page.goto('/products', { waitUntil: 'domcontentloaded' });
+  for (const width of [320, 390, 1024]) {
+    await page.setViewportSize({ width, height: 844 });
+    const label = page.locator('.hd-product-price small').first();
+    await expect(label).toHaveText('À partir de');
+    expect(await label.evaluate(el => {
+      const group = el.parentElement;
+      const row = group.parentElement.parentElement;
+      return getComputedStyle(group).whiteSpace === 'nowrap' &&
+        group.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1 &&
+        group.textContent.replace(/\s/g, '') === 'Àpartirde250000FCFA';
+    })).toBe(true);
+  }
+});

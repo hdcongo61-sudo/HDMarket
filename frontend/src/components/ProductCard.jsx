@@ -337,7 +337,15 @@ function ProductCard({
         (p?.deliveryFeeEnabled === false || (typeof p?.deliveryFee === 'number' && p.deliveryFee === 0)))
   );
   const discountedPrice = formatPrice(cardPricing.currentPrice);
-  const priceDisplay = String(discountedPrice).split(/(FCFA|XAF|XOF)/g).map((part, index) => /^(FCFA|XAF|XOF)$/.test(part) ? <span key={index} className="text-[0.6em] font-bold">{part}</span> : part);
+  const formattedParts = String(discountedPrice).split(/(FCFA|XAF|XOF)/g).map((part, index) => /^(FCFA|XAF|XOF)$/.test(part) ? <span key={index} className="text-[0.6em] font-bold">{part}</span> : part);
+  // Reserve more room for longer amounts and the optional starting-price label.
+  const priceWidthEm = String(discountedPrice).length * 0.65 + (cardPricing.hasVariantPrice ? 3.5 : 0);
+  const priceDisplay = (
+    <span className="inline-block whitespace-nowrap" style={{ fontSize: `min(1em, calc(100cqi / ${priceWidthEm}))` }}>
+      {cardPricing.hasVariantPrice && <small className="font-medium">À partir de </small>}
+      {formattedParts}
+    </span>
+  );
   const originalPrice = cardPricing.originalPrice
     ? formatPrice(cardPricing.originalPrice)
     : null;
@@ -844,9 +852,9 @@ function ProductCard({
               </div>
               {(!useHomeFeed || singleColumn) && previewButton}
             </div>
-            <div className={`flex flex-wrap items-baseline gap-1.5 ${singleColumn ? 'order-first [overflow-wrap:anywhere]' : useHomeFeed ? 'hd-feed-pricing' : useCommerceMobileCard ? '-mt-0.5' : ''}`}>
+            <div className={`[container-type:inline-size] flex flex-wrap items-baseline gap-1.5 ${singleColumn ? 'order-first [overflow-wrap:anywhere]' : useHomeFeed ? 'hd-feed-pricing' : useCommerceMobileCard ? '-mt-0.5' : ''}`}>
               <span className={`${singleColumn ? 'text-2xl leading-tight' : useHomeFeed ? 'text-[20px] leading-tight tracking-[-0.02em]' : useCommerceMobileCard ? 'text-[18px] leading-tight' : priceClass} hd-product-price font-black tracking-tight text-[#e85d00] dark:text-orange-400`}>
-                {cardPricing.hasVariantPrice && <small className="mr-1 font-medium">À partir de</small>}{priceDisplay}
+                {priceDisplay}
               </span>
               {originalPrice && !isShopProfileCompact && (!useCommerceMobileCard || useHomeFeed) ? (
                 <span className="text-xs font-medium text-stone-500 line-through dark:text-neutral-400">{originalPrice}</span>
@@ -1402,9 +1410,9 @@ function ProductCard({
         </h3>
 
         {/* Prix avec réduction */}
-        <div className={`flex items-baseline flex-wrap ${isShopProfileCompact ? 'gap-0.5' : useCompactMobile ? 'gap-1' : 'gap-1.5 sm:gap-2'}`}>
+        <div className={`[container-type:inline-size] flex items-baseline flex-wrap ${isShopProfileCompact ? 'gap-0.5' : useCompactMobile ? 'gap-1' : 'gap-1.5 sm:gap-2'}`}>
           <span className={`${isShopProfileCompact ? 'text-[17px]' : useCompactMobile ? 'text-[18px]' : 'text-lg sm:text-xl'} font-black text-[#e85d00] dark:text-orange-400`}>
-            {cardPricing.hasVariantPrice && <small className="mr-1 font-medium">À partir de</small>}{priceDisplay}
+            {priceDisplay}
           </span>
           {originalPrice && (
             <span className="text-[10px] sm:text-xs text-gray-400 line-through">{originalPrice}</span>
