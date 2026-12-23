@@ -126,32 +126,7 @@
         </div>
         <div class="hd-boot-card">
           <div class="hd-boot-logo">
-            <img src="/favicon.svg" alt="" />
-            <script>
-              // Same idea as the favicon swap above, for the boot-screen logo:
-              // uses the brand logo cached by src/hooks/useAppBrandLogo.js from
-              // a previous visit so returning users see the real logo
-              // immediately instead of the generic placeholder while the app
-              // takes its time to load.
-              (function () {
-                try {
-                  var cached = JSON.parse(localStorage.getItem('hdmarket:brand-logos') || 'null');
-                  if (!cached) return;
-                  var isMobile = window.innerWidth < 768;
-                  var src = isMobile ? cached.mobile || cached.desktop : cached.desktop || cached.mobile;
-                  var img = document.currentScript.previousElementSibling;
-                  if (src && img && img.tagName === 'IMG') {
-                    img.onerror = function () {
-                      img.onerror = null;
-                      img.src = '/favicon.svg';
-                    };
-                    img.src = src;
-                  }
-                } catch (e) {
-                  /* ignore — static placeholder stays in place */
-                }
-              })();
-            </script>
+            <img src="/icons/launch-app-icon.png" alt="" />
           </div>
           <p class="hd-boot-title" role="status">Chargement de HDMarket</p>
           <div class="hd-boot-recovery" hidden>

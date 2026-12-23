@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
  * of falling back to an obsolete bundled mark.
  */
 export default function BootSplash({
-  logoSrc = '',
+  logoSrc = '/icons/launch-app-icon.png',
   label = 'HDMarket',
   onDone,
   minDuration = 2400,
