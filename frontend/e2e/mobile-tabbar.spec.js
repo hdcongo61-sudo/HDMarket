@@ -32,6 +32,8 @@ test('Panier toggles without replacing the page behind it', async ({ page }) => 
   await content.evaluate(el => { el.dataset.cartTest = 'mounted'; });
   await tab.click();
   await expect(tab).toHaveAttribute('aria-expanded', 'true');
+  await expect(tab).toHaveAccessibleName('Fermer le panier');
+  await expect(tab.getByText('Fermer le panier')).toHaveClass(/sr-only/);
   const close = page.getByRole('button', { name: 'Fermer le panier' });
   await expect(close).toBeVisible();
   await tab.click();

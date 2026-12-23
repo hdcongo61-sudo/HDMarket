@@ -3792,7 +3792,7 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
                           className="relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700/60 transition-colors"
                         >
                           <CartIcon className="text-gray-500 dark:text-gray-400 shrink-0 h-[18px] w-[18px]" />
-                          <span className="text-sm font-medium">{cartLabel}</span>
+                          <span className={cartActive ? "sr-only" : "text-sm font-medium"}>{cartLabel}</span>
                           {!cartActive && cartCount > 0 && (
                             <span className="ml-auto bg-neutral-800 text-white text-xs font-bold px-2 py-0.5 rounded-full min-w-[22px] text-center">
                               {cartCount}
@@ -4276,7 +4276,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                 className="relative flex min-h-12 items-center justify-center gap-2 px-2 py-3 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 font-medium hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
               >
                 <CartIcon className="h-5 w-5" />
-                {cartLabel}
+                <span className={cartActive ? "sr-only" : undefined}>{cartLabel}</span>
                 {!cartActive && cartCount > 0 && (
                   <span className="ml-auto bg-black text-white text-xs font-bold px-2 py-1 rounded-full">
                     {cartCount}
@@ -5090,7 +5090,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                           fill={item.id === 'favorites' && navIsActive ? 'currentColor' : 'none'}
                         />
                       </div>
-                      <span className={`text-xs leading-4 transition ${navIsActive ? 'font-extrabold text-[#c2410c]' : 'font-semibold'}`}>
+                      <span className={item.id === 'cart' && cartActive ? 'sr-only' : `text-xs leading-4 transition ${navIsActive ? 'font-extrabold text-[#c2410c]' : 'font-semibold'}`}>
                         {item.label}
                       </span>
                       {badge > 0 && (
@@ -5203,7 +5203,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                                 </span>
                               )}
                             </div>
-                            <span className={`text-[10px] font-medium transition-all truncate w-full text-center ${navIsActive ? 'text-neutral-900 dark:text-neutral-300' : ''}`}>
+                            <span className={item.id === 'cart' && cartActive ? 'sr-only' : `text-[10px] font-medium transition-all truncate w-full text-center ${navIsActive ? 'text-neutral-900 dark:text-neutral-300' : ''}`}>
                               {item.label}
                             </span>
                             {navIsActive && (
