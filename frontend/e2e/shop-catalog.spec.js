@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 
 test('shop catalog uses server totals and searches beyond the initial page', async ({ page }) => {
   test.setTimeout(90000);
@@ -51,6 +52,24 @@ test('shop catalog uses server totals and searches beyond the initial page', asy
   await expect(page.getByText('Aperçu client')).toHaveCount(0);
   await page.getByLabel('Code QR de la boutique', { exact: true }).first().click();
   await expect(page.getByText('Télécharger le code QR')).toBeVisible();
+  const qrDialog = page.getByRole('dialog');
+  await expect(qrDialog.getByRole('img', { name: 'Carte QR imprimable de Maison' })).toBeVisible();
+  await expect(qrDialog.getByRole('link', { name: /http.*shop\/test-store/ })).toBeVisible();
+
+  const pngPromise = page.waitForEvent('download');
+  await qrDialog.getByRole('link', { name: 'Télécharger la carte (PNG)' }).click();
+  const pngDownload = await pngPromise;
+  expect(pngDownload.suggestedFilename()).toBe('hdmarket-test-store-carte.png');
+  const png = await readFile(await pngDownload.path());
+  expect(png.readUInt32BE(16)).toBe(1240);
+  expect(png.readUInt32BE(20)).toBe(1748);
+
+  const pdfPromise = page.waitForEvent('download');
+  await qrDialog.getByRole('button', { name: 'Télécharger la carte A6 (PDF)' }).click();
+  const pdfDownload = await pdfPromise;
+  expect(pdfDownload.suggestedFilename()).toBe('hdmarket-test-store-carte-A6.pdf');
+  const pdf = await readFile(await pdfDownload.path());
+  expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
   await page.keyboard.press('Escape');
   await expect(grid.getByText('Article 1').first()).toBeVisible();
   expect(requests.some(request => request.page === '2')).toBe(false);
