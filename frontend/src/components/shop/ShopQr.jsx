@@ -9,7 +9,7 @@ export default function ShopQr({ shop }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [pdfBusy, setPdfBusy] = useState(false);
-  const details = buildShopQrDetails(shop, window.location.origin);
+  const details = buildShopQrDetails(shop);
   const prepared = images?.url === details?.url && images?.name === details?.name ? images : null;
 
   async function show() {

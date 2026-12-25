@@ -54,7 +54,7 @@ test('shop catalog uses server totals and searches beyond the initial page', asy
   await expect(page.getByText('Télécharger le code QR')).toBeVisible();
   const qrDialog = page.getByRole('dialog');
   await expect(qrDialog.getByRole('img', { name: 'Carte QR imprimable de Maison' })).toBeVisible();
-  await expect(qrDialog.getByRole('link', { name: /http.*shop\/test-store/ })).toBeVisible();
+  await expect(qrDialog.getByRole('link', { name: 'https://www.hdmarket.store/shop/test-store' })).toHaveAttribute('href', 'https://www.hdmarket.store/shop/test-store');
 
   const pngPromise = page.waitForEvent('download');
   await qrDialog.getByRole('link', { name: 'Télécharger la carte (PNG)' }).click();
