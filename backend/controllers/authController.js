@@ -735,7 +735,7 @@ export const sendRegisterPhoneCode = asyncHandler(async (req, res) => {
   const phoneCandidates = accountPhoneCandidates(phone, countryContext.country.phoneCode);
   const phoneTaken = await User.findOne({ phone: { $in: phoneCandidates } });
   if (phoneTaken) {
-    return res.status(400).json({ message: 'Téléphone déjà utilisé' });
+    return res.status(409).json({ code: 'PHONE_ALREADY_USED', message: 'Téléphone déjà utilisé' });
   }
   const blacklistedPhone = await PhoneBlacklist.exists({
     isActive: true,

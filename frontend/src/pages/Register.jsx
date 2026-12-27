@@ -196,10 +196,22 @@ export default function Register() {
   useEffect(() => {
     if (!selectedCountry?.name) return;
     setForm((previous) => ({ ...previous, country: selectedCountry.name }));
+  }, [selectedCountry?.name]);
+
+  // Ignore responses for an earlier phone/country, including after navigation.
+  const otpAttempt = useRef(0);
+  useEffect(() => {
     setProof(null);
     setCodeSent(false);
     setVerificationCode('');
-  }, [selectedCountry?.id, selectedCountry?._id, selectedCountry?.name]);
+    setCodeError('');
+    setCodeMessage('');
+    setResendIn(0);
+    setCodeSending(false);
+    setCodeVerifying(false);
+    lastOtpAttemptRef.current = '';
+    return () => { otpAttempt.current += 1; };
+  }, [form.phone, selectedCountry?.id, selectedCountry?._id]);
 
   useEffect(() => {
     storage.get(REFERRAL_CODE_STORAGE_KEY).then((value) => {
@@ -309,8 +321,9 @@ export default function Register() {
   }, [successPayload]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sendPhoneOtp = async () => {
-    if (!authAvailability.email.registration) return;
-    if (!form.phone.trim()) return;
+    if (!authAvailability.email.registration || !smsVerificationRequired || providerAuth) return;
+    if (!form.phone.trim() || codeSending || codeVerifying || resendIn > 0) return;
+    const attempt = otpAttempt.current;
     setCodeSending(true);
     setCodeError('');
     setCodeMessage('');
@@ -320,6 +333,7 @@ export default function Register() {
       // below — without it, a backend failure also raises the raw internal
       // error text as a global toast (e.g. leaking unconfigured env names).
       await api.post('/auth/register/phone/send-code', { phone: form.phone, countryId: selectedCountry?.id || selectedCountry?._id }, { silentGlobalError: true });
+      if (attempt !== otpAttempt.current) return;
       setCodeSent(true);
       setVerificationCode('');
       setResendIn(30);
@@ -327,15 +341,16 @@ export default function Register() {
       setProof(null);
       setCodeMessage(copy.codeSentMessage);
     } catch (requestError) {
-      setCodeError(mapRegisterErrorMessage(requestError, isFrench));
+      if (attempt === otpAttempt.current) setCodeError(mapRegisterErrorMessage(requestError, isFrench));
     } finally {
-      setCodeSending(false);
+      if (attempt === otpAttempt.current) setCodeSending(false);
     }
   };
 
   const verifyPhoneOtp = async () => {
     if (verificationCode.length !== 6 || codeVerifying || phoneVerified) return;
     if (lastOtpAttemptRef.current === verificationCode) return;
+    const attempt = otpAttempt.current;
     lastOtpAttemptRef.current = verificationCode;
     setCodeVerifying(true);
     setCodeError('');
@@ -346,15 +361,17 @@ export default function Register() {
         { phone: form.phone, verificationCode, countryId: selectedCountry?.id || selectedCountry?._id },
         { silentGlobalError: true }
       );
+      if (attempt !== otpAttempt.current) return;
       if (!data?.registrationProof) throw new Error('Missing registration proof');
       setProof({ token: data.registrationProof, phone: form.phone, country: selectedCountry?.id || selectedCountry?._id });
       setCodeMessage(copy.phoneVerifiedMessage);
     } catch (requestError) {
+      if (attempt !== otpAttempt.current) return;
       setProof(null);
       lastOtpAttemptRef.current = '';
       setCodeError(mapRegisterErrorMessage(requestError, isFrench));
     } finally {
-      setCodeVerifying(false);
+      if (attempt === otpAttempt.current) setCodeVerifying(false);
     }
   };
 
@@ -546,7 +563,17 @@ export default function Register() {
       showToast(copy.welcomeToast, { variant: 'success' });
       if (referralCode) storage.remove(REFERRAL_CODE_STORAGE_KEY);
     } catch (requestError) {
-      if (requestError?.response?.data?.code === 'PHONE_NOT_VERIFIED') {
+      const code = requestError?.response?.data?.code;
+      if (code === 'PHONE_ALREADY_USED') {
+        setStep(1);
+        setProof(null);
+        setCodeSent(false);
+        setVerificationCode('');
+        setCodeMessage('');
+        setFormError(mapRegisterErrorMessage(requestError, isFrench));
+        requestAnimationFrame(() => phoneRef.current?.focus());
+      } else if (code === 'PHONE_NOT_VERIFIED') {
+        setResendIn(0);
         setStep(1);
         setProof(null);
         setCodeSent(false);

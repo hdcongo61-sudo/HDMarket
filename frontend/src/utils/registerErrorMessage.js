@@ -3,7 +3,10 @@ export const mapRegisterErrorMessage = (error, isFrench = true) => {
   const code = String(error?.response?.data?.code || error?.code || '').toUpperCase();
   const rawMessage = String(error?.response?.data?.message || error?.message || '').toLowerCase();
 
-  if (code.includes('TIMEDOUT') || rawMessage.includes('timeout')) {
+  if (status === 429) {
+    return error.response?.data?.message || (isFrench ? 'Trop de tentatives. Réessayez plus tard.' : 'Too many attempts. Please try again later.');
+  }
+  if (error?.isTimeout || code === 'ECONNABORTED' || code.includes('TIMEDOUT') || rawMessage.includes('timeout')) {
     return isFrench ? 'La demande prend plus de temps que prévu. Réessayez dans un instant.' : 'The request is taking longer than expected. Please try again shortly.';
   }
   if (code === 'PHONE_ALREADY_USED' || rawMessage === 'téléphone déjà utilisé') {
