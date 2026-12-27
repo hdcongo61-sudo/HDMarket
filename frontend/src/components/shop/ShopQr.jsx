@@ -77,7 +77,7 @@ export default function ShopQr({ shop, renderTrigger }) {
     <>
       {renderTrigger ? renderTrigger({ onClick: show, disabled: loading }) : (
         <button type="button" aria-label="Code QR de la boutique" onClick={show}
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-black/30 text-white">
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-neutral-200 bg-white text-neutral-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white">
           <QrCodeIcon className="h-5 w-5" />
         </button>
       )}

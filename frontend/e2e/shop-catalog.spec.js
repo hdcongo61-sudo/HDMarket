@@ -6,6 +6,7 @@ test('shop catalog uses server totals and searches beyond the initial page', asy
   await page.setViewportSize({ width: 360, height: 800 });
   const shop = {
     _id: '1'.repeat(24), slug: 'test-store', name: 'Maison', shopName: 'Maison',
+    shopBanner: '/images/market-launch.webp', shopBannerMobile: '/icons/launch-app-icon.png',
     accountType: 'shop', shopVerified: true, ratingCount: 21, ratingAverage: 4
   };
   const country = { id: '2'.repeat(24), code: 'CG', name: 'Congo', isDefault: true, currency: { code: 'XAF' } };
@@ -47,6 +48,10 @@ test('shop catalog uses server totals and searches beyond the initial page', asy
     const action = page.getByText(name).first();
     if (await action.isVisible()) await action.click();
   }
+  const cover = page.locator('.hd-shop-hero picture img');
+  await expect(cover).toBeVisible();
+  expect(await cover.evaluate(img => new URL(img.currentSrc).pathname)).toBe(shop.shopBannerMobile);
+  await expect(cover).toHaveCSS('object-fit', 'contain');
   await expect(grid.getByText('108').first()).toBeVisible();
   await expect(page.getByText('BIENVENUE')).toBeVisible();
   await expect(page.getByText('Aperçu client')).toHaveCount(0);
@@ -104,6 +109,7 @@ test('shop catalog uses server totals and searches beyond the initial page', asy
   await grid.getByLabel('Afficher une colonne').click();
   await expect(grid.getByLabel('Afficher deux colonnes')).toBeVisible();
   await page.setViewportSize({ width: 1366, height: 800 });
+  await expect.poll(() => cover.evaluate(img => new URL(img.currentSrc).pathname)).toBe(shop.shopBanner);
   await page.locator('#reviews').getByText('Voir tout').click();
   await dialog.getByText('Voir plus d’avis').click();
   await expect(dialog.getByText('Avis page 2')).toBeVisible();

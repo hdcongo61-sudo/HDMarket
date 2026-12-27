@@ -12,10 +12,10 @@ const injectTransform = (url = '', transform = '') => {
 };
 
 const getDesktopBannerUrl = (url = '') =>
-  injectTransform(url, 'c_fill,g_auto,w_1600,h_560,q_auto,f_auto');
+  injectTransform(url, 'c_limit,w_1600,q_auto,f_auto');
 
 const getMobileBannerUrl = (url = '') =>
-  injectTransform(url, 'c_fill,g_auto,w_900,h_620,q_auto,f_auto');
+  injectTransform(url, 'c_limit,w_900,q_auto,f_auto');
 
 const getLogoUrl = (url = '') =>
   injectTransform(url, 'c_fill,g_auto,w_256,h_256,q_auto,f_auto');
@@ -25,7 +25,7 @@ const HeroButton = ({ label, onClick, children }) => (
     type="button"
     onClick={onClick}
     aria-label={label}
-    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/30 bg-black/30 text-white shadow-sm backdrop-blur-md transition hover:bg-black/45 active:scale-95"
+    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-neutral-200 bg-white text-neutral-800 transition hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white active:scale-95"
   >
     {children}
   </button>
@@ -62,45 +62,8 @@ export default function ShopHero({
 
   return (
     <section className="hd-shop-hero sm:rounded-3xl">
-      {/* ── En-tête orange façon Taobao ─────────────────────────────── */}
-      <div className="relative overflow-hidden sm:rounded-t-3xl">
-        <div
-          className="absolute inset-0"
-          style={{ background: 'linear-gradient(135deg, var(--shop-color), #241913)' }}
-          aria-hidden="true"
-        />
-
-        {banner ? (
-          <>
-            <img
-              src={getDesktopBannerUrl(banner)}
-              alt={`${t('shop_profile.banner', 'Bannière')} ${shopName}`}
-              className="absolute inset-0 hidden h-full w-full object-cover sm:block"
-              loading="eager"
-            />
-            <img
-              src={getMobileBannerUrl(mobileBanner)}
-              alt={`${t('shop_profile.banner', 'Bannière')} ${shopName}`}
-              className="absolute inset-0 h-full w-full object-cover sm:hidden"
-              loading="eager"
-            />
-            <div
-              className="absolute inset-0"
-              style={{
-                background:
-                  'linear-gradient(135deg, rgba(255,80,0,0.88) 0%, rgba(255,61,0,0.88) 100%)'
-              }}
-              aria-hidden="true"
-            />
-          </>
-        ) : (
-          <div className="absolute inset-0 overflow-hidden" aria-hidden="true">
-            <div className="absolute -right-16 -top-24 h-72 w-72 rounded-full border-[44px] border-white/10" />
-            <div className="absolute -bottom-32 left-[18%] h-64 w-64 rounded-full bg-white/10 blur-2xl" />
-          </div>
-        )}
-
-        <div className="relative z-10 px-3 pb-3 pt-2 sm:px-5 sm:pb-16 sm:pt-4">
+      <div className="overflow-hidden bg-white sm:rounded-t-3xl dark:bg-neutral-900">
+        <div className="px-3 pt-2 sm:px-5 sm:pt-4">
           {/* Rangée haute : retour, recherche en boutique, partage */}
           <div className="flex items-center gap-1.5 sm:gap-2">
             <HeroButton label={t('common.back', 'Retour')} onClick={onBack}>
@@ -108,14 +71,14 @@ export default function ShopHero({
             </HeroButton>
             <div className="relative min-w-0 flex-1">
               <MagnifyingGlassIcon
-className="pointer-events-none absolute left-2.5 top-1/2 sm:left-3.5 -translate-y-1/2 text-neutral-400 h-4 w-4" />
+                className="pointer-events-none absolute left-2.5 sm:left-3.5 top-1/2 -translate-y-1/2 text-neutral-400 h-4 w-4" />
               <input
                 type="text"
                 value={productSearch}
                 onChange={(e) => onProductSearchChange(e.target.value)}
                 placeholder={t('shop_profile.search_in_shop_short', 'Dans la boutique')}
                 aria-label={t('shop_profile.search_in_shop', 'Rechercher dans la boutique')}
-                className="h-10 w-full rounded-full border-0 bg-white pl-8 pr-2 text-xs font-medium sm:pl-10 sm:pr-4 sm:text-sm text-neutral-900 shadow-sm outline-none ring-0 transition placeholder:text-neutral-400 focus:ring-2 focus:ring-white/70 dark:bg-neutral-900 dark:text-white dark:placeholder:text-neutral-500"
+                className="h-10 w-full rounded-full border border-neutral-200 bg-stone-50 pl-8 pr-2 text-xs sm:pl-10 sm:pr-4 sm:text-sm font-medium text-neutral-900 shadow-sm outline-none ring-0 transition placeholder:text-neutral-400 focus:ring-2 focus:ring-orange-400 dark:bg-neutral-900 dark:text-white dark:placeholder:text-neutral-500"
               />
             </div>
             <ShopQr key={shop._id} shop={shop} />
@@ -124,8 +87,21 @@ className="pointer-events-none absolute left-2.5 top-1/2 sm:left-3.5 -translate-
             </HeroButton>
           </div>
 
+          {banner && (
+            <picture key={banner + mobileBanner} className="mt-3 block [&[hidden]]:hidden overflow-hidden rounded-xl bg-stone-50 dark:bg-neutral-800">
+              <source media="(min-width: 640px)" srcSet={getDesktopBannerUrl(banner)} />
+              <img
+                src={getMobileBannerUrl(mobileBanner)}
+                alt={`${t('shop_profile.banner', 'Bannière')} ${shopName}`}
+                className="block aspect-[2/1] w-full object-contain sm:aspect-[4/1]"
+                onError={event => { event.currentTarget.parentElement.hidden = true; }}
+                onLoad={event => { event.currentTarget.parentElement.hidden = false; }}
+              />
+            </picture>
+          )}
+
           {/* Identité de la boutique */}
-          <div className="hd-shop-identity mt-2 flex items-center gap-2 sm:mt-5 sm:gap-4">
+          <div className="hd-shop-identity py-3 flex items-center gap-2 sm:py-4 sm:gap-4">
             <div className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-2xl border-2 border-white/80 bg-white shadow-md sm:h-20 sm:w-20 dark:bg-neutral-900">
               {shop?.shopLogo ? (
                 <img
@@ -142,7 +118,7 @@ className="pointer-events-none absolute left-2.5 top-1/2 sm:left-3.5 -translate-
 
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                <h1 className="line-clamp-2 text-base font-black leading-tight tracking-tight text-white sm:text-2xl">
+                <h1 className="line-clamp-2 text-base font-black leading-tight tracking-tight text-neutral-950 sm:text-2xl dark:text-white">
                   {shopName}
                 </h1>
                 {isCertifiedShop ? (
@@ -152,7 +128,7 @@ className="pointer-events-none absolute left-2.5 top-1/2 sm:left-3.5 -translate-
                   </span>
                 ) : null}
               </div>
-              {location && <p className="mt-1 flex min-w-0 items-center gap-1 text-xs text-white">
+              {location && <p className="mt-1 flex min-w-0 items-center gap-1 text-xs text-neutral-600 dark:text-neutral-300">
                 <MapPinIcon className="h-3 w-3 shrink-0" /><span className="truncate">{location}</span>
               </p>}
             </div>
@@ -179,9 +155,9 @@ className="pointer-events-none absolute left-2.5 top-1/2 sm:left-3.5 -translate-
         </div>
       </div>
 
-      {/* ── Carte stats blanche chevauchant l'en-tête ───────────────── */}
-      <div className="relative z-20 px-3 sm:-mt-10 sm:px-5">
-        <div className="grid grid-cols-4 rounded-xl bg-white px-1 py-1.5 shadow-sm sm:rounded-2xl ring-1 ring-black/5 sm:py-3 dark:bg-neutral-900 dark:ring-white/10">
+      {/* ── Statistiques de la boutique ───────────────── */}
+      <div className="px-3 sm:px-5">
+        <div className="grid grid-cols-4 rounded-xl sm:rounded-2xl bg-white px-1 py-1.5 shadow-sm ring-1 ring-black/5 sm:py-3 dark:bg-neutral-900 dark:ring-white/10">
           {stats.map((item) => (
             <div key={item.label} className="min-w-0 px-1 text-center sm:px-2">
               <p className="truncate text-base font-black text-[#FF3D00] sm:text-xl">
