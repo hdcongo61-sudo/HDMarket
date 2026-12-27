@@ -1,3 +1,4 @@
+import { accountPhoneCandidates } from '../utils/firebaseVerification.js';
 import asyncHandler from 'express-async-handler';
 import mongoose from 'mongoose';
 import User from '../models/userModel.js';
@@ -1215,6 +1216,9 @@ export const listUsers = asyncHandler(async (req, res) => {
       { email: regex },
       { phone: regex }
     ];
+    if (/^\+?[\d\s().-]+$/.test(search.trim())) {
+      query.$or.push({ phone: { $in: accountPhoneCandidates(search.trim()) } });
+    }
   }
 
   const numericLimit = Number(limit) || 25;

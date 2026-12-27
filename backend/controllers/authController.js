@@ -347,7 +347,7 @@ export const register = asyncHandler(async (req, res) => {
       return res.status(400).json({ message: 'Adresse email invalide.' });
     }
     const exists = await User.findOne({ email: normalizedEmail });
-    if (exists) return res.status(400).json({ message: 'Email already used' });
+    if (exists) return res.status(409).json({ code: 'EMAIL_ALREADY_USED', message: 'Email already used' });
   }
 
   // Validate phone
@@ -384,7 +384,7 @@ export const register = asyncHandler(async (req, res) => {
   }
   const phoneCandidates = accountPhoneCandidates(trimmedPhone, countryContext.country.phoneCode);
   const phoneTaken = await User.findOne({ phone: { $in: phoneCandidates } });
-  if (phoneTaken) return res.status(400).json({ message: 'Téléphone déjà utilisé' });
+  if (phoneTaken) return res.status(409).json({ code: 'PHONE_ALREADY_USED', message: 'Téléphone déjà utilisé' });
   const blacklistedPhone = await PhoneBlacklist.findOne({
     isActive: true,
     $or: [{ phoneNormalized: normalizedPhone }, { phoneVariants: { $in: phoneCandidates } }]
@@ -440,7 +440,14 @@ export const register = asyncHandler(async (req, res) => {
     gender: gender || '',
     referredBy: referrer?._id || null,
     legalAcceptance: { accepted: true, termsVersion: legalVersion, privacyVersion: legalVersion, jurisdiction: LEGAL_JURISDICTION, acceptedAt: new Date(), source: 'phone' }
+  }).catch(error => {
+    // A concurrent signup may win after the uniqueness checks above.
+    if (error.code === 11000 && error.keyPattern?.phone) {
+      return null;
+    }
+    throw error;
   });
+  if (!user) return res.status(409).json({ code: 'PHONE_ALREADY_USED', message: 'Téléphone déjà utilisé' });
   if (referrer) {
     createNotification({
       userId: referrer._id,

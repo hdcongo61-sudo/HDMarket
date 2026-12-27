@@ -1,3 +1,4 @@
+import { mapRegisterErrorMessage } from '../utils/registerErrorMessage';
 import FormSteps from '../components/FormSteps';
 import { authReturnPath } from '../utils/internalPath';
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -20,39 +21,6 @@ import { useCountry } from '../context/CountryContext';
 import { capitalizeName } from '../utils/nameFormatting';
 
 const SLOW_NETWORK_MS = 8000;
-
-const mapRegisterErrorMessage = (error, isFrench = true) => {
-  const status = Number(error?.response?.status || 0);
-  const code = String(error?.code || error?.response?.data?.code || '').toUpperCase();
-  const rawMessage = String(error?.response?.data?.message || error?.message || '').toLowerCase();
-
-  if (code.includes('TIMEDOUT') || rawMessage.includes('timeout')) {
-    return isFrench ? 'La demande prend plus de temps que prévu. Réessayez dans un instant.' : 'The request is taking longer than expected. Please try again shortly.';
-  }
-  if (status === 409 || rawMessage.includes('already') || rawMessage.includes('déjà')) {
-    return isFrench
-      ? 'Un compte existe déjà avec cet email ou ce téléphone.'
-      : 'An account already exists with this email or phone.';
-  }
-  if (status === 403 && code === 'AUTH_PROVIDER_DISABLED' && error?.response?.data?.message) {
-    return error.response.data.message;
-  }
-  // 400s are validation errors — the backend now returns a clean, human
-  // (French) message (see backend/middlewares/validate.js), so it's safe
-  // and more useful to show it directly instead of a generic "retry" line
-  // that hides an actually-fixable problem (e.g. a field that's too short).
-  if (status === 400 && error?.response?.data?.message) {
-    return error.response.data.message;
-  }
-  if (status >= 500) {
-    return isFrench
-      ? 'Service temporairement indisponible. Veuillez réessayer.'
-      : 'Service temporarily unavailable. Please retry.';
-  }
-  return isFrench
-    ? 'Impossible de créer le compte pour le moment. Veuillez réessayer.'
-    : 'Unable to create account right now. Please retry.';
-};
 
 // The User model stores a single `name` field; provider (Google/Apple)
 // profiles only give a full name, so split it best-effort into first/last
