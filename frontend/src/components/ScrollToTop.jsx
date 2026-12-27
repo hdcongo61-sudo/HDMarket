@@ -108,6 +108,20 @@ export default function ScrollToTop() {
 
     // Keep the scroll handler free of storage writes and layout measurements.
     const track = () => { if (!pending) lastY = currentY(); };
+    // Re-selecting the Home tab is a scroll-to-top gesture, not a new visit.
+    // Handle all ordinary Home links (mobile tab, desktop nav, logo and footer),
+    // but leave modified clicks and normal cross-route navigation alone.
+    const onHomeClick = (event) => {
+      if (pathname !== '/' || event.defaultPrevented || event.button !== 0 ||
+        event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest('a[href="/"]') : null;
+      if (!link || link.hasAttribute('download') ||
+        (link.target && link.target !== '_self')) return;
+      if (!search && !hash) event.preventDefault();
+      interrupt();
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, left: 0, behavior: reducedMotion ? 'instant' : 'smooth' });
+    };
     const persist = () => {
       // Strict Mode may clean up before a lazy route has rendered its anchor.
       if (!pending || saved !== undefined) save(entry, lastY);
@@ -115,6 +129,7 @@ export default function ScrollToTop() {
     const onVisibility = () => { if (document.hidden) persist(); };
     // A router link can replace a tall page before its last scroll event fires.
     document.addEventListener('click', track, true);
+    document.addEventListener('click', onHomeClick, true);
     window.addEventListener('scroll', track, { passive: true });
     window.addEventListener('pagehide', persist);
     document.addEventListener('visibilitychange', onVisibility);
@@ -122,6 +137,7 @@ export default function ScrollToTop() {
       persist();
       finish();
       document.removeEventListener('click', track, true);
+      document.removeEventListener('click', onHomeClick, true);
       window.removeEventListener('scroll', track);
       window.removeEventListener('pagehide', persist);
       document.removeEventListener('visibilitychange', onVisibility);

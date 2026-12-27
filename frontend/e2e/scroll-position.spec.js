@@ -115,3 +115,54 @@ test('catalog navigation begins loading on link focus before activation', async 
   await catalog.press('Enter');
   await expect(page.getByRole('heading', { name: 'Tous les produits', exact: true })).toBeVisible();
 });
+
+for (const [width, reducedMotion] of [[390, 'no-preference'], [1280, 'reduce']]) {
+  test(`reselecting Accueil returns to top without replacing the page at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await page.emulateMedia({ reducedMotion });
+    await page.route('**/api/**', route => route.fulfill({ json: {} }));
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Tout refuser' }).click();
+    const main = page.locator('#main-content');
+    const home = width < 768
+      ? page.locator('.hd-mobile-tabbar [data-item-id="home"]')
+      : page.locator('.hd-secondary-nav').getByRole('link', { name: 'Accueil', exact: true });
+    await expect(home).toBeVisible();
+    const initialKey = await page.evaluate(() => history.state.key);
+    // A mocked empty catalog need not be tall enough to scroll.
+    await main.evaluate(el => { el.style.minHeight = '2400px'; });
+    await page.evaluate(() => window.scrollTo(0, 800));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(800);
+    // The mobile tabs reappear when the user scrolls slightly upwards.
+    if (width < 768) await expect(page.locator('.hd-mobile-tabbar')).toHaveClass(/translate-y-\[calc/);
+    await page.evaluate(() => window.scrollBy(0, -100));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(700);
+    await expect(home).toBeInViewport();
+    await home.click();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(page).toHaveURL('/');
+    expect(await page.evaluate(() => history.state.key)).toBe(initialKey);
+    await expect(main).toHaveCSS('min-height', '2400px');
+  });
+}
+
+test('Accueil from a different route starts at top and Back restores the old position', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.route('**/api/**', route => route.fulfill({ json: {} }));
+  await page.goto('/confidentialite', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Tout refuser' }).click();
+  await expect(page.locator('#mes-droits')).toBeAttached();
+  await page.evaluate(() => window.scrollTo(0, 480));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(480);
+  await expect(page.locator('.hd-mobile-tabbar')).toHaveClass(/translate-y-\[calc/);
+  await page.evaluate(() => window.scrollBy(0, -100));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(380);
+  const home = page.locator('.hd-mobile-tabbar [data-item-id="home"]');
+  await expect(home).toBeInViewport();
+  await home.click();
+  await expect(page).toHaveURL('/');
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await page.goBack();
+  await expect(page).toHaveURL('/confidentialite');
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(380);
+});
