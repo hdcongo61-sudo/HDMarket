@@ -49,6 +49,7 @@ const sortParam = searchParams.get('sort') || '';
 const shopVerifiedParam = searchParams.get('shopVerified') === 'true';
 const installmentOnlyParam = searchParams.has('installmentOnly') && ['', 'true', '1'].includes(searchParams.get('installmentOnly'));
 const wholesaleOnly = searchParams.has('wholesaleOnly') && ['', 'true', '1'].includes(searchParams.get('wholesaleOnly'));
+const onlineExclusiveOnly = searchParams.get('onlineExclusive') === 'true';
 const quotationOnlyParam = searchParams.get('quotationOnly') === 'true';
 const [items, setItems] = useState([]);
   const [offlineSnapshotActive, setOfflineSnapshotActive] = useState(false);
@@ -96,9 +97,10 @@ const [showBackToTop, setShowBackToTop] = useState(false);
         shopVerified ? 'verified' : 'all',
         installmentOnly ? 'installment' : 'standard',
         wholesaleOnly ? 'wholesale' : 'retail',
+        onlineExclusiveOnly ? 'online-exclusive' : 'all-offers',
         quotationOnly ? 'quotation' : 'all-quotes'
       ].join(':'),
-    [countryKey, pageSize, categoryFilter, installmentOnly, wholesaleOnly, isMobileView, quotationOnly, searchTerm, shopVerified, sort]
+    [countryKey, pageSize, categoryFilter, installmentOnly, wholesaleOnly, onlineExclusiveOnly, isMobileView, quotationOnly, searchTerm, shopVerified, sort]
   );
   const [retryVersion, setRetryVersion] = useState(0);
   const retryProducts = useCallback(() => setRetryVersion(v => v + 1), []);
@@ -150,10 +152,12 @@ const fetchProducts = useCallback(async (signal) => {
       if (shopVerified) params.shopVerified = 'true';
       if (installmentOnly) params.installmentOnly = 'true';
       if (wholesaleOnly) params.wholesaleOnly = 'true';
+      if (onlineExclusiveOnly) params.onlineExclusive = 'true';
       if (quotationOnly) params.quotationOnly = 'true';
       const { data, stale } = await readCatalogPage(snapshotKey, params, requestSignal);
       if (requestSignal?.aborted) return;
-      const fetchedItems = Array.isArray(data) ? data : data?.items || [];
+      const responseItems = Array.isArray(data) ? data : data?.items || [];
+      const fetchedItems = onlineExclusiveOnly ? responseItems.filter(product => product.onlineExclusive === true) : responseItems;
       const paginationMeta = Array.isArray(data) ? { pages: 1 } : data?.pagination || {};
       const nextTotalPages = Math.max(1, Number(paginationMeta.pages) || 1);
       setItems((prev) => {
@@ -190,6 +194,7 @@ const fetchProducts = useCallback(async (signal) => {
     shopVerified,
     installmentOnly,
     wholesaleOnly,
+    onlineExclusiveOnly,
     quotationOnly,
     isMobileView,
     pageSize,
@@ -418,7 +423,7 @@ const fetchProducts = useCallback(async (signal) => {
         <header className="hd-products-hero home-shine-host home-anim-fade-up overflow-hidden rounded-2xl p-4 text-white sm:p-5">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex min-w-0 items-baseline gap-2">
-              <h1 className="text-xl font-black leading-tight sm:text-2xl">Tous les produits</h1>
+              <h1 className="text-xl font-black leading-tight sm:text-2xl">{onlineExclusiveOnly ? "Exclusivités HDMarket" : "Tous les produits"}</h1>
               {!loading && !error && <span className="text-xs font-bold text-white/80">
                 {items.length} affiché{items.length > 1 ? 's' : ''}
               </span>}
@@ -495,6 +500,18 @@ const fetchProducts = useCallback(async (signal) => {
               ))}
             </div>
           <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible">
+            <button type="button"
+              onClick={() => setSearchParams((prev) => {
+                const params = new URLSearchParams(prev);
+                if (onlineExclusiveOnly) params.delete('onlineExclusive');
+                else params.set('onlineExclusive', 'true');
+                params.delete('page');
+                return params;
+              }, { replace: true })}
+              aria-pressed={onlineExclusiveOnly}
+              className={`${onlineExclusiveOnly ? 'hd-products-chip-active' : 'hd-products-chip'} inline-flex min-h-11 shrink-0 items-center rounded-full px-3.5 py-2 text-xs font-black`}>
+              Exclusivités
+            </button>
             {SORT_OPTIONS.map((option, optionIndex) => (
               <button
                 key={option.value}

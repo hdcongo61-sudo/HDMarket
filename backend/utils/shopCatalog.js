@@ -36,7 +36,11 @@ export function shopCatalogQuery(base, query, promos) {
   const term = typeof query.q === 'string' ? query.q.trim().slice(0, 100) : '';
   if (term) filters.push({ title: new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') });
   if (typeof query.category === 'string' && query.category) filters.push({ category: query.category });
-  if (query.promo === '1' && !allPromo) filters.push({ _id: { $in: promoIds } });
+  // The public Promos tab includes seller codes, actual markdowns and online
+  // exclusives. Keep the summary and filter predicates in sync.
+  const promotedFilter = { $or: [{ _id: { $in: promoIds } }, { discount: { $gt: 0 } }, { onlineExclusive: true }] };
+  const promotedExpr = { $or: [{ $in: ['$_id', promoIds] }, { $gt: [{ $ifNull: ['$discount', 0] }, 0] }, { $eq: ['$onlineExclusive', true] }] };
+  if (query.promo === '1' && !allPromo) filters.push(promotedFilter);
   if (query.feed === 'featured') filters.push({ shopFeatured: true });
   if (query.feed === 'recent') {
     const ids = typeof query.ids === 'string' ? query.ids.split(',').slice(0, 30) : [];
@@ -56,7 +60,7 @@ export function shopCatalogQuery(base, query, promos) {
       { $match: base },
       { $group: {
         _id: '$category', count: { $sum: 1 }, sold: { $sum: '$salesCount' },
-        promoted: { $sum: allPromo ? 1 : { $cond: [{ $in: ['$_id', promoIds] }, 1, 0] } },
+        promoted: { $sum: allPromo ? 1 : { $cond: [promotedExpr, 1, 0] } },
         pickup: { $max: { $ifNull: ['$pickupAvailable', true] } },
         delivery: { $max: { $ifNull: ['$deliveryAvailable', true] } },
         featured: { $sum: { $cond: ['$shopFeatured', 1, 0] } }

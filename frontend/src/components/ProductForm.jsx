@@ -96,6 +96,7 @@ const createEmptyProductForm = () => ({
   condition: 'new',
   operator: 'MTN',
   discount: '',
+  onlineExclusive: false,
   perishableStartDate: '',
   perishableEndDate: '',
   installmentEnabled: false,
@@ -1840,7 +1841,7 @@ export default function ProductForm(props) {
       const data = new FormData();
       Object.entries(form).forEach(([k, v]) => {
         if (['wholesaleTiers', 'attributes', 'physical', 'tagIds', 'aiTagIds'].includes(k)) return;
-        if (k === 'wholesaleEnabled' && !isBoutiqueOwner) return;
+        if (['wholesaleEnabled', 'onlineExclusive'].includes(k) && !isBoutiqueOwner) return;
         if (
           ['discount', 'installmentMinAmount', 'installmentDuration', 'installmentLatePenaltyRate', 'deliveryFee'].includes(k) &&
           (v === '' || v === null || v === undefined)
@@ -2119,6 +2120,7 @@ export default function ProductForm(props) {
           : typeof initialValues.discount === 'number' || typeof initialValues.discount === 'string'
           ? initialValues.discount
           : '',
+      onlineExclusive: initialValues.onlineExclusive === true,
       installmentEnabled: Boolean(initialValues.installmentEnabled),
       installmentMinAmount:
         initialValues.installmentMinAmount !== undefined && initialValues.installmentMinAmount !== null
@@ -2642,6 +2644,18 @@ export default function ProductForm(props) {
               </div>
 
           </div>
+
+          {isBoutiqueOwner && (
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-orange-200 bg-orange-50 p-3 text-sm text-stone-900">
+              <input type="checkbox" checked={form.onlineExclusive === true}
+                onChange={(event) => setForm((prev) => ({ ...prev, onlineExclusive: event.target.checked }))}
+                className="mt-1 h-5 w-5 shrink-0 rounded border-orange-300 text-orange-700 focus:ring-orange-600" />
+              <span className="min-w-0">
+                <span className="block font-bold text-orange-900">Exclusivité HDMarket</span>
+                <span className="mt-1 block text-xs leading-relaxed">Activez uniquement si ce produit ou cette offre (prix ou lot) est réservé aux commandes sur HDMarket. Le client paie le prix affiché, sans code promo. Retrait et livraison restent configurés comme d’habitude.</span>
+              </span>
+            </label>
+          )}
 
           {isPerishableCategory && (
             <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">

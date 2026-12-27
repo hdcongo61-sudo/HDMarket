@@ -100,22 +100,22 @@ export default function ShopHero({
           </div>
         )}
 
-        <div className="relative z-10 px-3 pb-11 pt-2 sm:px-5 sm:pb-16 sm:pt-4">
+        <div className="relative z-10 px-3 pb-3 pt-2 sm:px-5 sm:pb-16 sm:pt-4">
           {/* Rangée haute : retour, recherche en boutique, partage */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <HeroButton label={t('common.back', 'Retour')} onClick={onBack}>
               <ArrowLeftIcon className="h-[19px] w-[19px]" />
             </HeroButton>
             <div className="relative min-w-0 flex-1">
               <MagnifyingGlassIcon
-className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400 h-4 w-4" />
+className="pointer-events-none absolute left-2.5 top-1/2 sm:left-3.5 -translate-y-1/2 text-neutral-400 h-4 w-4" />
               <input
                 type="text"
                 value={productSearch}
                 onChange={(e) => onProductSearchChange(e.target.value)}
-                placeholder={t('shop_profile.search_in_shop', 'Rechercher dans la boutique')}
+                placeholder={t('shop_profile.search_in_shop_short', 'Dans la boutique')}
                 aria-label={t('shop_profile.search_in_shop', 'Rechercher dans la boutique')}
-                className="h-10 w-full rounded-full border-0 bg-white pl-10 pr-4 text-sm font-medium text-neutral-900 shadow-sm outline-none ring-0 transition placeholder:text-neutral-400 focus:ring-2 focus:ring-white/70 dark:bg-neutral-900 dark:text-white dark:placeholder:text-neutral-500"
+                className="h-10 w-full rounded-full border-0 bg-white pl-8 pr-2 text-xs font-medium sm:pl-10 sm:pr-4 sm:text-sm text-neutral-900 shadow-sm outline-none ring-0 transition placeholder:text-neutral-400 focus:ring-2 focus:ring-white/70 dark:bg-neutral-900 dark:text-white dark:placeholder:text-neutral-500"
               />
             </div>
             <ShopQr key={shop._id} shop={shop} />
@@ -125,8 +125,8 @@ className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-n
           </div>
 
           {/* Identité de la boutique */}
-          <div className="hd-shop-identity mt-2 flex items-center gap-3 sm:mt-5 sm:gap-4">
-            <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl border-2 border-white/80 bg-white shadow-md sm:h-20 sm:w-20 dark:bg-neutral-900">
+          <div className="hd-shop-identity mt-2 flex items-center gap-2 sm:mt-5 sm:gap-4">
+            <div className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-2xl border-2 border-white/80 bg-white shadow-md sm:h-20 sm:w-20 dark:bg-neutral-900">
               {shop?.shopLogo ? (
                 <img
                   src={getLogoUrl(shop.shopLogo)}
@@ -142,7 +142,7 @@ className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-n
 
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                <h1 className="line-clamp-2 text-lg font-black leading-tight tracking-tight text-white sm:text-2xl">
+                <h1 className="line-clamp-2 text-base font-black leading-tight tracking-tight text-white sm:text-2xl">
                   {shopName}
                 </h1>
                 {isCertifiedShop ? (
@@ -163,7 +163,7 @@ className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-n
                 onClick={onFollowToggle}
                 aria-pressed={isFollowing}
                 disabled={followDisabled || followPending}
-                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-white px-4 text-xs font-black text-[#FF3D00] shadow-md transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex h-11 shrink-0 items-center gap-1 rounded-full bg-white px-2.5 sm:px-4 text-xs font-black text-[#FF3D00] shadow-md transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {followPending ? (
                   <ArrowPathIcon className="animate-spin h-3.5 w-3.5" />
@@ -180,14 +180,14 @@ className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-n
       </div>
 
       {/* ── Carte stats blanche chevauchant l'en-tête ───────────────── */}
-      <div className="relative z-20 -mt-9 px-3 sm:-mt-10 sm:px-5">
-        <div className="grid grid-cols-4 rounded-2xl bg-white px-1 py-2 shadow-sm ring-1 ring-black/5 sm:py-3 dark:bg-neutral-900 dark:ring-white/10">
+      <div className="relative z-20 px-3 sm:-mt-10 sm:px-5">
+        <div className="grid grid-cols-4 rounded-xl bg-white px-1 py-1.5 shadow-sm sm:rounded-2xl ring-1 ring-black/5 sm:py-3 dark:bg-neutral-900 dark:ring-white/10">
           {stats.map((item) => (
             <div key={item.label} className="min-w-0 px-1 text-center sm:px-2">
               <p className="truncate text-base font-black text-[#FF3D00] sm:text-xl">
                 {item.value}
               </p>
-              <p className="mt-0.5 truncate text-[10px] font-medium text-neutral-500 sm:text-xs dark:text-neutral-400">
+              <p className="mt-0.5 break-words text-[10px] leading-tight font-medium text-neutral-500 sm:text-xs dark:text-neutral-400">
                 {item.label}
               </p>
             </div>
@@ -196,11 +196,11 @@ className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-n
       </div>
 
       {/* ── Informations détaillées ─────────────────────────────────── */}
-      <div className="mt-2 px-3 pb-2 sm:px-5">
+      <div className="mt-1.5 px-3 pb-0.5 sm:mt-2 sm:px-5 sm:pb-2">
         <div className="rounded-2xl bg-white p-1.5 ring-1 ring-black/5 sm:p-3 dark:bg-neutral-900 dark:ring-white/10">
-          <div className="flex items-center gap-2 overflow-x-auto whitespace-nowrap [scrollbar-width:none]">
+          <div className="flex flex-wrap items-center gap-1 sm:gap-2">
             <span
-              className={`inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-xs font-black ${
+              className={`inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-full px-2 text-[11px] font-bold sm:min-h-8 sm:px-3 sm:text-xs ${
                 !hasHours ? 'bg-neutral-100 text-neutral-700' : isOpen
                   ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
                   : 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300'
@@ -209,20 +209,20 @@ className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-n
               {hasHours && <span className={`h-2 w-2 rounded-full ${isOpen ? 'bg-emerald-500' : 'bg-rose-500'}`} />}
               {openingSummary?.statusText}
             </span>
-            <span className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-amber-50 px-3 text-xs font-black text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+            <span className="inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-full bg-amber-50 px-2 text-[11px] font-bold sm:min-h-8 sm:px-3 sm:text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
               <StarIcon className="fill-current h-[13px] w-[13px]" />
               {ratingCount > 0
                 ? `${formatRatingLabel(ratingAverage)}/5 · ${formatCount(ratingCount)} ${t('shop_profile.reviews_count', 'Avis')}`
-                : t('shop_profile.no_reviews_yet', 'Aucun avis pour le moment')}
+                : <><span className="sm:hidden">0 {t('shop_profile.reviews_count', 'Avis').toLowerCase()}</span><span className="hidden sm:inline">{t('shop_profile.no_reviews_yet', 'Aucun avis pour le moment')}</span></>}
             </span>
             {hasActivePromo ? (
-              <span className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-[var(--shop-color)] px-3 text-xs font-black text-[var(--shop-color-contrast)]">
+              <span className="inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-full bg-[var(--shop-color)] px-2 text-[11px] font-bold sm:min-h-8 sm:px-3 sm:text-xs text-[var(--shop-color-contrast)]">
                 <SparklesIcon className="h-[13px] w-[13px]" />
                 {formatCount(shop?.activePromoCountNow)} promo(s)
               </span>
             ) : null}
             {hasFreeDelivery ? (
-              <span className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-sky-50 px-3 text-xs font-black text-sky-700 dark:bg-sky-500/10 dark:text-sky-300">
+              <span className="inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-full bg-sky-50 px-2 text-[11px] font-bold sm:min-h-8 sm:px-3 sm:text-xs text-sky-700 dark:bg-sky-500/10 dark:text-sky-300">
                 <CubeIcon className="h-[13px] w-[13px]" />
                 Livraison offerte
               </span>

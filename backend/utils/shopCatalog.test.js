@@ -25,6 +25,12 @@ it('distinguishes shop-wide offers from product-only offers', () => {
   const query = { promo: '1', sort: 'popular' };
   expect(shopCatalogQuery(base, query, [{ appliesTo: 'boutique' }]).filter).toEqual(base);
   const result = shopCatalogQuery(base, query, [{ appliesTo: 'product', productId: 'item' }]);
-  expect(result.filter.$and).toEqual([base, { _id: { $in: ['item'] } }]);
+  expect(result.filter.$and).toEqual([base, { $or: [{ _id: { $in: ['item'] } }, { discount: { $gt: 0 } }, { onlineExclusive: true }] }]);
+  expect(result.summary[1].$group.promoted.$sum.$cond[0].$or).toEqual([
+    { $in: ['$_id', ['item']] }, { $gt: [{ $ifNull: ['$discount', 0] }, 0] }, { $eq: ['$onlineExclusive', true] }
+  ]);
+  const noCoupons = shopCatalogQuery(base, query, []);
+  expect(noCoupons.filter.$and[1].$or).toContainEqual({ discount: { $gt: 0 } });
+  expect(noCoupons.filter.$and[1].$or).toContainEqual({ onlineExclusive: true });
   expect(result.sort.salesCount).toBe(-1);
 });

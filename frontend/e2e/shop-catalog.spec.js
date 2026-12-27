@@ -85,7 +85,7 @@ test('shop catalog uses server totals and searches beyond the initial page', asy
   }
   await grid.getByText('Voir plus de produits').click();
   await expect(grid.getByText('Article 2').first()).toBeVisible();
-  await page.getByPlaceholder('Rechercher dans la boutique', { exact: true }).first().fill('Article 101');
+  await page.getByRole('textbox', { name: 'Rechercher dans la boutique', exact: true }).first().fill('Article 101');
   await expect(grid.getByText('Article 101', { exact: true }).first()).toBeVisible();
   await grid.getByText('Filtres', { exact: true }).click();
   const dialog = page.getByRole('dialog');

@@ -114,3 +114,20 @@ test('an older draft opens all steps and a new photo retains its unnamed price',
   await expect.poll(() => savedBody).toContain('"photo 1":42000');
   await expect.poll(() => page.evaluate(() => window.formSaved)).toBe(true);
 });
+
+test('seller can mark an online exclusive without changing the price', async ({page}) => {
+  let savedBody='';
+  await page.route('**/api/products/test-product', route => {
+    savedBody=route.request().postData() || '';
+    return route.fulfill({json:{_id:'test-product'}});
+  });
+  await page.goto('/e2e/fixtures/product-form.html?edit',{waitUntil:'domcontentloaded'});
+  const flag=page.getByRole('checkbox',{name:/Exclusivité HDMarket/});
+  await expect(flag).not.toBeChecked();
+  await flag.check();
+  await page.getByRole('navigation').getByRole('button',{name:'Vérification'}).click();
+  await page.getByRole('button',{name:'Enregistrer les modifications'}).click();
+  await expect.poll(()=>savedBody).toMatch(/name="onlineExclusive"[\s\S]{0,25}true/);
+  expect(savedBody).not.toMatch(/name="price"/);
+  expect(savedBody).not.toMatch(/name="discount"/);
+});

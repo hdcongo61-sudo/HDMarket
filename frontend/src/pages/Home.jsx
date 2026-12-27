@@ -1,5 +1,6 @@
 import { getProductCardPricing } from '../utils/productPricing';
 import ProductMasonryGrid from '../components/ProductMasonryGrid';
+import OnlineExclusiveShelf from '../components/OnlineExclusiveShelf';
 import usePhotoFrame from '../hooks/usePhotoFrame';
 import { getProductCardImageUrl, getProductCardSrcSet } from '../utils/productImageUrl';
 import { discoverProducts } from '../utils/storeDiscovery';
@@ -375,6 +376,17 @@ export default function Home() {
   });
   const [highlightLoading, setHighlightLoading] = useState(false);
   const [discountProducts, setDiscountProducts] = useState([]);
+  const [onlineExclusiveProducts, setOnlineExclusiveProducts] = useState([]);
+  useEffect(() => {
+    const request = new AbortController();
+    setOnlineExclusiveProducts([]);
+    api.get('/products/public', { params: { onlineExclusive: true, page: 1, limit: 6, sort: 'new' }, signal: request.signal, silentGlobalError: true })
+      .then(({ data }) => {
+        if (!request.signal.aborted) setOnlineExclusiveProducts(Array.isArray(data) ? data : data?.items || []);
+      })
+      .catch(() => { if (!request.signal.aborted) setOnlineExclusiveProducts([]); });
+    return () => request.abort();
+  }, [countryKey]);
   const [discountLoading, setDiscountLoading] = useState(false);
   const [topSalesProducts, setTopSalesProducts] = useState([]);
   const [topSalesLoading, setTopSalesLoading] = useState(false);
@@ -1649,6 +1661,8 @@ const loadDiscountProducts = async () => {
           })}
         </nav>
 
+        <OnlineExclusiveShelf products={onlineExclusiveProducts} className="order-[-27]" />
+
         {/* All Products Grid */}
         <section className="order-[-22]">
           <div className="mb-3.5 flex items-center justify-between gap-3">
@@ -2919,6 +2933,8 @@ const loadDiscountProducts = async () => {
             )}
           </section>
         </div>
+
+        <OnlineExclusiveShelf products={onlineExclusiveProducts} />
 
         <section aria-labelledby="desktop-discovery-title" className="rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950">
           <div className="mb-5 flex items-end justify-between gap-4">

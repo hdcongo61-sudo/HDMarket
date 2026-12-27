@@ -861,6 +861,15 @@ function ProductCard({
               ) : null}
             </div>
 
+            {p.onlineExclusive === true && (
+              <div className="flex flex-wrap items-center gap-1 text-[11px] font-bold leading-tight text-orange-800 dark:text-orange-300">
+                <span className="rounded-md bg-orange-50 px-1.5 py-1 dark:bg-orange-950/50">Exclusivité HDMarket</span>
+                {hasDiscount && cardPricing.originalPrice > cardPricing.currentPrice && (
+                  <span>Éco. {formatPrice(cardPricing.originalPrice - cardPricing.currentPrice)}</span>
+                )}
+              </div>
+            )}
+
             {singleColumn && (
               <>
                 {typeof p.description === 'string' && p.description.trim() && (

@@ -9,12 +9,12 @@ export default function ShopCatalogTools({ filters, setFilters, mobile, single, 
   const invalid = Boolean(draft.minPrice && draft.maxPrice && Number(draft.minPrice) > Number(draft.maxPrice));
   const input = 'mt-1 block min-h-11 w-full rounded-xl border border-neutral-300 bg-transparent px-3 text-base dark:border-neutral-600';
   return (
-    <div className="flex shrink-0 items-center border-r border-neutral-200 pl-1 dark:border-neutral-700">
+    <div className="flex shrink-0 items-center border-r border-neutral-200 pl-0.5 sm:pl-1 dark:border-neutral-700">
       <button type="button" onClick={() => { setDraft(filters); setOpen(true); }}
-        className={`flex min-h-11 items-center gap-1 rounded-xl px-2 text-xs font-bold ${active ? 'bg-orange-100 text-orange-900' : ''}`}>
+        className={`hd-shop-filter-button flex min-h-11 items-center gap-1 rounded-xl px-1.5 text-xs font-bold sm:px-2 ${active ? 'bg-orange-100 text-orange-900' : ''}`}>
         <AdjustmentsHorizontalIcon className="h-5 w-5" /> Filtres {active || ''}
       </button>
-      {mobile && <button type="button" className="grid h-11 w-11 place-items-center"
+      {mobile && <button type="button" className="grid h-11 w-10 place-items-center sm:w-11"
         aria-label={single ? 'Afficher deux colonnes' : 'Afficher une colonne'} onClick={() => setSingle(!single)}>
         {single ? <Squares2X2Icon className="h-5 w-5" /> : <ViewColumnsIcon className="h-5 w-5 rotate-90" />}
       </button>}

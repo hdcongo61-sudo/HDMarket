@@ -97,6 +97,7 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
   const navigate = useNavigate();
   const location = useLocation();
   const isCourierRoute = location.pathname.startsWith('/delivery') || location.pathname.startsWith('/courier');
+  const isShopProfileRoute = /^\/shop\/[^/]+\/?$/.test(location.pathname);
   // Product pages ship their own fixed bottom CTA bar (Ajouter/Acheter) ; the global
   // tab bar (z-50) was rendered on top of it and interceptait les taps.
   const isProductDetailRoute =
@@ -3857,7 +3858,7 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
           </div>
 
           {/* === SEARCH BAR MOBILE (Row 2) === */}
-          <div className={pageSearch ? 'hidden' : home ? 'hidden items-center gap-1 pb-3 md:flex lg:hidden' : 'flex items-center gap-1 pb-3 lg:hidden'}>
+          <div className={pageSearch ? 'hidden' : isShopProfileRoute ? 'hidden items-center gap-1 pb-3 sm:flex lg:hidden' : home ? 'hidden items-center gap-1 pb-3 md:flex lg:hidden' : 'flex items-center gap-1 pb-3 lg:hidden'}>
             <button
               type="button"
               onClick={() => {

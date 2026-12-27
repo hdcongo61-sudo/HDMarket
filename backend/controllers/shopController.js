@@ -440,7 +440,7 @@ export const getShopProfile = asyncHandler(async (req, res) => {
     Product.countDocuments(catalog.filter),
     Product.find(catalog.filter)
       .select(
-        '_id title price images attributes category condition city createdAt slug salesCount favoritesCount whatsappClicks views discount priceBeforeDiscount certified installmentEnabled installmentStartDate installmentEndDate wholesaleEnabled wholesaleTiers quotationEnabled shopFeatured deliveryAvailable pickupAvailable'
+        '_id title price images attributes category condition city createdAt slug salesCount favoritesCount whatsappClicks views discount priceBeforeDiscount onlineExclusive certified installmentEnabled installmentStartDate installmentEndDate wholesaleEnabled wholesaleTiers quotationEnabled shopFeatured deliveryAvailable pickupAvailable'
       )
       .sort(catalog.sort)
       .skip(skip)

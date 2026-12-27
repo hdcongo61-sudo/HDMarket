@@ -65,3 +65,9 @@
     transition: transform 180ms ease-out;
   }
 }
+
+/* Keep the complete image visible while leaving room for the title and price. */
+.product-detail-page .product-gallery-media {
+  max-height: min(40svh, 360px);
+  object-fit: contain;
+}

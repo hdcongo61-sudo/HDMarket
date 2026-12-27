@@ -926,6 +926,7 @@ export const createProduct = asyncHandler(async (req, res) => {
     categoryId,
     subcategoryId,
     discount,
+    onlineExclusive,
     condition,
     installmentEnabled,
     installmentMinAmount,
@@ -1028,6 +1029,9 @@ export const createProduct = asyncHandler(async (req, res) => {
   const ownerCurrency = ownerCountryRecord.currency?.code || ownerCountryRecord.country?.currency?.code || 'XAF';
   const isShop = seller.accountType === 'shop';
   const isVerifiedShop = isShop && Boolean(seller.shopVerified);
+  if (normalizeBoolean(onlineExclusive, false) && !isShop) {
+    return res.status(403).json({ message: 'Seules les boutiques peuvent déclarer une exclusivité HDMarket.' });
+  }
 
   if (!canBypassCommerceLimits(req.user)) {
     const sellingEnabled = normalizeBoolean(
@@ -1258,6 +1262,7 @@ export const createProduct = asyncHandler(async (req, res) => {
       perishableStartDate: resolvedPerishableStartDate,
       perishableEndDate: resolvedPerishableEndDate,
       discount: discountValue,
+      onlineExclusive: normalizeBoolean(onlineExclusive, false),
       condition: safeCondition,
       priceBeforeDiscount,
       images,
@@ -1375,6 +1380,7 @@ export const getPublicProducts = asyncHandler(async (req, res) => {
     hasDiscount,
     installmentOnly,
     wholesaleOnly,
+    onlineExclusive,
     quotationOnly,
     pickupOnly,
     freeDeliveryOnly,
@@ -1524,6 +1530,10 @@ export const getPublicProducts = asyncHandler(async (req, res) => {
   if (wholesaleOnly === true || wholesaleOnly === 'true') {
     filter.wholesaleEnabled = true;
     filter['wholesaleTiers.0'] = { $exists: true };
+  }
+
+  if (isTruthyQueryValue(onlineExclusive)) {
+    filter.onlineExclusive = true;
   }
 
   if (quotationOnly === true || quotationOnly === 'true') {
@@ -2946,6 +2956,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
     categoryId,
     subcategoryId,
     discount,
+    onlineExclusive,
     condition,
     installmentEnabled,
     installmentMinAmount,
@@ -3147,6 +3158,14 @@ export const updateProduct = asyncHandler(async (req, res) => {
 
   if (quotationEnabled !== undefined) {
     product.quotationEnabled = normalizeBoolean(quotationEnabled, true);
+  }
+
+  if (onlineExclusive !== undefined) {
+    const requested = normalizeBoolean(onlineExclusive, false);
+    if (requested && (!isShop || !isProductOwner)) {
+      return res.status(403).json({ message: 'Seule la boutique propriétaire peut activer une exclusivité HDMarket.' });
+    }
+    product.onlineExclusive = requested;
   }
 
   const hasWarrantyPayload = [warrantyEnabled, warrantyPeriodValue, warrantyPeriodUnit].some(

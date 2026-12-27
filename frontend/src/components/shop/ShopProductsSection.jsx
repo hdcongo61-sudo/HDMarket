@@ -110,18 +110,18 @@ export default function ShopProductsSection({
   ];
 
   const activeChip =
-    'inline-flex min-h-11 shrink-0 items-center gap-1 rounded-full bg-[#FF5000] px-3.5 text-[11px] font-bold text-white transition';
+    'hd-shop-catalog-chip inline-flex min-h-11 shrink-0 items-center gap-1 rounded-full bg-[#FF5000] px-3.5 text-[11px] font-bold text-white transition';
   const inactiveChip =
-    'inline-flex min-h-11 shrink-0 items-center gap-1 rounded-full border border-gray-200 bg-white px-3.5 text-[11px] font-semibold text-gray-600 transition active:scale-95 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300';
+    'hd-shop-catalog-chip inline-flex min-h-11 shrink-0 items-center gap-1 rounded-full border border-gray-200 bg-white px-3.5 text-[11px] font-semibold text-gray-600 transition active:scale-95 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300';
 
   const searchQuery = String(productSearch || '').trim();
 
   return (
     <section className="scroll-mt-24 rounded-none bg-white shadow-sm sm:rounded-2xl sm:ring-1 sm:ring-gray-200 dark:bg-neutral-950 dark:ring-neutral-800" id="products">
       {/* ── Taobao tab row ── */}
-      <div className="border-b border-gray-100 px-2 pt-2 dark:border-neutral-800">
-        <div onClick={centerChoice} className="overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <div className="flex w-max gap-1">
+      <div className="border-b border-gray-100 px-1 pt-1 sm:px-2 sm:pt-2 dark:border-neutral-800">
+        <div onClick={centerChoice} className="overflow-x-auto pb-0.5 sm:pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="grid w-full grid-cols-4 gap-0 sm:flex sm:w-max sm:gap-1">
             {TABS.map((tab) => {
               const isActive = activeTabId === tab.id && tab.id !== 'reviews';
               const Icon = tab.icon;
@@ -132,14 +132,14 @@ export default function ShopProductsSection({
                   disabled={tab.disabled}
                   aria-pressed={tab.id === 'reviews' ? undefined : isActive}
                   onClick={tab.onSelect}
-                  className={`relative inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-t-lg px-3 text-[13px] transition ${
+                  className={`hd-shop-catalog-tab relative inline-flex min-h-11 min-w-0 items-center justify-center gap-0.5 rounded-t-lg px-0.5 text-[11px] transition sm:shrink-0 sm:gap-1.5 sm:px-3 sm:text-[13px] ${
                     isActive
                       ? 'font-black text-[#FF5000] dark:text-[#FF6A00]'
                       : 'font-semibold text-gray-500 active:scale-95 dark:text-neutral-400'
                   } ${tab.disabled ? 'cursor-not-allowed opacity-40' : ''}`}
                 >
-                  <Icon className="h-[13px] w-[13px]" />
-                  <span>{tab.label}</span>
+                  <Icon className="hidden h-[13px] w-[13px] sm:inline" />
+                  <span className="min-w-0 break-words">{tab.label}</span>
                   {typeof tab.count === 'number' && tab.count > 0 && (
                     <span className={`text-[10px] font-bold ${isActive ? 'text-[#FF5000]' : 'text-gray-400'}`}>
                       {formatCount(tab.count)}
@@ -147,7 +147,7 @@ export default function ShopProductsSection({
                   )}
                   {isActive && (
                     <motion.span layoutId={reduced ? undefined : tabId} transition={{ duration: 0.22, ease: 'easeOut' }}
-                      className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-[#FF5000]" />
+                      className="absolute inset-x-1 bottom-0 sm:inset-x-3 h-0.5 rounded-full bg-[#FF5000]" />
                   )}
                 </button>
               );
@@ -159,7 +159,7 @@ export default function ShopProductsSection({
       {/* ── Category chips ── */}
       <div className="sticky top-[calc(var(--shop-mobile-header-height)+env(safe-area-inset-top,0px))] z-30 flex items-center bg-white sm:top-16 dark:bg-neutral-950">
       <ShopCatalogTools filters={filters} setFilters={setFilters} single={single} setSingle={setSingle} mobile={useCompactCards} />
-      <div onClick={centerChoice} className="min-w-0 flex-1 overflow-x-auto border-b border-gray-100 px-4 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden dark:border-neutral-800">
+      <div onClick={centerChoice} className="min-w-0 flex-1 overflow-x-auto border-b border-gray-100 px-2 py-1 sm:px-4 sm:py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden dark:border-neutral-800">
         <div className="flex w-max items-center gap-1.5">
           <button
             type="button"
@@ -192,7 +192,7 @@ export default function ShopProductsSection({
                 aria-pressed={isActive && productFeed === 'all'}
                 className={isActive && productFeed === 'all' ? activeChip : inactiveChip}
               >
-                <span className="max-w-[7rem] truncate">{category}</span>
+                <span className="whitespace-nowrap">{category}</span>
                 <span className={`ml-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-black ${
                   isActive ? 'bg-white/20' : 'bg-gray-200 text-gray-500 dark:bg-neutral-700 dark:text-neutral-400'
                 }`}>

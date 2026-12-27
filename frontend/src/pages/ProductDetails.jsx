@@ -9,7 +9,7 @@ import { getProductDeliveryFee } from '../utils/productDeliveryFee';
 import { PLACEHOLDER_IMAGE } from '../utils/placeholderImage';
 import React, { useContext, useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Link, useLocation, useParams, useNavigate } from "react-router-dom";
-import { AdjustmentsHorizontalIcon, ArrowLeftIcon, ArrowTopRightOnSquareIcon, ArrowTurnDownLeftIcon, ArrowUturnLeftIcon, BellIcon, BoltIcon, BuildingStorefrontIcon, ChatBubbleLeftIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, ClockIcon, DocumentTextIcon, ExclamationCircleIcon, EyeIcon, FlagIcon, HeartIcon, MagnifyingGlassIcon, MapPinIcon, PhoneIcon, ShareIcon, ShieldCheckIcon, ShoppingCartIcon, StarIcon, TrashIcon, TruckIcon, VideoCameraIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { AdjustmentsHorizontalIcon, ArrowLeftIcon, ArrowTopRightOnSquareIcon, ArrowTurnDownLeftIcon, ArrowUturnLeftIcon, BellIcon, BoltIcon, BuildingStorefrontIcon, ChatBubbleLeftIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, ClockIcon, DocumentTextIcon, ExclamationCircleIcon, EyeIcon, FlagIcon, HeartIcon, MapPinIcon, PhoneIcon, ShareIcon, ShieldCheckIcon, ShoppingCartIcon, StarIcon, TrashIcon, TruckIcon, VideoCameraIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import AuthContext from "../context/AuthContext";
 import CartContext from "../context/CartContext";
 import FavoriteContext from "../context/FavoriteContext";
@@ -2157,7 +2157,7 @@ export default function ProductDetails() {
       swiper.updateAutoHeight(0);
     }
   };
-  const galleryMediaClass = "block w-full h-auto max-h-[80svh] object-contain bg-white [aspect-ratio:auto_4/5]";
+  const galleryMediaClass = `block w-full h-auto object-contain bg-white [aspect-ratio:auto_4/5] ${isMobileView ? "product-gallery-media" : "max-h-[80svh]"}`;
   const desktopGalleryLayoutClass = hasMultipleGalleryImages
     ? "grid gap-3 lg:grid-cols-[84px_minmax(0,1fr)]"
     : "grid gap-0";
@@ -2527,8 +2527,7 @@ export default function ProductDetails() {
       {/* ── STICKY HEADER ── */}
       <header className="sticky top-0 z-40 bg-white border-b border-gray-100 dark:border-neutral-800 dark:bg-neutral-950">
         <div
-          className="flex items-center justify-between gap-2 px-3 py-2.5"
-          style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 8px)' }}
+          className="flex items-center justify-between gap-2 px-3 py-1.5"
         >
           <button type="button" onClick={handleBackNavigation}
             className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-gray-100 text-gray-800 active:scale-95 dark:bg-neutral-800 dark:text-neutral-100"
@@ -2537,11 +2536,9 @@ export default function ProductDetails() {
               ? <ChevronLeftIcon className="h-6 w-6" strokeWidth={2} />
               : <ArrowLeftIcon className="h-[18px] w-[18px]" />}
           </button>
-          <button type="button" onClick={() => navigate(`/products?search=${encodeURIComponent(product.title || '')}`)}
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-full bg-gray-100 px-3 py-2 text-left text-sm text-gray-400 mx-2">
-            <MagnifyingGlassIcon className="flex-shrink-0 h-[15px] w-[15px]" />
-            <span className="truncate text-[13px]">{product.title}</span>
-          </button>
+          <span className="min-w-0 flex-1 truncate px-1 text-center text-sm font-semibold text-gray-800 dark:text-neutral-100">
+            {product.title}
+          </span>
           <div className="flex items-center gap-1.5">
             <button type="button" onClick={handleNativeShare}
               className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-gray-100 text-gray-700 active:scale-95"
@@ -2610,13 +2607,13 @@ export default function ProductDetails() {
         )}
         {/* Thumbnail rail */}
         {galleryImages.length > 1 && (
-          <div className="flex gap-1.5 overflow-x-auto px-3 py-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-t border-gray-50">
+          <div className="flex gap-1.5 overflow-x-auto px-3 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-t border-gray-50">
             {galleryImages.map((item, index) => (
               <button key={`thumb-${item.src || index}`} type="button"
                 aria-label={`Afficher ${item.type === 'video' ? 'la vidéo' : 'la photo'} ${index + 1} de ${product.title}`}
                 data-photo-thumb="" aria-pressed={selectedImage === index}
                 onClick={() => selectGalleryImage(index)}
-                className={`relative h-14 min-w-11 max-w-28 flex-shrink-0 overflow-hidden rounded-md border-2 transition-colors ${selectedImage === index ? 'border-[#FF5000]' : 'border-transparent opacity-55 hover:opacity-80'}`}>
+                className={`relative h-11 min-w-11 max-w-24 flex-shrink-0 overflow-hidden rounded-md border-2 transition-colors ${selectedImage === index ? 'border-[#FF5000]' : 'border-transparent opacity-55 hover:opacity-80'}`}>
                 {item.type === 'video' ? (
                   <>
                     <img src={galleryImages.find((g) => g.type === 'image')?.src || ''} alt="Vidéo" className="h-full w-full object-contain bg-white" loading="lazy" />
@@ -2644,6 +2641,13 @@ export default function ProductDetails() {
           </p>
         )}
         <div className="flex items-baseline gap-2 flex-wrap">
+          {product.onlineExclusive === true && (
+            <span className="basis-full">
+              <span className="inline-flex rounded-full border border-orange-200 bg-orange-50 px-2.5 py-1 text-[11px] font-bold text-orange-800">
+                Exclusivité HDMarket
+              </span>
+            </span>
+          )}
           {(normalizedSelectedAttributes.length > 0 || showSelectionTotal) && (
             <p className="basis-full text-[11px] font-black uppercase tracking-[0.12em] text-[#8a8378]">
               Prix de l’option sélectionnée
@@ -3816,6 +3820,11 @@ className="text-white drop-shadow-md h-5 w-5"
               </div>
 
               <div className="home-anim-pop space-y-3">
+                {product.onlineExclusive === true && (
+                  <span className="inline-flex w-fit items-center rounded-full border border-orange-200 bg-orange-50 px-2.5 py-1 text-xs font-bold text-orange-800">
+                    Exclusivité HDMarket
+                  </span>
+                )}
                   {hasDisplayedDiscount ? (
                   <>
                     <div className="flex flex-wrap items-baseline gap-3">
@@ -3832,6 +3841,93 @@ className="text-white drop-shadow-md h-5 w-5"
                   <span className="text-4xl sm:text-5xl font-black text-[#FF3D00]">{formatPriceWithStoredSettings(displayUnitPrice)}</span>
                 )}
               </div>
+              {wholesaleEnabled ? renderWholesaleSection() : renderRetailQuantity()}
+              {!isOwnProduct && (
+                <div className="space-y-4">
+                  {productOptionsPanel}
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" data-product-purchase-actions="">
+                    <button
+                      onClick={isOptionSelectionBlocked ? promptProductOptionSelection : handleAddToCart}
+                      disabled={addingToCart || inCart || isPurchaseOutOfStock}
+                      className={`group inline-flex min-h-[54px] items-center justify-center gap-2.5 rounded-2xl px-5 py-3.5 text-sm font-bold transition-all duration-200 active:scale-[0.98] ${inCart || isPurchaseOutOfStock
+                        ? 'cursor-not-allowed bg-slate-200 text-slate-500 opacity-70'
+                        : 'border border-[#FF5000] bg-[#FFEDE3] text-[#FF5000] hover:bg-[#ffe4cf]'
+                        }`}
+                    >
+                      <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-white text-[#FF5000]">
+                        <ShoppingCartIcon className="h-4 w-4" />
+                      </span>
+                      <span className="truncate leading-tight">
+                        {isOptionSelectionBlocked ? 'Choisir les options' : primaryCartButtonLabel}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={isOptionSelectionBlocked ? promptProductOptionSelection : handleBuyNow}
+                      disabled={addingToCart || isPurchaseOutOfStock}
+                      className={`group inline-flex min-h-[54px] items-center justify-center gap-2.5 rounded-2xl px-5 py-3.5 text-sm font-bold transition-all duration-200 active:scale-[0.98] ${isPurchaseOutOfStock
+                        ? 'cursor-not-allowed bg-slate-200 text-slate-500 opacity-70'
+                        : isOptionSelectionBlocked
+                          ? 'bg-black text-white hover:bg-neutral-800'
+                          : 'bg-[#FF5000] text-white shadow-sm hover:bg-[#f45f00]'
+                        }`}
+                    >
+                      <span className={`inline-flex h-7 w-7 items-center justify-center rounded-full ${isPurchaseOutOfStock ? 'bg-slate-300' : 'bg-white/15 text-white'
+                        }`}>
+                        <BoltIcon fill="currentColor" className="h-4 w-4" />
+                      </span>
+                      <span className="truncate leading-tight">
+                        {isOptionSelectionBlocked ? 'Choisir les options' : buyNowButtonLabel}
+                      </span>
+                    </button>
+
+                    {quotationAvailable ? (
+                      <button
+                        type="button"
+                        onClick={openQuotationModal}
+                        className="group inline-flex min-h-[54px] items-center justify-center gap-2.5 rounded-2xl border border-[#e85d00] bg-white px-5 py-3.5 text-sm font-bold text-[#b3480a] transition-all duration-200 active:scale-[0.98] hover:bg-[#fff5ec]"
+                      >
+                        <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#fff0e4] text-[#e85d00]">
+                          <DocumentTextIcon className="h-[15px] w-[15px]" />
+                        </span>
+                        <span className="truncate leading-tight">Demander un prix à débattre</span>
+                      </button>
+                    ) : null}
+
+                    {whatsappLink && (
+                      <a
+                        href={whatsappLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={handleWhatsappClick}
+                        className="group inline-flex min-h-[54px] items-center justify-center gap-2.5 rounded-2xl border border-emerald-300/80 bg-emerald-50 px-5 py-3.5 text-sm font-bold text-emerald-700 shadow-sm transition-all duration-200 active:scale-[0.98] hover:bg-emerald-100"
+                      >
+                        <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-emerald-600 text-white">
+                          <ChatBubbleLeftIcon className="h-[15px] w-[15px]" />
+                        </span>
+                        <span className="truncate leading-tight">WhatsApp</span>
+                      </a>
+                    )}
+                  </div>
+
+                  {cartFeedback && (
+                    <div className={`rounded-2xl p-4 text-center font-semibold ${cartFeedback.includes('✅')
+                      ? 'bg-neutral-50 text-neutral-700 border border-neutral-200'
+                      : 'bg-neutral-50 text-red-700 border border-neutral-200'
+                      }`}>
+                      {cartFeedback}
+                    </div>
+                  )}
+
+                  {whatsappLink && (
+                    <p className="text-center text-sm text-gray-500">
+                      {whatsappClicks > 0 ? `Contacté ${whatsappClicks} fois via WhatsApp` : 'Soyez le premier à contacter ce vendeur'}
+                    </p>
+                  )}
+                </div>
+              )}
+
+
               <div className="flex flex-wrap items-center gap-3 border-y border-gray-100 py-3 text-xs text-gray-600">
                 <span className="inline-flex items-center gap-1.5 font-bold text-gray-900">
                   <StarIcon className="h-4 w-4 text-amber-500" fill="currentColor" />
@@ -3870,7 +3966,7 @@ className="text-white drop-shadow-md h-5 w-5"
                   <ChevronRightIcon className="h-7 w-7 shrink-0 text-[#a8a29e]" />
                 </button>
               ) : null}
-              {wholesaleEnabled ? renderWholesaleSection() : renderRetailQuantity()}
+
 
               {product.confirmationNumber && (
                 <p className="text-xs text-gray-500">
@@ -4054,90 +4150,6 @@ className="text-white drop-shadow-md h-5 w-5"
 
               {visibleProductSpecsPanel}
 
-              {!isOwnProduct && (
-                <div className="space-y-4">
-                  {productOptionsPanel}
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    <button
-                      onClick={isOptionSelectionBlocked ? promptProductOptionSelection : handleAddToCart}
-                      disabled={addingToCart || inCart || isPurchaseOutOfStock}
-                      className={`group inline-flex min-h-[54px] items-center justify-center gap-2.5 rounded-2xl px-5 py-3.5 text-sm font-bold transition-all duration-200 active:scale-[0.98] ${inCart || isPurchaseOutOfStock
-                        ? 'cursor-not-allowed bg-slate-200 text-slate-500 opacity-70'
-                        : 'border border-[#FF5000] bg-[#FFEDE3] text-[#FF5000] hover:bg-[#ffe4cf]'
-                        }`}
-                    >
-                      <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-white text-[#FF5000]">
-                        <ShoppingCartIcon className="h-4 w-4" />
-                      </span>
-                      <span className="truncate leading-tight">
-                        {isOptionSelectionBlocked ? 'Choisir les options' : primaryCartButtonLabel}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={isOptionSelectionBlocked ? promptProductOptionSelection : handleBuyNow}
-                      disabled={addingToCart || isPurchaseOutOfStock}
-                      className={`group inline-flex min-h-[54px] items-center justify-center gap-2.5 rounded-2xl px-5 py-3.5 text-sm font-bold transition-all duration-200 active:scale-[0.98] ${isPurchaseOutOfStock
-                        ? 'cursor-not-allowed bg-slate-200 text-slate-500 opacity-70'
-                        : isOptionSelectionBlocked
-                          ? 'bg-black text-white hover:bg-neutral-800'
-                          : 'bg-[#FF5000] text-white shadow-sm hover:bg-[#f45f00]'
-                        }`}
-                    >
-                      <span className={`inline-flex h-7 w-7 items-center justify-center rounded-full ${isPurchaseOutOfStock ? 'bg-slate-300' : 'bg-white/15 text-white'
-                        }`}>
-                        <BoltIcon fill="currentColor" className="h-4 w-4" />
-                      </span>
-                      <span className="truncate leading-tight">
-                        {isOptionSelectionBlocked ? 'Choisir les options' : buyNowButtonLabel}
-                      </span>
-                    </button>
-
-                    {quotationAvailable ? (
-                      <button
-                        type="button"
-                        onClick={openQuotationModal}
-                        className="group inline-flex min-h-[54px] items-center justify-center gap-2.5 rounded-2xl border border-[#e85d00] bg-white px-5 py-3.5 text-sm font-bold text-[#b3480a] transition-all duration-200 active:scale-[0.98] hover:bg-[#fff5ec]"
-                      >
-                        <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#fff0e4] text-[#e85d00]">
-                          <DocumentTextIcon className="h-[15px] w-[15px]" />
-                        </span>
-                        <span className="truncate leading-tight">Demander un prix à débattre</span>
-                      </button>
-                    ) : null}
-
-                    {whatsappLink && (
-                      <a
-                        href={whatsappLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={handleWhatsappClick}
-                        className="group inline-flex min-h-[54px] items-center justify-center gap-2.5 rounded-2xl border border-emerald-300/80 bg-emerald-50 px-5 py-3.5 text-sm font-bold text-emerald-700 shadow-sm transition-all duration-200 active:scale-[0.98] hover:bg-emerald-100"
-                      >
-                        <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-emerald-600 text-white">
-                          <ChatBubbleLeftIcon className="h-[15px] w-[15px]" />
-                        </span>
-                        <span className="truncate leading-tight">WhatsApp</span>
-                      </a>
-                    )}
-                  </div>
-
-                  {cartFeedback && (
-                    <div className={`rounded-2xl p-4 text-center font-semibold ${cartFeedback.includes('✅')
-                      ? 'bg-neutral-50 text-neutral-700 border border-neutral-200'
-                      : 'bg-neutral-50 text-red-700 border border-neutral-200'
-                      }`}>
-                      {cartFeedback}
-                    </div>
-                  )}
-
-                  {whatsappLink && (
-                    <p className="text-center text-sm text-gray-500">
-                      {whatsappClicks > 0 ? `Contacté ${whatsappClicks} fois via WhatsApp` : 'Soyez le premier à contacter ce vendeur'}
-                    </p>
-                  )}
-                </div>
-              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="flex items-center space-x-2 bg-neutral-50 px-4 py-3 rounded-xl border border-neutral-100">

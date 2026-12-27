@@ -1156,6 +1156,16 @@ body.hd-admin-modal-scope .ui-modal-panel .bg-slate-900 {
   }
 }
 
+/* Keep mobile shop controls touch-sized; the generic compact mobile button
+   styles otherwise collapse the tab text to its line height. */
+@media (max-width: 639px) {
+  #products .hd-shop-catalog-tab,
+  #products .hd-shop-catalog-chip,
+  #products .hd-shop-filter-button {
+    min-height: 44px !important;
+  }
+}
+
 .hd-shop-identity button[aria-pressed="true"] {
   color: #047857;
   background-color: #ecfdf5;

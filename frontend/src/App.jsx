@@ -669,6 +669,7 @@ function AppContent() {
           : 'app-main-shell min-h-[100dvh] no-ios-callout lg:pt-[calc(env(safe-area-inset-top,0px)+7rem)] ' + (
               (pathname === '/search' || pathname === '/videos') ? 'pt-[calc(env(safe-area-inset-top,0px)+64px)]'
               : pathname === '/' ? 'pt-[calc(env(safe-area-inset-top,0px)+64px)] md:pt-[calc(env(safe-area-inset-top,0px)+124px)]'
+              : isShopRoute ? 'pt-[calc(env(safe-area-inset-top,0px)+64px)] sm:pt-[calc(env(safe-area-inset-top,0px)+124px)]'
               : 'pt-[calc(env(safe-area-inset-top,0px)+124px)]'
             )}
       >

@@ -58,6 +58,9 @@ const productSchema = new mongoose.Schema(
     brand: { type: String, trim: true, maxlength: 100, default: '', index: true },
     price: { type: Number, required: true, min: 0 },
     discount: { type: Number, min: 0, max: 100, default: 0 },
+    // Seller declares a product or offer available exclusively through HDMarket.
+    // This is merchandising metadata only; it never applies a discount.
+    onlineExclusive: { type: Boolean, default: false },
     priceBeforeDiscount: { type: Number, min: 0 },
     images: [{ type: String }],
     imageRatios: { type: [Number], default: undefined },
@@ -193,6 +196,7 @@ productSchema.index({ status: 1, ratingAverage: -1, ratingCount: -1, createdAt: 
 productSchema.index({ status: 1, viewsCount: -1, createdAt: -1 });
 productSchema.index({ installmentEnabled: 1, installmentStartDate: 1, installmentEndDate: 1, status: 1 });
 productSchema.index({ status: 1, wholesaleEnabled: 1, createdAt: -1 });
+productSchema.index({ countryId: 1, status: 1, onlineExclusive: 1, createdAt: -1 }, { partialFilterExpression: { onlineExclusive: true } });
 productSchema.index({ status: 1, city: 1, boosted: -1, validationDate: -1, createdAt: -1 });
 productSchema.index({ countryId: 1, status: 1, createdAt: -1 });
 productSchema.index({ countryId: 1, status: 1, city: 1, boosted: -1, createdAt: -1 });

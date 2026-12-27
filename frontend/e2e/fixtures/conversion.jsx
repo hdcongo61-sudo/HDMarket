@@ -12,6 +12,7 @@ import { AlertDialogProvider } from '../../src/context/AlertDialogContext';
 import Cart from '../../src/pages/Cart';
 import Register from '../../src/pages/Register';
 import OrderCheckout from '../../src/pages/OrderCheckout';
+import GuestOrders from '../../src/pages/GuestOrders';
 import OrderDetail from '../../src/pages/OrderDetail';
 import PawaPayButton from '../../src/components/PawaPayButton';
 import PawaPayReturn from '../../src/pages/PawaPayReturn';
@@ -61,6 +62,8 @@ function Screen({ signIn }) {
       : screen === 'payment' ? <PawaPayButton amount={12000} actionContext={{ kind: 'ORDER_CHECKOUT' }} returnPath="/e2e/fixtures/conversion.html?screen=checkout" />
       : screen === 'return' ? <PawaPayReturn />
       : screen === 'checkout' ? <OrderCheckout />
+      : screen === 'guest-checkout' ? <GuestOrders />
+      : screen === 'guest-tracking' ? <GuestOrders tracking />
       : screen === 'installment-order' ? <OrderDetail />
       : screen === 'register' ? <Register /> : <Cart />}
   </>;
