@@ -14,10 +14,10 @@ const product = {
   user: { _id: 'aaaaaaaaaaaaaaaaaaaaaaaa', name: 'Boutique' }
 };
 
-async function setup(page, { signedIn = false, reducedMotion = false, singlePhoto = false } = {}) {
+async function setup(page, { signedIn = false, reducedMotion = false, singlePhoto = false, startsFavorite = false, addGate = null } = {}) {
   const requests = { adds: 0, removes: 0, reads: 0 };
   const fixture = singlePhoto ? { ...product, images: images.slice(0, 1) } : product;
-  let favorites = [];
+  let favorites = startsFavorite ? [product] : [];
   if (signedIn) {
     await page.addInitScript(() => {
       const user = { id: 'b'.repeat(24), role: 'user', name: 'Acheteur' };
@@ -37,6 +37,7 @@ async function setup(page, { signedIn = false, reducedMotion = false, singlePhot
       if (request.method() === 'POST') {
         requests.adds++;
         expect(request.postDataJSON().productId).toBe(product._id);
+        if (addGate) await addGate;
         favorites = [product];
         return route.fulfill({ json: { favorites: [product._id] } });
       }
@@ -83,27 +84,74 @@ async function gesture(session, frames) {
 
 test.use({ viewport: { width: 390, height: 850 }, hasTouch: true, isMobile: true });
 
-test('a deliberate double tap favorites a photo exactly once instead of opening it', async ({ page }) => {
+test('successive double taps add, remove and re-add the favorite without opening the viewer', async ({ page }) => {
   const { requests, photo, gallery } = await setup(page, { signedIn: true });
   await doubleTap(page, photo);
   const heart = gallery.locator('[data-gallery-favorite-pulse]');
-  await expect(heart).toHaveCount(1);
+  await expect(heart).toHaveAttribute('data-favorite-action', 'add');
   await expect.poll(() => requests.adds).toBe(1);
   const favorite = page.locator('[data-favorite-toggle]');
   await expect(favorite).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('dialog', { name: 'Photos du produit' })).toHaveCount(0);
-  // Re-engaging the photo cannot toggle/remove the existing favorite, and the
-  // subsequent single tap still opens its accessible full-screen viewer.
+  // A second intentional gesture removes it with a distinct heart animation.
   await page.waitForTimeout(350);
   await doubleTap(page, photo);
-  await expect.poll(() => requests.adds).toBe(1);
-  expect(requests.removes).toBe(0);
+  await expect(heart).toHaveAttribute('data-favorite-action', 'remove');
+  await expect(heart).toHaveCSS('animation-name', 'product-photo-heart-remove');
+  await expect.poll(() => requests.removes).toBe(1);
+  expect(requests.adds).toBe(1);
+  await expect(favorite).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('button', { name: 'Annuler', exact: true })).toBeVisible();
+  // A third gesture re-adds it, without opening the viewer.
+  await page.waitForTimeout(350);
+  await doubleTap(page, photo);
+  await expect(heart).toHaveAttribute('data-favorite-action', 'add');
+  await expect.poll(() => requests.adds).toBe(2);
+  expect(requests.removes).toBe(1);
   await expect(favorite).toHaveAttribute('aria-pressed', 'true');
   await page.waitForTimeout(350);
   await photo.tap();
   await expect(page.getByRole('dialog', { name: 'Photos du produit' })).toBeVisible();
   await page.getByRole('button', { name: 'Fermer les photos' }).click();
   await expect(page.getByRole('dialog', { name: 'Photos du produit' })).toHaveCount(0);
+});
+
+test('double tap on an existing fullscreen favorite removes it and can be undone', async ({ page }) => {
+  const { requests, photo } = await setup(page, { signedIn: true, startsFavorite: true });
+  const favorite = page.locator('[data-favorite-toggle]');
+  await expect(favorite).toHaveAttribute('aria-pressed', 'true');
+  await photo.tap();
+  const dialog = page.getByRole('dialog', { name: 'Photos du produit' });
+  await expect(dialog).toBeVisible();
+  const fullPhoto = dialog.locator('.swiper-slide-active img');
+  await doubleTap(page, fullPhoto);
+  await expect(dialog.locator('[data-gallery-favorite-pulse]')).toHaveAttribute('data-favorite-action', 'remove');
+  await expect.poll(() => requests.removes).toBe(1);
+  await expect(dialog.getByRole('button', { name: 'Ajouter aux favoris' })).toHaveAttribute('aria-pressed', 'false');
+  await dialog.getByRole('button', { name: 'Fermer les photos' }).click();
+  await expect(favorite).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
+  await expect.poll(() => requests.adds).toBe(1);
+  await expect(favorite).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('a second deliberate double tap queues removal even while the addition is pending', async ({ page }) => {
+  let release;
+  const addGate = new Promise(resolve => { release = resolve; });
+  const { requests, photo, gallery } = await setup(page, { signedIn: true, addGate });
+  const favorite = page.locator('[data-favorite-toggle]');
+  try {
+    await doubleTap(page, photo);
+    await expect.poll(() => requests.adds).toBe(1);
+    await expect(favorite).toHaveAttribute('aria-pressed', 'true');
+    await page.waitForTimeout(350);
+    await doubleTap(page, photo);
+    await expect(gallery.locator('[data-gallery-favorite-pulse]')).toHaveAttribute('data-favorite-action', 'remove');
+    await expect(favorite).toHaveAttribute('aria-pressed', 'false');
+    expect(requests.removes).toBe(0); // API operations remain serialized.
+  } finally { release(); }
+  await expect.poll(() => requests.removes).toBe(1);
+  await expect(favorite).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('guest double tap keeps the existing pending favorite and sign-in flow', async ({ page }) => {

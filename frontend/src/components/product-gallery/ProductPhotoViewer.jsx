@@ -147,7 +147,7 @@ export default function ProductPhotoViewer({ isOpen, onClose, images, activeInde
         </div>
         {activeIsPhoto && (
           <p className="shrink-0 px-3 py-2 text-center text-xs text-white/70">
-            Pincez pour zoomer · Double appui pour ajouter aux favoris
+            Pincez pour zoomer · Double appui pour ajouter ou retirer des favoris
           </p>
         )}
       </div>

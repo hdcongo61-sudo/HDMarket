@@ -84,7 +84,7 @@ export const FavoriteProvider = ({ children }) => {
     const lastOperation = queue.getPending().filter(op => op.id === id).at(-1);
     const exists = queue.snapshot().some(item => getId(item) === id);
     if (exists === enabled) {
-      // Replaying an add (e.g. repeated double taps or a pending login action)
+      // Replaying an explicit add (e.g. a pending login action)
       // waits for the original request and cannot increment the server twice.
       if (lastOperation?.enabled === enabled) await lastOperation.promise;
       return true;

@@ -115,6 +115,9 @@
   .product-photo-favorite-heart {
     animation: product-photo-heart-pop 830ms cubic-bezier(.2,.8,.3,1) both;
   }
+  .product-photo-favorite-heart[data-favorite-action="remove"] {
+    animation-name: product-photo-heart-remove;
+  }
   .product-photo-viewer {
     animation: product-photo-viewer-enter 180ms ease-out both;
   }
@@ -123,6 +126,12 @@
     24% { opacity: 1; transform: translate(-50%, -50%) scale(1.12); }
     42%, 72% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
     100% { opacity: 0; transform: translate(-50%, -50%) scale(.9); }
+  }
+  @keyframes product-photo-heart-remove {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(1.12); }
+    18% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    60% { opacity: 1; transform: translate(-50%, -50%) scale(.86); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(.4); }
   }
   @keyframes product-photo-viewer-enter {
     from { opacity: 0; transform: scale(.98); }

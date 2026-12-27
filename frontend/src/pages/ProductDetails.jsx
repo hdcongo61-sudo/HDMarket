@@ -81,7 +81,7 @@ export default function ProductDetails() {
   const user = authContextValue?.user;
   const updateUser = authContextValue?.updateUser;
   const { addItem, cart } = useContext(CartContext);
-  const { toggleFavorite, addFavorite, isFavorite } = useContext(FavoriteContext);
+  const { toggleFavorite, isFavorite, loading: favoritesLoading } = useContext(FavoriteContext);
   const { showToast } = useToast();
   const authLoading = Boolean(authContextValue?.loading);
   const { getRuntimeValue, isFeatureEnabled } = useAppSettings();
@@ -103,7 +103,6 @@ export default function ProductDetails() {
   const [selectedImage, setSelectedImage] = useState(0);
   const [whatsappClicks, setWhatsappClicks] = useState(0);
   const [favoriteCount, setFavoriteCount] = useState(0);
-  const favoriteMutationRef = useRef(null);
   const currentSlugRef = useRef(slug);
   currentSlugRef.current = slug;
   const [relatedProducts, setRelatedProducts] = useState([]);
@@ -1614,19 +1613,17 @@ export default function ProductDetails() {
     navigate('/login', { state: { from: location.pathname + location.search + location.hash } });
   };
 
-  const mutateFavorite = async ({ onlyAdd = false } = {}) => {
+  const mutateFavorite = async () => {
     if (!product) return null;
     if (!user) {
       redirectFavoriteSignIn();
       return null;
     }
-    if (onlyAdd && isInFavorites) return true;
-    const productId = product._id;
-    if (favoriteMutationRef.current === productId) return null;
-    favoriteMutationRef.current = productId;
-
+    // FavoriteContext serializes mutations and reads the latest optimistic
+    // state synchronously. Allow a new intentional toggle while a prior
+    // request is pending; the context will reconcile both in order.
     try {
-      const result = onlyAdd ? await addFavorite(product) : await toggleFavorite(product);
+      const result = await toggleFavorite(product);
       // A response from a previous product must never change this page's count.
       if (currentSlugRef.current === slug) {
         if (result === true) {
@@ -1645,25 +1642,22 @@ export default function ProductDetails() {
         }
       }
       return null;
-    } finally {
-      if (favoriteMutationRef.current === productId) favoriteMutationRef.current = null;
     }
   };
 
   const handleFavoriteToggle = () => mutateFavorite();
 
   const handleGalleryFavorite = () => {
-    if (!product) return false;
+    if (!product) return null;
     if (!user) {
       redirectFavoriteSignIn();
-      return false;
+      return null;
     }
-    // Repeated double taps must never remove an existing favorite. The context
-    // updates optimistically; replay the heart even if it is already saved.
-    if (!isInFavorites && favoriteMutationRef.current !== product._id) {
-      void mutateFavorite({ onlyAdd: true });
-    }
-    return true;
+    // Do not invert an unknown favorite state while the account's list loads.
+    if (favoritesLoading) return null;
+    const action = isInFavorites ? 'remove' : 'add';
+    void mutateFavorite();
+    return action;
   };
 
   // 🔔 "Me prévenir" — reuses the favorite subscription the engagement

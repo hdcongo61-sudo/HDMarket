@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { HeartIcon } from '@heroicons/react/24/solid';
+import { HeartIcon as HeartOutlineIcon } from '@heroicons/react/24/outline';
 
-// A single activation opens the viewer; two quick, nearby taps favorite the
-// product instead. A drag/pinch never becomes a tap. Keyboard activation is
+// A single activation opens the viewer; two quick, nearby taps toggle the
+// product favorite instead. A drag/pinch never becomes a tap. Keyboard activation is
 // immediate and the existing favorite button remains available to everyone.
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_DISTANCE = 44;
@@ -22,7 +23,7 @@ export default function ProductGalleryPhoto({ active, fullscreen = false,
   const suppressClick = useRef(false);
   const pulseTimer = useRef(null);
   const pulseSequence = useRef(0);
-  const [pulse, setPulse] = useState(0);
+  const [pulse, setPulse] = useState(null);
 
   const releasePinch = () => {
     clearTimeout(pinchReleaseTimer.current);
@@ -40,7 +41,7 @@ export default function ProductGalleryPhoto({ active, fullscreen = false,
     if (!active) {
       cancelTap();
       clearTimeout(pulseTimer.current);
-      setPulse(0);
+      setPulse(null);
     }
     return () => {
       cancelTap();
@@ -110,10 +111,11 @@ export default function ProductGalleryPhoto({ active, fullscreen = false,
     if (previous && now - previous.time <= DOUBLE_TAP_MS &&
       distance(previous, point) <= DOUBLE_TAP_DISTANCE) {
       cancelTap();
-      if (onFavorite?.() === true) {
+      const action = onFavorite?.();
+      if (action === 'add' || action === 'remove') {
         clearTimeout(pulseTimer.current);
-        setPulse(++pulseSequence.current);
-        pulseTimer.current = setTimeout(() => setPulse(0), 840);
+        setPulse({ id: ++pulseSequence.current, action });
+        pulseTimer.current = setTimeout(() => setPulse(null), 840);
       }
       return;
     }
@@ -143,12 +145,13 @@ export default function ProductGalleryPhoto({ active, fullscreen = false,
           {...gestureProps}>{image}</div>
       ) : (
         <button type="button" className="swiper-zoom-container product-photo-preview block w-full cursor-zoom-in select-none"
-          aria-label={label} aria-description="Deux appuis pour ajouter aux favoris."
+          aria-label={label} aria-description="Deux appuis pour ajouter ou retirer des favoris."
           tabIndex={active ? 0 : -1} {...gestureProps}>{image}</button>
       )}
-      {pulse > 0 && (
-        <span className="product-photo-favorite-heart" key={pulse} aria-hidden="true" data-gallery-favorite-pulse="">
-          <HeartIcon />
+      {pulse && (
+        <span className="product-photo-favorite-heart" key={pulse.id} aria-hidden="true"
+          data-gallery-favorite-pulse="" data-favorite-action={pulse.action}>
+          {pulse.action === 'remove' ? <HeartOutlineIcon /> : <HeartIcon />}
         </span>
       )}
     </div>
