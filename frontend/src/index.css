@@ -3158,3 +3158,14 @@ body :where(.blur-2xl, .blur-3xl) {
     to { opacity: 1; translate: 0 0; }
   }
 }
+
+/* Soften the destination's first paint without delaying navigation or moving fixed controls. */
+@media (prefers-reduced-motion: no-preference) {
+  .route-content > :is(main, section, div):not(.fixed, [data-skeleton]) {
+    animation: hd-page-appear 150ms ease-out;
+  }
+}
+@keyframes hd-page-appear {
+  from { opacity: 0.88; }
+  to { opacity: 1; }
+}

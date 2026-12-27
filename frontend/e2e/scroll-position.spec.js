@@ -101,3 +101,17 @@ for (const width of [390, 1280]) {
     await expect(page.locator('#mes-droits')).toBeAttached();
   });
 }
+
+test('catalog navigation begins loading on link focus before activation', async ({ page }) => {
+  await page.route('**/api/**', route => route.fulfill({ json: {} }));
+  await page.goto('/confidentialite', { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#mes-droits')).toBeVisible();
+  const catalog = page.locator('footer a[href="/products"]:visible').first();
+  await Promise.all([
+    page.waitForRequest(request => new URL(request.url()).pathname === '/src/pages/Products.jsx'),
+    catalog.focus()
+  ]);
+  await expect(page).toHaveURL(/\/confidentialite$/);
+  await catalog.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Tous les produits', exact: true })).toBeVisible();
+});

@@ -1,6 +1,6 @@
 import ProductMonitoring from './components/ProductMonitoring';
 import React, { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, matchPath, useLocation, useNavigate, useParams } from 'react-router-dom';
 import api, { abortPendingRequests } from './services/api';
 import Navbar from './components/Navbar';
 import SplashScreen from './components/SplashScreen';
@@ -27,8 +27,19 @@ import { subscribeToSettingsRefresh } from './utils/settingsRefresh';
 import { useToast } from './context/ToastContext';
 import { getRouteHierarchy } from './utils/routeHierarchy';
 
-const Home = lazy(() => import('./pages/Home'));
-const Discover = lazy(() => import('./pages/Discover'));
+const pageLoaders = {
+  '/': () => import('./pages/Home'),
+  '/discover': () => import('./pages/Discover'),
+  '/products': () => import('./pages/Products'),
+  '/product/:slug': () => import('./pages/ProductDetails'),
+  '/shop/:slug': () => import('./pages/ShopProfile'),
+  '/search': () => import('./pages/AdvancedSearch'),
+  '/videos': () => import('./pages/ProductVideos'),
+  '/seller/products': () => import('./pages/UserDashboard')
+};
+
+const Home = lazy(pageLoaders['/']);
+const Discover = lazy(pageLoaders['/discover']);
 const Explorer = lazy(() => import('./pages/Explorer'));
 const FlashSales = lazy(() => import('./pages/FlashSales'));
 const Sponsorships = lazy(() => import('./pages/Sponsorships'));
@@ -49,7 +60,7 @@ const BuyForMeOrderDetail = lazy(() => import('./pages/BuyForMeOrderDetail'));
 const MyParcelRequests = lazy(() => import('./pages/MyParcelRequests'));
 const ParcelRequestDetail = lazy(() => import('./pages/ParcelRequestDetail'));
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
-const UserDashboard = lazy(() => import('./pages/UserDashboard'));
+const UserDashboard = lazy(pageLoaders['/seller/products']);
 const MyListingDetail = lazy(() => import('./pages/MyListingDetail'));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const AdminPawaPayCenter = lazy(() => import('./pages/AdminPawaPayCenter'));
@@ -77,12 +88,12 @@ const TopDiscounts = lazy(() => import('./pages/TopDiscounts'));
 const TopNewProducts = lazy(() => import('./pages/TopNewProducts'));
 const TopUsedProducts = lazy(() => import('./pages/TopUsedProducts'));
 const CategoryProducts = lazy(() => import('./pages/CategoryProducts'));
-const Products = lazy(() => import('./pages/Products'));
+const Products = lazy(pageLoaders['/products']);
 const Plans = lazy(() => import('./pages/Plans'));
 const Benefits = lazy(() => import('./pages/Benefits'));
 const About = lazy(() => import('./pages/About'));
 const CityProducts = lazy(() => import('./pages/CityProducts'));
-const ProductDetails = lazy(() => import('./pages/ProductDetails'));
+const ProductDetails = lazy(pageLoaders['/product/:slug']);
 const ProductDetailsWrapper = () => {
   const { slug } = useParams();
   return <ProductDetails key={slug} />;
@@ -97,7 +108,7 @@ const MyComplaints = lazy(() => import('./pages/MyComplaints'));
 const MyFeedback = lazy(() => import('./pages/MyFeedback'));
 const Notifications = lazy(() => import('./pages/Notifications'));
 const Favorites = lazy(() => import('./pages/Favorites'));
-const ShopProfile = lazy(() => import('./pages/ShopProfile'));
+const ShopProfile = lazy(pageLoaders['/shop/:slug']);
 const HelpCenter = lazy(() => import('./pages/HelpCenter'));
 const MobileAppGuide = lazy(() => import('./pages/MobileAppGuide'));
 const LegalPage = lazy(() => import('./pages/LegalPage'));
@@ -112,7 +123,7 @@ const SellerOrderDetail = lazy(() => import('./pages/SellerOrderDetail'));
 const SellerDisputes = lazy(() => import('./pages/SellerDisputes'));
 const SellerBoosts = lazy(() => import('./pages/SellerBoosts'));
 const SellerGlobalNotifications = lazy(() => import('./pages/SellerGlobalNotifications'));
-const ProductVideos = lazy(() => import('./pages/ProductVideos'));
+const ProductVideos = lazy(pageLoaders['/videos']);
 const SavedProductVideos = lazy(() => import('./pages/SavedProductVideos'));
 const SellerProductVideos = lazy(() => import('./pages/SellerProductVideos'));
 const AdminProductVideos = lazy(() => import('./pages/AdminProductVideos'));
@@ -160,7 +171,7 @@ const FounderAdminPermissions = lazy(() => import('./pages/FounderAdminPermissio
 const FounderNotificationsIntelligence = lazy(() => import('./pages/FounderNotificationsIntelligence'));
 const CertifiedProducts = lazy(() => import('./pages/CertifiedProducts'));
 const Suggestions = lazy(() => import('./pages/Suggestions'));
-const AdvancedSearch = lazy(() => import('./pages/AdvancedSearch'));
+const AdvancedSearch = lazy(pageLoaders['/search']);
 const OrderMessages = lazy(() => import('./pages/OrderMessages'));
 const ShopConversionRequest = lazy(() => import('./pages/ShopConversionRequest'));
 const DeliveryGuyApplication = lazy(() => import('./pages/DeliveryGuyApplication'));
@@ -540,6 +551,22 @@ function AppContent() {
     if (!route) return;
     window.localStorage.setItem(LAST_SELLER_ORDERS_ROUTE_KEY, route);
   }, [pathname, location.search, location.hash]);
+
+  useEffect(() => {
+    const warmPage = (event) => {
+      const link = event.target.closest?.('a[href]');
+      if (!link || link.origin !== window.location.origin || link.hasAttribute('download')) return;
+      if (navigator.connection?.saveData || link.pathname === window.location.pathname) return;
+      const route = Object.keys(pageLoaders).find(pattern => matchPath(pattern, link.pathname));
+      if (route) pageLoaders[route]().catch(() => {});
+    };
+    document.addEventListener('pointerdown', warmPage, { passive: true });
+    document.addEventListener('focusin', warmPage);
+    return () => {
+      document.removeEventListener('pointerdown', warmPage);
+      document.removeEventListener('focusin', warmPage);
+    };
+  }, []);
 
   const previousPathnameRef = useRef(pathname);
   useEffect(() => {
