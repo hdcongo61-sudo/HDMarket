@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigationType } from 'react-router-dom';
+import { NATIVE_TAB_RESTORE_KEY } from '../hooks/useNativeTabNavigation';
 
 const storageKey = 'hdmarket:scroll-entries';
 const positions = new Map();
@@ -29,7 +30,8 @@ function save(key, y) {
 }
 
 export default function ScrollToTop() {
-  const { key, pathname, search, hash } = useLocation();
+  const { key, pathname, search, hash, state } = useLocation();
+  const restoreEntry = state?.[NATIVE_TAB_RESTORE_KEY];
   const navigation = useNavigationType();
   const previousPath = useRef(null);
 
@@ -43,8 +45,12 @@ export default function ScrollToTop() {
     const entry = JSON.stringify([key, pathname, search, hash]);
     const samePage = previousPath.current === pathname;
     previousPath.current = pathname;
-    const saved = navigation === 'POP' ? positions.get(entry) : undefined;
-    const preserve = samePage && navigation !== 'POP' && !hash;
+    const saved = navigation === 'POP'
+      ? positions.get(entry)
+      : typeof restoreEntry === 'string'
+        ? positions.get(JSON.stringify([restoreEntry, pathname, search, hash]))
+        : undefined;
+    const preserve = samePage && navigation !== 'POP' && !hash && !restoreEntry;
     let anchor = hash.slice(1);
     try { anchor = decodeURIComponent(anchor); } catch { /* Keep malformed IDs literal. */ }
 
@@ -115,7 +121,7 @@ export default function ScrollToTop() {
       if (pathname !== '/' || event.defaultPrevented || event.button !== 0 ||
         event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const link = event.target instanceof Element ? event.target.closest('a[href="/"]') : null;
-      if (!link || link.hasAttribute('download') ||
+      if (!link || link.hasAttribute('data-native-tab-link') || link.hasAttribute('download') ||
         (link.target && link.target !== '_self')) return;
       if (!search && !hash) event.preventDefault();
       interrupt();
@@ -142,7 +148,7 @@ export default function ScrollToTop() {
       window.removeEventListener('pagehide', persist);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [key, pathname, search, hash, navigation]);
+  }, [key, pathname, search, hash, navigation, restoreEntry]);
 
   return null;
 }

@@ -146,7 +146,7 @@ export const clearRouteViewCache = (prefix = '') => {
 export const invalidateProductViews = productId => {
   if (!productId) return;
   for (const [key, entry] of [...routeViewCache, ...listPersistentEntries()]) {
-    if (!/^(home|products|category-products|city-products):/.test(key)) continue;
+    if (!/^(home|products|category-products|city-products|advanced-search):/.test(key)) continue;
     const items = entry?.value?.items;
     if (Array.isArray(items) && items.some(item => item?._id === productId)) {
       routeViewCache.delete(key);

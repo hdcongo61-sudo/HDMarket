@@ -49,7 +49,7 @@ export default function ShopQr({ shop }) {
         className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-black/30 text-white">
         <QrCodeIcon className="h-5 w-5" />
       </button>
-      <GlassModal isOpen={open} onClose={() => setOpen(false)} ariaLabel="Code QR de la boutique">
+      <GlassModal isOpen={open} swipeToDismiss={!pdfBusy} onClose={() => setOpen(false)} ariaLabel="Code QR de la boutique">
         <GlassModalHeader title={details.name} onClose={() => setOpen(false)} />
         <GlassModalBody>
           <p className="mb-3 text-center text-sm text-neutral-600 dark:text-neutral-300">

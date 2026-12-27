@@ -70,15 +70,15 @@ root.render(
         <AuthProvider>
           <CountryProvider>
             <AppSettingsProvider>
-              <CartProvider>
-              <FavoriteProvider>
-                <ToastProvider>
-                  <AlertDialogProvider>
-                    <App />
-                  </AlertDialogProvider>
-                </ToastProvider>
-              </FavoriteProvider>
-              </CartProvider>
+              <ToastProvider>
+                <CartProvider>
+                  <FavoriteProvider>
+                    <AlertDialogProvider>
+                      <App />
+                    </AlertDialogProvider>
+                  </FavoriteProvider>
+                </CartProvider>
+              </ToastProvider>
             </AppSettingsProvider>
           </CountryProvider>
         </AuthProvider>

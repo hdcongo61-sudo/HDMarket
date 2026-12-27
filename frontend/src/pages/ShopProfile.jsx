@@ -1,3 +1,5 @@
+import CatalogRefreshControl from '../components/ui/CatalogRefreshControl';
+import useCatalogCacheScope from '../hooks/useCatalogCacheScope';
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { mergeShopProducts, nextCatalogPage } from '../utils/shopCatalog';
@@ -78,13 +80,13 @@ export default function ShopProfile() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user, updateUser } = useContext(AuthContext);
+  const cacheScope = useCatalogCacheScope();
   const { showToast } = useToast();
   const { runtime, t, isFeatureEnabled } = useAppSettings();
   const shopLoad = useShopProfileLoad();
   const isMobile = useIsMobile(767);
   const {
-    shouldUseOfflineSnapshot,
-    offlineBannerText,
+    offline,
     rapid3GActive,
     compactProductsPageSize
   } =
@@ -138,19 +140,19 @@ export default function ShopProfile() {
   }, [shopLoad, slug]);
 
   const shopQuery = useQuery({
-    queryKey: ['shop-profile', slug, rapid3GActive ? 'rapid3g' : 'default'],
-    enabled: Boolean(slug),
-    initialData: () => readShopSnapshot(slug),
+    queryKey: ['shop-profile', slug, rapid3GActive ? 'rapid3g' : 'default', cacheScope],
+    enabled: Boolean(slug && cacheScope),
+    initialData: () => cacheScope ? readShopSnapshot(slug, cacheScope) : undefined,
     initialDataUpdatedAt: 0,
     refetchOnMount: 'always',
     staleTime: 30 * 1000,
     gcTime: 10 * 60 * 1000,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const pageLimit = rapid3GActive ? Math.min(50, Math.max(12, Number(compactProductsPageSize || 8) * 2)) : 36;
-      const cachedShopId = isGeneratedTimestampSlug(slug) ? readShopSnapshot(slug)?.shop?._id : null;
+      const cachedShopId = isGeneratedTimestampSlug(slug) ? readShopSnapshot(slug, cacheScope)?.shop?._id : null;
       const shopRequestId = cachedShopId || slug;
       const requestOptions = {
-        skipCache: true,
+        skipCache: true, signal, silentGlobalError: true,
         headers: { 'x-skip-cache': '1' }
       };
 
@@ -159,7 +161,8 @@ export default function ShopProfile() {
         params: { page: 1, limit: pageLimit, summary: '1' }
       });
 
-      writeShopSnapshot(slug, firstPageData);
+      signal.throwIfAborted?.();
+      writeShopSnapshot(slug, firstPageData, cacheScope);
       return firstPageData;
     }
   });
@@ -172,15 +175,15 @@ export default function ShopProfile() {
   const pagination = shopQuery.data?.pagination;
   const firstExtraPage = nextCatalogPage({ pagination });
   const moreProducts = useInfiniteQuery({
-    queryKey: ['shop-more-products', shop?._id, slug, pagination?.limit, firstExtraPage, pagination?.total, catalogParams],
-    enabled: Boolean(filtering && shop?._id),
+    queryKey: ['shop-more-products', shop?._id, slug, pagination?.limit, firstExtraPage, pagination?.total, cacheScope, catalogParams],
+    enabled: Boolean(cacheScope && filtering && shop?._id),
     initialPageParam: filtering ? 1 : firstExtraPage,
     getNextPageParam: nextCatalogPage,
     retry: 1,
     gcTime: 0,
     queryFn: async ({ pageParam, signal }) => {
       const { data } = await api.get('/shops/' + encodeURIComponent(shop._id), {
-        params: { ...catalogParams, catalogOnly: '1', page: pageParam, limit: pagination?.limit || 36 }, signal, skipCache: true
+        params: { ...catalogParams, catalogOnly: '1', page: pageParam, limit: pagination?.limit || 36 }, signal, skipCache: true, silentGlobalError: true
       });
       if (Number(data?.pagination?.page) !== pageParam || !Array.isArray(data.products)) {
         throw new Error('Page de produits indisponible');
@@ -193,6 +196,13 @@ export default function ShopProfile() {
     filtering ? [] : shopQuery.data?.products || [], moreProducts.data?.pages
   ), [filtering, shopQuery.data?.products, moreProducts.data?.pages]);
   const resultCount = filtering ? moreProducts.data?.pages[0]?.pagination?.total : pagination?.total;
+  const refreshCatalog = async () => {
+    if (navigator.onLine === false) return;
+    await Promise.allSettled([
+      shopQuery.refetch(),
+      moreProducts.data || filtering ? moreProducts.refetch() : Promise.resolve()
+    ]);
+  };
   const recentReviews = useMemo(
     () => (Array.isArray(shopQuery.data?.recentReviews) ? shopQuery.data.recentReviews : []),
     [shopQuery.data?.recentReviews]
@@ -224,20 +234,20 @@ export default function ShopProfile() {
     const canonicalSlug = getCanonicalShopSlug(shop);
     if (!shopQuery.isSuccess || !shopQuery.isFetchedAfterMount || shopQuery.isFetching ||
         !canonicalSlug || canonicalSlug === slug) return;
-    const key = ['shop-profile', canonicalSlug, rapid3GActive ? 'rapid3g' : 'default'];
+    const key = ['shop-profile', canonicalSlug, rapid3GActive ? 'rapid3g' : 'default', cacheScope];
     queryClient.setQueryData(key, shopQuery.data);
-    writeShopSnapshot(canonicalSlug, shopQuery.data);
+    writeShopSnapshot(canonicalSlug, shopQuery.data, cacheScope);
     navigate(
       `${buildShopPath({ slug: canonicalSlug })}${location.search}${location.hash}`,
       { replace: true, state: location.state, preventScrollReset: true }
     );
   }, [navigate, queryClient, shop, slug, shopQuery.data, shopQuery.isSuccess, shopQuery.isFetchedAfterMount,
-      shopQuery.isFetching, rapid3GActive, location.search, location.hash, location.state]);
+      shopQuery.isFetching, rapid3GActive, cacheScope, location.search, location.hash, location.state]);
 
   const shopIdentifier = getShopLinkIdentifier(shop) || slug;
   const shopProfileQueryKey = useMemo(
-    () => ['shop-profile', slug, rapid3GActive ? 'rapid3g' : 'default'],
-    [rapid3GActive, slug]
+    () => ['shop-profile', slug, rapid3GActive ? 'rapid3g' : 'default', cacheScope],
+    [rapid3GActive, slug, cacheScope]
   );
   const userScopeId = user?._id || user?.id;
   const introVideo = useMutation({
@@ -933,7 +943,7 @@ export default function ShopProfile() {
   const followPending = followMutation.isPending;
   const followDisabled = !shop?._id || !shopVerifiedFlag || isOwnShop;
 
-  const isOfflineSnapshot = shouldUseOfflineSnapshot && shopQuery.isError && Boolean(shopQuery.data);
+  const isStaleCatalog = Boolean(shopQuery.isError || moreProducts.isError);
   const isNetworkErrorWithoutResponse = Boolean(shopQuery.isError && !shop && !shopQuery.error?.response);
   const statusCode = Number(shopQuery.error?.response?.status || 0);
 
@@ -946,7 +956,7 @@ export default function ShopProfile() {
     return () => window.clearTimeout(timeoutId);
   }, [shop, slug]);
 
-  if (!shop && statusCode === 404) {
+  if (statusCode === 404 || statusCode === 403) {
     return <ShopNotFound t={t} />;
   }
 
@@ -983,6 +993,7 @@ export default function ShopProfile() {
 
   return (
     <div
+      data-catalog-refresh-root
       className={`w-full max-w-full sm:overflow-x-clip [overflow-wrap:anywhere] bg-[#F6F6F6] text-slate-900 dark:bg-neutral-950 dark:text-slate-100 ${
         isMobile ? 'pb-24' : 'pb-12'
       }`}
@@ -993,15 +1004,7 @@ export default function ShopProfile() {
       }}
     >
       <div className="mx-auto w-full max-w-7xl min-w-0 sm:overflow-x-clip px-0 py-0 sm:px-6 sm:py-5 lg:px-8">
-        {isOfflineSnapshot && (
-          <div className="mx-3 mb-2 rounded border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800 sm:mx-0 sm:mb-4">
-            {offlineBannerText ||
-              t(
-                'shop_profile.offline_snapshot',
-                'Vous consultez une version hors ligne récente de cette boutique.'
-              )}
-          </div>
-        )}
+        <CatalogRefreshControl busy={shopQuery.isFetching || moreProducts.isRefetching} hasData={Boolean(shop)} stale={isStaleCatalog} offline={offline} onRefresh={refreshCatalog} />
 
         <div className="min-w-0 space-y-2 sm:space-y-4">
           {isOwnShop && <ShopOwnerTools preview={previewShop} setPreview={setPreviewShop} />}
@@ -1083,7 +1086,7 @@ export default function ShopProfile() {
                 setFilters={setFilters}
                 total={pagination?.total ?? products.length}
                 resultCount={resultCount}
-                loading={shopQuery.isLoading || term !== productSearch.trim() || (filtering && moreProducts.isLoading)}
+                loading={term !== productSearch.trim() || (!displayProducts.length && (shopQuery.isLoading || (filtering && moreProducts.isLoading)))}
                 hasMore={moreProducts.data ? moreProducts.hasNextPage : Boolean(filtering || firstExtraPage)}
                 loadingMore={moreProducts.isFetching}
                 moreError={moreProducts.isError}

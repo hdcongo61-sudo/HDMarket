@@ -71,3 +71,69 @@
   max-height: min(40svh, 360px);
   object-fit: contain;
 }
+
+/* Photo-only interactions. Keep vertical page scrolling in the compact
+ * gallery; the fullscreen viewer owns all gestures on its media surface. */
+.product-photo-gallery .product-photo-preview {
+  display: block;
+  height: auto;
+}
+.product-photo-gallery .product-photo-slide {
+  overflow: hidden;
+}
+.product-photo-gallery .product-photo-preview > img {
+  max-height: 80svh;
+}
+.product-photo-gallery .product-photo-preview > img.product-gallery-media {
+  max-height: min(40svh, 360px);
+}
+.product-photo-viewer-swiper {
+  touch-action: none !important;
+}
+.product-photo-viewer-swiper .swiper-zoom-container {
+  touch-action: none;
+}
+.product-photo-favorite-heart {
+  position: absolute;
+  pointer-events: none;
+  z-index: 12;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  color: #fff;
+  filter: drop-shadow(0 4px 16px rgb(0 0 0 / 42%));
+  transform: translate(-50%, -50%);
+}
+.product-photo-favorite-heart > svg {
+  width: 100%;
+  height: 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .product-photo-favorite-heart {
+    animation: product-photo-heart-pop 830ms cubic-bezier(.2,.8,.3,1) both;
+  }
+  .product-photo-viewer {
+    animation: product-photo-viewer-enter 180ms ease-out both;
+  }
+  @keyframes product-photo-heart-pop {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(.3); }
+    24% { opacity: 1; transform: translate(-50%, -50%) scale(1.12); }
+    42%, 72% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(.9); }
+  }
+  @keyframes product-photo-viewer-enter {
+    from { opacity: 0; transform: scale(.98); }
+    to { opacity: 1; transform: scale(1); }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .product-photo-gallery .swiper-zoom-container,
+  .product-photo-viewer-swiper .swiper-zoom-container,
+  .product-photo-gallery .swiper-zoom-container > img,
+  .product-photo-viewer-swiper .swiper-zoom-container > img {
+    transition-duration: 0ms !important;
+  }
+}

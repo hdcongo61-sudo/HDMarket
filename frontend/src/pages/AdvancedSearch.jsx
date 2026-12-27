@@ -1,3 +1,6 @@
+import CatalogRefreshControl from '../components/ui/CatalogRefreshControl';
+import useCatalogCacheScope from '../hooks/useCatalogCacheScope';
+import { readCatalogPage } from '../utils/catalogPage';
 import ShoppingAssistant from '../components/commerce-ai/ShoppingAssistant';
 import React, { useEffect, useLayoutEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -9,25 +12,22 @@ import useCategories from '../hooks/useCategories';
 import { recordProductView } from '../utils/recentViews';
 import { loadSearchSuggestions } from '../utils/searchSuggestions';
 import { dedupeProducts, mergeProducts } from '../utils/dedupeProducts';
-import { useToast } from '../context/ToastContext';
 import { useAppSettings } from '../context/AppSettingsContext';
 import NetworkFallbackCard from '../components/ui/NetworkFallbackCard';
 import useNetworkProfile from '../hooks/useNetworkProfile';
-import { loadOfflineSnapshot, saveOfflineSnapshot } from '../utils/offlineSnapshots';
 import { readRouteViewCache, writeRouteViewCache } from '../utils/routeViewCache';
 const PAGE_SIZE = 12;
 
 export default function AdvancedSearch() {
   const { categoryGroups } = useCategories();
-  const { showToast } = useToast();
   const { cities, t } = useAppSettings();
+  const cacheScope = useCatalogCacheScope();
   const [searchParams, setSearchParams] = useSearchParams();
   const [offlineSnapshotActive, setOfflineSnapshotActive] = useState(false);
   const {
+    offline,
     rapid3GActive,
     compactProductsPageSize,
-    shouldUseOfflineSnapshot,
-    offlineBannerText,
     rapid3GBannerText
   } = useNetworkProfile();
   
@@ -93,7 +93,7 @@ export default function AdvancedSearch() {
     location: false
   });
   const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [totalPages, setTotalPages] = useState(1);
   const [totalResults, setTotalResults] = useState(0);
@@ -135,6 +135,8 @@ export default function AdvancedSearch() {
     () =>
       [
         'advanced-search',
+        cacheScope,
+        pageSize,
         searchQuery || 'none',
         category || 'all',
         city || 'all',
@@ -151,6 +153,8 @@ export default function AdvancedSearch() {
         selectedTags.join(',') || 'no-tags'
       ].join(':'),
     [
+      cacheScope,
+      pageSize,
       searchQuery,
       category,
       city,
@@ -170,21 +174,25 @@ export default function AdvancedSearch() {
 
   // Restore cached view instantly on back-navigation
   useLayoutEffect(() => {
-    const cached = readRouteViewCache(snapshotKey);
+    requestRef.current?.abort();
+    const cached = cacheScope ? readRouteViewCache(snapshotKey, 24 * 60 * 60 * 1000) : null;
     if (!cached) {
       setItems([]);
       setTotalResults(0);
       setTotalPages(1);
+      setOfflineSnapshotActive(false);
+      setError('');
+      setLoading(true);
       return;
     }
     setItems(Array.isArray(cached.items) ? cached.items : []);
     setPage(Math.max(1, Number(cached.page) || 1));
     setTotalPages(Math.max(1, Number(cached.totalPages) || 1));
     setTotalResults(Number(cached.totalResults) || 0);
-    setOfflineSnapshotActive(Boolean(cached.offlineSnapshotActive));
+    setOfflineSnapshotActive(!navigator.onLine);
     setError('');
     setLoading(false);
-  }, [snapshotKey]);
+  }, [snapshotKey, cacheScope]);
 
   // Build query params from filters
   const buildQueryParams = useCallback(() => {
@@ -230,16 +238,19 @@ export default function AdvancedSearch() {
   }, [searchDraft, searchQuery]);
 
   // Fetch products
-  const fetchProducts = useCallback(async () => {
+  const fetchProducts = useCallback(async (refresh = false) => {
+    if (!cacheScope) return;
+    const force = refresh === true;
+    const targetPage = force ? 1 : page;
     requestRef.current?.abort();
     const controller = new AbortController();
     requestRef.current = controller;
-    const cachedView = readRouteViewCache(snapshotKey);
-    if (cachedView && Number(cachedView.page || 1) >= page) {
+    const cachedView = readRouteViewCache(snapshotKey, 30 * 1000);
+    if (!force && cachedView && Number(cachedView.page || 1) >= page) {
       setItems(Array.isArray(cachedView.items) ? cachedView.items : []);
       setTotalResults(Number(cachedView.totalResults) || 0);
       setTotalPages(Math.max(1, Number(cachedView.totalPages) || 1));
-      setOfflineSnapshotActive(Boolean(cachedView.offlineSnapshotActive));
+      setOfflineSnapshotActive(!navigator.onLine);
       setError('');
       setLoading(false);
       return;
@@ -248,27 +259,29 @@ export default function AdvancedSearch() {
     setError('');
     try {
       const params = buildQueryParams();
-      params.delete('page'); // Don't send page in query string for API
-      
-      const apiParams = {};
-      params.forEach((value, key) => {
-        if (key !== 'page') apiParams[key] = value;
-      });
-      apiParams.page = page;
+      params.delete('page');
+      const apiParams = Object.fromEntries(params.entries());
+      apiParams.page = targetPage;
       apiParams.limit = pageSize;
 
-      const { data } = await api.get('/products/public', { params: apiParams, signal: controller.signal });
+      const { data, stale } = await readCatalogPage(snapshotKey, apiParams, controller.signal);
       if (controller.signal.aborted) return;
       const fetchedItems = Array.isArray(data) ? data : data?.items || [];
       const pagination = data?.pagination || {};
-      const nextTotalResults = pagination.total || fetchedItems.length;
+      const nextTotalResults = pagination.total ?? fetchedItems.length;
       const nextTotalPages = Math.max(1, Number(pagination.pages) || 1);
 
+      if (stale) {
+        setItems(prev => prev.length ? prev : dedupeProducts(fetchedItems));
+        setTotalResults(prev => prev || fetchedItems.length);
+        setOfflineSnapshotActive(true);
+        return;
+      }
       setItems((prev) => {
-        const nextItems = page > 1 ? mergeProducts(prev, fetchedItems) : dedupeProducts(fetchedItems);
+        const nextItems = targetPage > 1 ? mergeProducts(prev, fetchedItems) : dedupeProducts(fetchedItems);
         writeRouteViewCache(snapshotKey, {
           items: nextItems,
-          page,
+          page: targetPage,
           totalPages: nextTotalPages,
           totalResults: nextTotalResults,
           offlineSnapshotActive: false
@@ -278,41 +291,26 @@ export default function AdvancedSearch() {
       setTotalResults(nextTotalResults);
       setTotalPages(nextTotalPages);
       setOfflineSnapshotActive(false);
+      if (force && page !== targetPage) setPage(targetPage);
     } catch (e) {
       if (controller.signal.aborted || isApiCanceledError(e)) return;
-      if (shouldUseOfflineSnapshot) {
-        const snapshot = await loadOfflineSnapshot(snapshotKey);
-        if (controller.signal.aborted) return;
-        if (snapshot && typeof snapshot === 'object') {
-          const snapshotItems = Array.isArray(snapshot.items) ? snapshot.items : [];
-          const snapshotTotalResults = Number(snapshot.totalResults) || 0;
-          const snapshotTotalPages = Math.max(1, Number(snapshot.totalPages) || 1);
-          setItems(snapshotItems);
-          setTotalResults(snapshotTotalResults);
-          setTotalPages(snapshotTotalPages);
-          setOfflineSnapshotActive(true);
-          writeRouteViewCache(snapshotKey, {
-            items: snapshotItems,
-            page,
-            totalPages: snapshotTotalPages,
-            totalResults: snapshotTotalResults,
-            offlineSnapshotActive: true
-          });
-          setError('');
-          return;
-        }
-      }
       setError(e.response?.data?.message || e.message || t('search.loadError', 'Impossible de charger les produits.'));
-      showToast(t('search.searchError', 'Erreur lors de la recherche'), { variant: 'error' });
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [buildQueryParams, page, pageSize, shouldUseOfflineSnapshot, showToast, snapshotKey, t]);
+  }, [buildQueryParams, page, pageSize, snapshotKey, cacheScope, t]);
 
   useEffect(() => {
     fetchProducts();
     return () => requestRef.current?.abort();
   }, [fetchProducts]);
+
+  useEffect(() => {
+    if (loading || !(offline || offlineSnapshotActive || error)) return undefined;
+    const retry = () => fetchProducts(true);
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [loading, offline, offlineSnapshotActive, error, fetchProducts]);
 
   // Suggestions shown when a search returns nothing — search never ends empty.
   const [suggestions, setSuggestions] = useState([]);
@@ -375,14 +373,7 @@ export default function AdvancedSearch() {
     return () => observer.disconnect();
   }, [loading, page, totalPages]);
 
-  useEffect(() => {
-    if (!items.length || shouldUseOfflineSnapshot) return;
-    saveOfflineSnapshot(snapshotKey, {
-      items,
-      totalResults,
-      totalPages
-    });
-  }, [items, shouldUseOfflineSnapshot, snapshotKey, totalPages, totalResults]);
+
 
   // Count active filters
   const activeFiltersCount = useMemo(() => {
@@ -503,7 +494,8 @@ export default function AdvancedSearch() {
   };
 
   return (
-    <div className="hd-search-flow hd-products-flow hd-commerce-shell min-h-screen">
+    <div className="hd-search-flow hd-products-flow hd-commerce-shell min-h-screen" data-catalog-refresh-root>
+      <CatalogRefreshControl busy={loading} hasData={items.length > 0} offline={offline && items.length > 0} stale={offlineSnapshotActive || Boolean(error && items.length)} onRefresh={() => fetchProducts(true)} />
       <div className="mx-auto max-w-7xl px-4"><ShoppingAssistant /></div>
       {/* Header */}
       <div className="border-b border-neutral-200 bg-white">
@@ -868,25 +860,13 @@ export default function AdvancedSearch() {
 
           {/* Results */}
           <div className="flex-1 min-w-0">
-            {(offlineSnapshotActive || rapid3GActive) && (
-              <section
-                className={`mb-4 rounded-2xl border px-4 py-3 text-sm shadow-sm ${
-                  offlineSnapshotActive
-                    ? 'border-amber-200 bg-amber-50 text-amber-800'
-                    : 'border-sky-200 bg-sky-50 text-sky-800'
-                }`}
-              >
-                <p className="font-semibold">
-                  {offlineSnapshotActive ? offlineBannerText : rapid3GBannerText}
-                </p>
-              </section>
-            )}
+            {rapid3GActive && <p className="px-4 py-2 text-xs text-sky-800">{rapid3GBannerText}</p>}
             {/* Results Header */}
             <div className="hd-search-panel mb-3 rounded-2xl p-3 sm:mb-6 sm:p-4">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4">
                 <div>
                   <h2 className="text-lg font-black text-gray-900">
-                    {loading
+                    {loading && !items.length
                       ? t('search.searching', 'Recherche en cours…')
                       : t(totalResults === 1 ? 'search.oneResult' : 'search.manyResults', totalResults === 1 ? '{count} résultat' : '{count} résultats').replace('{count}', String(totalResults))}
                   </h2>
@@ -954,12 +934,12 @@ export default function AdvancedSearch() {
             </div>
 
             {/* Error */}
-            {error && !offlineSnapshotActive && (
+            {error && !offlineSnapshotActive && !items.length && (
               <div className="mb-6">
                 <NetworkFallbackCard
                   title={t('search.resultsLoadError', 'Impossible de charger les résultats.')}
                   message={t('search.resultsLoadErrorHint', 'Les résultats mettent plus de temps à charger. Réessayez dans un instant.')}
-                  onRetry={fetchProducts}
+                  onRetry={() => fetchProducts(true)}
                   retryLabel={t('search.retry', 'Réessayer')}
                   refreshLabel={t('search.refresh', 'Actualiser la page')}
                 />

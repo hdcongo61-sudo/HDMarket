@@ -823,6 +823,11 @@ api.interceptors.request.use(async (config) => {
     pendingRequestControllers.set(config.__requestKey, controller);
   }
   const token = await storage.get('qm_token');
+  if (typeof config.matchesAuthSession === 'function' && !config.matchesAuthSession(token)) {
+    // Requests queued by a user-scoped cart/favorites mutation must never run
+    // under a different account if login/logout happens while awaiting storage.
+    throw new axios.CanceledError('La session a changé.', config);
+  }
   if (token) config.headers.Authorization = `Bearer ${token}`;
   await injectLocationPriorityParams(config, Boolean(token));
   const method = String(config.method || 'get').toLowerCase();

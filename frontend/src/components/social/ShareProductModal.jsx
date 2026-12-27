@@ -84,7 +84,7 @@ export default function ShareProductModal({ productId, productTitle, onClose }) 
   };
 
   return (
-    <BottomSheetModal isOpen onClose={onClose} size="md" ariaLabel="Partager le produit">
+    <BottomSheetModal isOpen swipeToDismiss onClose={onClose} size="md" ariaLabel="Partager le produit">
       <ModalHeader title="Partager & promouvoir" subtitle={productTitle} onClose={onClose} />
       <ModalBody>
         {loading ? (

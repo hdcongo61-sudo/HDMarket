@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
-const ToastContext = createContext({ showToast: () => {} });
+const ToastContext = createContext({ showToast: () => {}, dismissToasts: () => {} });
 
 const VARIANT_STYLES = {
   success: 'border-green-200 bg-white text-green-700',
@@ -29,10 +29,33 @@ export const ToastProvider = ({ children }) => {
   }, [connectionError]);
 
   const lastGlobalErrorToastRef = useRef({ key: '', at: 0 });
+  const toastTimers = useRef(new Map());
+  const invokedActions = useRef(new Set());
+
+  const clearToastTimer = useCallback((id) => {
+    clearTimeout(toastTimers.current.get(id));
+    toastTimers.current.delete(id);
+  }, []);
 
   const removeToast = useCallback((id) => {
+    clearToastTimer(id);
     setToasts((prev) => prev.filter((toast) => toast.id !== id));
-  }, []);
+  }, [clearToastTimer]);
+
+  const dismissToasts = useCallback((scope) => {
+    setToasts((prev) => prev.filter((toast) => {
+      if (toast.scope !== scope) return true;
+      clearToastTimer(toast.id);
+      return false;
+    }));
+  }, [clearToastTimer]);
+
+  const scheduleExpiry = useCallback((id, duration) => {
+    clearToastTimer(id);
+    if (Number.isFinite(duration) && duration > 0) {
+      toastTimers.current.set(id, setTimeout(() => removeToast(id), duration));
+    }
+  }, [clearToastTimer, removeToast]);
 
   const showToast = useCallback(
     (message, options = {}) => {
@@ -44,25 +67,38 @@ export const ToastProvider = ({ children }) => {
           ? {}
           : options;
 
-      const { variant = 'success', duration = 4000 } = normalized;
+      const { variant = 'success', duration = 4000, scope = null, action = null } = normalized;
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-
-      setToasts((prev) => [...prev, { id, message, variant }]);
-
-      if (Number.isFinite(duration) && duration > 0) {
-        setTimeout(() => {
-          removeToast(id);
-        }, duration);
-      }
+      const validAction = action?.label && typeof action?.onClick === 'function' ? action : null;
+      setToasts((prev) => [...prev, { id, message, variant, duration, scope, action: validAction }]);
+      scheduleExpiry(id, duration);
     },
-    [removeToast]
+    [scheduleExpiry]
   );
+
+  const runAction = useCallback(async (toast) => {
+    if (!toast.action || invokedActions.current.has(toast.id)) return;
+    invokedActions.current.add(toast.id);
+    removeToast(toast.id);
+    try {
+      await toast.action.onClick();
+    } catch {
+      // Mutation providers report failed undo with context-specific errors.
+    } finally {
+      invokedActions.current.delete(toast.id);
+    }
+  }, [removeToast]);
+
+  useEffect(() => () => {
+    toastTimers.current.forEach(clearTimeout);
+    toastTimers.current.clear();
+  }, []);
 
   const contextValue = useMemo(
     () => ({
-      showToast, connectionError, setConnectionError
+      showToast, dismissToasts, connectionError, setConnectionError
     }),
-    [showToast, connectionError]
+    [showToast, dismissToasts, connectionError]
   );
 
   useEffect(() => {
@@ -102,23 +138,37 @@ export const ToastProvider = ({ children }) => {
   return (
     <ToastContext.Provider value={contextValue}>
       {children}
-      <div className="fixed top-24 left-4 right-4 z-[1050] flex flex-col gap-3 sm:left-auto sm:w-96">
+      <div className="pointer-events-none fixed top-24 left-4 right-4 z-[1050] flex flex-col gap-3 sm:left-auto sm:w-96">
         {toasts.map((toast) => {
           const style = VARIANT_STYLES[toast.variant] || VARIANT_STYLES.success;
           const iconStyle = VARIANT_ICON_BG[toast.variant] || VARIANT_ICON_BG.success;
           return (
             <div
               key={toast.id}
-              className={`flex items-start gap-3 rounded-2xl border px-4 py-3 shadow-sm transition-all ${style}`}
+              className={`pointer-events-auto flex items-center gap-3 rounded-2xl border px-4 py-3 shadow-sm transition-all motion-reduce:transition-none ${style}`}
+              onFocusCapture={() => clearToastTimer(toast.id)}
+              onBlurCapture={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) scheduleExpiry(toast.id, toast.duration);
+              }}
+              onMouseEnter={() => clearToastTimer(toast.id)}
+              onMouseLeave={(event) => {
+                if (!event.currentTarget.contains(document.activeElement)) scheduleExpiry(toast.id, toast.duration);
+              }}
             >
               <div className={`mt-0.5 flex h-8 w-8 items-center justify-center rounded-full ${iconStyle}`}>
-                <span className="text-sm font-semibold">!</span>
+                <span aria-hidden="true" className="text-sm font-semibold">{toast.variant === 'success' ? '✓' : '!'}</span>
               </div>
-              <div className="flex-1 text-sm leading-relaxed">{toast.message}</div>
+              <div className="flex-1 text-sm leading-relaxed" role={toast.variant === 'error' ? 'alert' : 'status'}>{toast.message}</div>
+              {toast.action && (
+                <button type="button" onClick={() => runAction(toast)}
+                  className="min-h-11 shrink-0 rounded-lg px-2 text-sm font-bold text-orange-800 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-600">
+                  {toast.action.label}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => removeToast(toast.id)}
-                className="ml-2 text-xs font-semibold uppercase tracking-wide text-gray-400 hover:text-gray-600"
+                className="min-h-11 shrink-0 px-1 text-xs font-semibold uppercase tracking-wide text-gray-600 hover:text-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-600"
               >
                 Fermer
               </button>

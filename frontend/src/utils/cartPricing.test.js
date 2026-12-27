@@ -3,7 +3,7 @@ import {
   getOptimisticCartLinePricing,
   patchCartItemQuantity,
   recalculateCart,
-  removeCartItem
+  removeCartItem, projectCartQuantity, buildCartItemMutationKey
 } from './cartPricing';
 
 const wholesaleProduct = {
@@ -91,5 +91,19 @@ describe('patchCartItemQuantity / removeCartItem', () => {
   it('removeCartItem is equivalent to patching quantity to 0 for that line', () => {
     const result = removeCartItem(cart, cart.items[0]);
     expect(result.items).toHaveLength(0);
+  });
+});
+
+describe('projectCartQuantity', () => {
+  it('projects queued additions and updates independently by variant without changing prices', () => {
+    const cart = { items: [
+      { product: { _id: 'p1' }, selectionKey: 'taille:s', quantity: 1, lineTotal: 1500 },
+      { product: { _id: 'p1' }, selectionKey: 'taille:l', quantity: 2, lineTotal: 3000 }
+    ] };
+    const small = buildCartItemMutationKey({ productId: 'p1', selectionKey: 'taille:s' });
+    const large = buildCartItemMutationKey({ productId: 'p1', selectionKey: 'taille:l' });
+    expect(projectCartQuantity(cart, [{ type: 'add', key: small, quantity: 2 }, { type: 'remove', key: large }])).toBe(3);
+    expect(projectCartQuantity(cart, [{ type: 'update', key: small, quantity: 4 }, { type: 'clear' }])).toBe(0);
+    expect(cart.items[0].lineTotal).toBe(1500);
   });
 });

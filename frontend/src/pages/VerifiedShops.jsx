@@ -681,6 +681,7 @@ export default function VerifiedShops() {
         }}
         size="xl"
         mobileSheet
+        swipeToDismiss
         ariaLabel={t('market.allShops', 'Toutes les boutiques')}
         panelClassName="sm:max-w-5xl"
       >

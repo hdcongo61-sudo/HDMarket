@@ -22,7 +22,7 @@ const PRICE_RANGES = [
 export default function Favorites() {
   const navigate = useNavigate();
   const { user } = useContext(AuthContext);
-  const { favorites, loading } = useContext(FavoriteContext);
+  const { favorites, loading, mutating } = useContext(FavoriteContext);
   const { getCategoryMeta } = useCategories();
   const { t } = useAppSettings();
   const [page, setPage] = useState(1);
@@ -48,7 +48,7 @@ export default function Favorites() {
   // While the context is (re)loading, fall back to the cached list so the
   // first paint after back-navigation already shows the previous content.
   const effectiveFavorites =
-    loading && favorites.length === 0 ? cachedFavorites : favorites;
+    loading && !mutating && favorites.length === 0 ? cachedFavorites : favorites;
 
   const lastViewRef = useRef({
     count: favorites.length,
@@ -105,7 +105,7 @@ export default function Favorites() {
       setFilterPrice(restoredFilterPrice);
     }
     lastViewRef.current = {
-      count: loading && favorites.length === 0 ? restoredItems.length : favorites.length,
+      count: loading && !mutating && favorites.length === 0 ? restoredItems.length : favorites.length,
       filterCategory: restoredFilterCategory,
       filterPrice: restoredFilterPrice
     };
@@ -133,14 +133,14 @@ export default function Favorites() {
 
   // Keep the snapshot fresh so back-navigation can restore this exact view.
   useEffect(() => {
-    if (loading) return;
+    if (loading || mutating) return;
     writeRouteViewCache(snapshotKey, {
       items: favorites,
       page,
       filterCategory,
       filterPrice
     });
-  }, [snapshotKey, favorites, loading, page, filterCategory, filterPrice]);
+  }, [snapshotKey, favorites, loading, mutating, page, filterCategory, filterPrice]);
 
   useEffect(() => {
     const handleResize = () => {

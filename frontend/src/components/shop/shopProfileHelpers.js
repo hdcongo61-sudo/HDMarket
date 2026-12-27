@@ -19,7 +19,9 @@ const WEEKDAY_TO_KEY = {
 };
 
 const numberFormatter = new Intl.NumberFormat('fr-FR');
-const SHOP_SNAPSHOT_PREFIX = 'hdmarket:shop-snapshot:';
+const SHOP_SNAPSHOT_PREFIX = 'hdmarket:shop-snapshot:v2:';
+const SHOP_SNAPSHOT_MAX_AGE = 24 * 60 * 60 * 1000;
+const shopSnapshotKey = (slug, scope) => SHOP_SNAPSHOT_PREFIX + JSON.stringify([scope, slug]);
 
 export const formatCount = (value) => {
   const parsed = Number(value);
@@ -226,12 +228,14 @@ export const buildOsmDirectionsUrl = ({ destination, origin = null }) => {
   return url.toString();
 };
 
-export const readShopSnapshot = (slug) => {
+export const readShopSnapshot = (slug, scope = 'guest') => {
   if (typeof window === 'undefined' || !slug) return undefined;
   try {
-    const raw = window.localStorage.getItem(`${SHOP_SNAPSHOT_PREFIX}${slug}`);
+    const raw = window.localStorage.getItem(shopSnapshotKey(slug, scope));
     if (!raw) return undefined;
-    const parsed = JSON.parse(raw);
+    const entry = JSON.parse(raw);
+    if (!entry?.timestamp || Date.now() - entry.timestamp > SHOP_SNAPSHOT_MAX_AGE) return undefined;
+    const parsed = entry.payload;
     if (!parsed || typeof parsed !== 'object') return undefined;
     if (!parsed?.shop?._id) return undefined;
     if (!Object.prototype.hasOwnProperty.call(parsed.shop, 'shopLocationAddress')) {
@@ -243,10 +247,10 @@ export const readShopSnapshot = (slug) => {
   }
 };
 
-export const writeShopSnapshot = (slug, payload) => {
+export const writeShopSnapshot = (slug, payload, scope = 'guest') => {
   if (typeof window === 'undefined' || !slug || !payload?.shop?._id) return;
   try {
-    window.localStorage.setItem(`${SHOP_SNAPSHOT_PREFIX}${slug}`, JSON.stringify(payload));
+    window.localStorage.setItem(shopSnapshotKey(slug, scope), JSON.stringify({ timestamp: Date.now(), payload }));
   } catch {
     // ignore storage failure
   }

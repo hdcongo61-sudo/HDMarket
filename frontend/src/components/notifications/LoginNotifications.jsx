@@ -47,7 +47,7 @@ export default function LoginNotifications({ user, session, setSession }) {
 
   if (!alerts.length) return null;
   return (
-    <GlassModal isOpen onClose={dismiss} size="md" ariaLabel="Notifications non lues">
+    <GlassModal isOpen swipeToDismiss onClose={dismiss} size="md" ariaLabel="Notifications non lues">
       <GlassModalHeader title="Notifications non lues" onClose={dismiss} />
       <GlassModalBody>
         <ul className="divide-y divide-neutral-200 dark:divide-neutral-700">

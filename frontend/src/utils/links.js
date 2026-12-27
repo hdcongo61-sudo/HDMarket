@@ -24,6 +24,16 @@ export const buildProductPath = (product) => {
   return identifier ? `/product/${identifier}` : '/products';
 };
 
+// When a buyer opens a photo from a catalog card, show that same photo in
+// the detail gallery. Keep existing campaign/filter parameters intact.
+export const buildProductImagePath = (path, index) => {
+  if (typeof path !== 'string' || !path.startsWith('/product/') ||
+      !Number.isInteger(index) || index < 1 || index > 9) return path;
+  const url = new URL(path, 'https://hdmarket.invalid');
+  url.searchParams.set('image', String(index));
+  return `${url.pathname}${url.search}${url.hash}`;
+};
+
 export const SHOP_PUBLIC_ORIGIN = 'https://www.hdmarket.store';
 
 export const getCanonicalShopSlug = (shop) => {

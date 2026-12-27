@@ -187,3 +187,25 @@ export const removeCartItem = (cart = {}, item = {}) =>
     selectionKey: getCartItemSelectionKey(item),
     selectedAttributes: item?.selectedAttributes || []
   });
+
+// Optimistic badge only: new lines stay out of the priced cart until the API
+// has validated stock, options, promotions and totals. Existing quantity edits
+// can still update immediately; pending operations are applied in arrival order.
+export const projectCartQuantity = (cart = {}, operations = []) => {
+  const quantities = new Map((cart.items || []).map(item => [
+    buildCartItemMutationKey({
+      productId: getCartItemProductId(item),
+      selectionKey: getCartItemSelectionKey(item)
+    }), normalizeQuantity(item.quantity, 0)
+  ]));
+  for (const operation of operations) {
+    const { type, key, quantity } = operation;
+    if (type === 'clear') quantities.clear();
+    else if (type === 'add') quantities.set(key, (quantities.get(key) || 0) + normalizeQuantity(quantity, 0));
+    else if (type === 'update' && quantities.has(key)) {
+      if (quantity > 0) quantities.set(key, normalizeQuantity(quantity, 0));
+      else quantities.delete(key);
+    } else if (type === 'remove') quantities.delete(key);
+  }
+  return [...quantities.values()].reduce((total, qty) => total + qty, 0);
+};

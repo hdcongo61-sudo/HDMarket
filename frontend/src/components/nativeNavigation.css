@@ -1,0 +1,51 @@
+/* Compact on scroll, never move the primary navigation outside the viewport.
+   Safe-area padding remains owned by the fixed bars so it works in PWA/WebView. */
+@media (max-width: 1023.98px) {
+  .hd-native-top-row {
+    transition: height 180ms ease-out;
+  }
+  .hd-native-search-row {
+    transition: padding-bottom 180ms ease-out;
+  }
+  .hd-main-nav[data-compact="true"] .hd-native-top-row {
+    height: 52px;
+  }
+  .hd-main-nav[data-compact="true"] .hd-native-top-row > a:first-child > img {
+    max-height: 50px;
+  }
+  .hd-main-nav[data-compact="true"] .hd-native-top-row > a:first-child > span {
+    font-size: 23px;
+  }
+  .hd-main-nav[data-compact="true"] .hd-native-search-row {
+    padding-bottom: 4px;
+  }
+  .hd-main-nav[data-compact="true"] .hd-native-search-row .hd-mobile-search-pill {
+    min-height: 44px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .hd-mobile-tabbar[data-compact="true"] {
+    min-height: 56px;
+  }
+  .hd-mobile-tabbar[data-compact="true"] .hd-native-tab-inner {
+    padding-top: 3px;
+    padding-bottom: 3px;
+  }
+  .hd-mobile-tabbar[data-compact="true"] .hd-native-primary-tabs > :is(a, button) {
+    min-height: 48px;
+  }
+  .hd-mobile-tabbar[data-compact="true"] .hd-native-primary-tabs > :is(a, button) > div:first-child,
+  .hd-mobile-tabbar[data-compact="true"] .hd-native-primary-tabs > :is(a, button) > span:first-child {
+    height: 26px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hd-native-top-row,
+  .hd-native-search-row,
+  .hd-mobile-tabbar {
+    transition-duration: 0ms !important;
+  }
+}

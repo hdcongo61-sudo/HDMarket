@@ -166,7 +166,7 @@ export default function ShareProductPosterModal({ open, onClose, product }) {
   }, [product?.title, product?.price, product?.slug]);
 
   return (
-    <BaseModal isOpen={open} onClose={onClose} size="sm" mobileSheet ariaLabel="Affiche à partager">
+    <BaseModal isOpen={open} onClose={onClose} size="sm" mobileSheet swipeToDismiss ariaLabel="Affiche à partager">
       <ModalHeader title="Affiche à partager" subtitle="Une image prête pour WhatsApp." onClose={onClose} />
       <ModalBody className="pb-[calc(env(safe-area-inset-bottom,0px)+1rem)]">
         <div className="mx-auto w-full max-w-[320px] overflow-hidden rounded-2xl border border-neutral-200 shadow-sm">

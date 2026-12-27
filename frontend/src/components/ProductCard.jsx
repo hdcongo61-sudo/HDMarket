@@ -10,14 +10,13 @@ import CartContext from '../context/CartContext';
 import FavoriteContext from '../context/FavoriteContext';
 import api from '../services/api';
 import { buildWhatsappLink } from '../utils/whatsapp';
-import { buildProductPath, buildShopPath } from '../utils/links';
+import { buildProductPath, buildProductImagePath, buildShopPath } from '../utils/links';
 import { recordProductView } from '../utils/recentViews';
 import { setPendingAction } from '../utils/pendingAction';
 import VerifiedBadge from './VerifiedBadge';
 import useDesktopExternalLink from '../hooks/useDesktopExternalLink';
 import useIsMobile from '../hooks/useIsMobile';
 import { useAppSettings } from '../context/AppSettingsContext';
-import { lightTap } from '../utils/haptic';
 import useNetworkProfile from '../hooks/useNetworkProfile';
 import { trackEvent } from '../services/analytics';
 import { getProductCardImageUrl, getProductCardSrcSet } from '../utils/productImageUrl';
@@ -110,11 +109,10 @@ function ProductCard({
   const [whatsappClicks, setWhatsappClicks] = useState(p.whatsappClicks || 0);
   const [favoriteCount, setFavoriteCount] = useState(p.favoritesCount || 0);
   const [favoritePending, setFavoritePending] = useState(false);
-  const [favoriteOverride, setFavoriteOverride] = useState(null);
   const externalLinkProps = useDesktopExternalLink();
   const resolvedProductLink = productLink || buildProductPath(p);
   const handleProductClick = onProductClick || recordProductView;
-  const favoriteActive = favoriteOverride ?? isInFavorites;
+  const favoriteActive = isInFavorites;
 
   // Get all product images
   const productImages = useMemo(() => {
@@ -266,15 +264,8 @@ function ProductCard({
 
   useEffect(() => {
     setFavoriteCount(p.favoritesCount || 0);
-    setFavoriteOverride(null);
     setFavoritePending(false);
   }, [p._id, p.favoritesCount]);
-
-  useEffect(() => {
-    if (!favoritePending) {
-      setFavoriteOverride(null);
-    }
-  }, [isInFavorites, favoritePending]);
 
   // === LOGIQUE D'AUTHENTIFICATION ===
   const currentPath = `${location.pathname}${location.search}${location.hash}`;
@@ -484,7 +475,6 @@ function ProductCard({
     const nextFavoriteState = !favoriteActive;
     if (nextFavoriteState) animateFavorite(event?.currentTarget?.querySelector('svg'));
     setFavoritePending(true);
-    setFavoriteOverride(nextFavoriteState);
     setFavoriteCount((prev) =>
       nextFavoriteState ? prev + 1 : Math.max(0, prev - 1)
     );
@@ -492,17 +482,15 @@ function ProductCard({
       trackCardInteraction(nextFavoriteState ? 'favorite_add' : 'favorite_remove');
       const result = await toggleFavorite(p);
       if (typeof result === 'boolean' && result !== nextFavoriteState) {
-        setFavoriteOverride(result);
         setFavoriteCount((prev) =>
           result ? prev + 1 : Math.max(0, prev - 1)
         );
       }
     } catch (error) {
-      setFavoriteOverride(isInFavorites);
       setFavoriteCount((prev) =>
         nextFavoriteState ? Math.max(0, prev - 1) : prev + 1
       );
-      console.error('Impossible de modifier les favoris.', error);
+      console.warn('Impossible de modifier les favoris.', error?.code || error?.response?.status);
     } finally {
       setFavoritePending(false);
     }
@@ -526,7 +514,6 @@ function ProductCard({
     try {
       await addItem(p._id, 1);
       animateCartAddition(button, thumbnail);
-      lightTap(); // no await needed — sync call
       setFeedback('Ajouté au panier !');
     } catch (e) {
       setAddError(e.response?.data?.message || e.message || "Impossible d'ajouter cet article.");
@@ -692,7 +679,7 @@ function ProductCard({
         >
           <ProductDetailLink
             disabled={disableProductNavigation}
-            to={resolvedProductLink}
+            to={showMultiImageGallery ? buildProductImagePath(resolvedProductLink, currentImageIndex) : resolvedProductLink}
             {...externalLinkProps}
             onClick={(event) => {
               if (event.defaultPrevented) return;

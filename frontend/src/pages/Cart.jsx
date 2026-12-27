@@ -7,7 +7,7 @@ import { useCountry } from '../context/CountryContext';
 import api from '../services/api';
 import ComplementaryProducts from '../components/commerce-ai/ComplementaryProducts';
 import { PLACEHOLDER_IMAGE } from '../utils/placeholderImage';
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import CartContext from '../context/CartContext';
 import AuthContext from '../context/AuthContext';
@@ -76,13 +76,6 @@ const CloseIcon = ({ className }) => (
   </svg>
 );
 
-const UndoIcon = ({ className }) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" className={className}>
-    <path d="M9 14 4 9l5-5" />
-    <path d="M4 9h11a5 5 0 0 1 0 10h-1" />
-  </svg>
-);
-
 const formatPrice = (value) => formatPriceWithStoredSettings(value);
 
 const lineKey = item => buildCartItemMutationKey({
@@ -99,7 +92,7 @@ export default function Cart({ onClose }) {
 
 function CartContent({ scope, countryId, onClose }) {
   const navigate = useNavigate();
-  const { cart, loading, error, addItem, updateItem, removeItem, clearCart } = useContext(CartContext);
+  const { cart, loading, mutating, error, addItem, updateItem, removeItem, clearCart } = useContext(CartContext);
   const { user } = useContext(AuthContext);
   const { showToast } = useToast();
   const { t } = useAppSettings();
@@ -108,14 +101,8 @@ function CartContent({ scope, countryId, onClose }) {
   const [qtyDrafts, setQtyDrafts] = useState({});
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [showDistanceWarning, setShowDistanceWarning] = useState(false);
-  const [lastRemoved, setLastRemoved] = useState(null);
   const [restoring, setRestoring] = useState(false);
-  const undoTimerRef = useRef(null);
   const externalLinkProps = useDesktopExternalLink();
-
-  useEffect(() => () => {
-    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
-  }, []);
 
   const items = cart.items || [];
   const [excluded, setExcluded] = useState([]);
@@ -145,6 +132,7 @@ function CartContent({ scope, countryId, onClose }) {
   const quote = partial && preview?.request === request ? preview : null;
   const pricing = partial && !quote?.data;
   const priced = partial ? quote?.data?.items || [] : chosen;
+  const totalsPending = mutating || pricing;
   const totals = (partial ? quote?.data : chosen.length ? cart : null)?.totals || { quantity: 0, subtotal: 0 };
   const changeSaved = next => {
     localStorage.setItem(scope, JSON.stringify(next));
@@ -162,7 +150,7 @@ function CartContent({ scope, countryId, onClose }) {
       } else {
         const { _id, title, slug } = item.product;
         changeSaved([...rest, { product: { _id, title, slug }, quantity: item.quantity, selectedAttributes: item.selectedAttributes || [] }]);
-        try { await removeItem(_id, item.selectedAttributes || [], item.selectionKey || ''); }
+        try { await removeItem(_id, item.selectedAttributes || [], item.selectionKey || '', { offerUndo: false }); }
         catch (err) { changeSaved(saved); throw err; }
       }
     } catch (err) {
@@ -224,9 +212,11 @@ function CartContent({ scope, countryId, onClose }) {
     try {
       await updateItem(productId, value, item?.selectedAttributes || [], item?.selectionKey || '');
     } catch (e) {
-      showToast(e?.response?.data?.message || t('cartPage.updateError', 'Impossible de modifier la quantité.'), { variant: 'error' });
+      // Context restores the optimistic state and exposes the failure.
+      console.warn('Cart quantity update failed.', e?.code || e?.response?.status);
     } finally {
       setQtyPending((prev) => {
+        if (prev[cartItemKey] !== value) return prev;
         const next = { ...prev };
         delete next[cartItemKey];
         return next;
@@ -257,35 +247,10 @@ function CartContent({ scope, countryId, onClose }) {
     setPending((prev) => ({ ...prev, [cartItemKey]: true }));
     try {
       await removeItem(productId, item?.selectedAttributes || [], item?.selectionKey || '');
-      // Offer a one-tap undo instead of an irreversible confirmation prompt.
-      const snapshot = {
-        productId,
-        quantity: Number(item?.quantity || 1),
-        selectedAttributes: item?.selectedAttributes || [],
-        title: item?.product?.title || 'Article'
-      };
-      setLastRemoved(snapshot);
-      if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
-      undoTimerRef.current = setTimeout(() => setLastRemoved(null), 7000);
     } catch (e) {
-      showToast(e?.response?.data?.message || t('cartPage.removeError', 'Impossible de retirer l\'article.'), { variant: 'error' });
+      console.warn('Cart removal failed.', e?.code || e?.response?.status);
     } finally {
       setPending((prev) => ({ ...prev, [cartItemKey]: false }));
-    }
-  };
-
-  const handleUndoRemove = async () => {
-    if (!lastRemoved || restoring) return;
-    const snapshot = lastRemoved;
-    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
-    setRestoring(true);
-    try {
-      await addItem(snapshot.productId, snapshot.quantity, snapshot.selectedAttributes);
-      setLastRemoved(null);
-    } catch (e) {
-      showToast(e?.response?.data?.message || t('cartPage.restoreError', 'Impossible de restaurer l\'article.'), { variant: 'error' });
-    } finally {
-      setRestoring(false);
     }
   };
 
@@ -387,7 +352,7 @@ function CartContent({ scope, countryId, onClose }) {
         </label>
         <span aria-live="polite" className="text-sm font-bold tabular-nums">
           {quote?.error ? <button onClick={() => { setPreview(null); setRetry(n => n + 1); }} className="text-orange-800 underline">Recalculer</button>
-            : pricing ? 'Calcul…' : <><span className="sr-only">Sous-total sélectionné </span>{formatPrice(totals.subtotal)}</>}
+            : totalsPending ? 'Calcul…' : <><span className="sr-only">Sous-total sélectionné </span>{formatPrice(totals.subtotal)}</>}
         </span>
         <button disabled={checkoutDisabled} onClick={handleCheckoutClick} className="min-h-11 rounded-full bg-orange-700 px-4 text-sm font-bold text-white disabled:opacity-50">Commander</button>
       </div>}
@@ -489,6 +454,11 @@ function CartContent({ scope, countryId, onClose }) {
         </div>
       )}
 
+      {mutating && items.length === 0 && (
+        <p role="status" className="rounded-xl bg-orange-50 p-3 text-sm text-orange-900">
+          {t('cartPage.updatingCart', 'Mise à jour du panier…')}
+        </p>
+      )}
       {saved.length > 0 && <details open={!items.length} className="rounded-2xl border bg-white p-4">
         <summary className="cursor-pointer text-sm font-bold">Pour plus tard ({saved.length}) · sur cet appareil</summary>
         {saved.map(item => <div key={lineKey(item)} className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
@@ -503,7 +473,7 @@ function CartContent({ scope, countryId, onClose }) {
           </div>
         </div>)}
       </details>}
-      {loading && items.length === 0 ? (
+      {loading && !mutating && items.length === 0 ? (
         <RoutePageSkeleton />
       ) : items.length === 0 ? (
         <section>
@@ -529,28 +499,6 @@ function CartContent({ scope, countryId, onClose }) {
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1fr_400px] xl:gap-7">
           {/* Cart Items Enhanced */}
           <div className="space-y-3 sm:space-y-4">
-            {/* Undo banner — one-tap restore after a removal */}
-            {lastRemoved && (
-              <div className="flex items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white px-3.5 py-2.5 shadow-sm">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-500">
-                    <TrashIcon className="h-4 w-4" />
-                  </span>
-                  <p className="min-w-0 truncate text-sm font-semibold text-gray-700">
-                    « {lastRemoved.title} » {t('cartPage.removed', 'retiré du panier')}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleUndoRemove}
-                  disabled={restoring}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#e85d00] px-4 py-2 text-xs font-black text-white transition hover:bg-[#f45f00] active:scale-95 disabled:opacity-60"
-                >
-                  <UndoIcon className="h-3.5 w-3.5" />
-                  {restoring ? '…' : t('cartPage.undo', 'Annuler')}
-                </button>
-              </div>
-            )}
             {items.map((item) => {
               const display = quote?.data?.items.find(line => lineKey(line) === lineKey(item)) || item;
               const { product, quantity, lineTotal, unitPrice } = display;
@@ -787,29 +735,32 @@ function CartContent({ scope, countryId, onClose }) {
                 {/* Items Count Enhanced */}
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-[#6b6459]">{t('cartPage.subtotal', 'Sous-total')} ({totals.quantity} {t(totals.quantity > 1 ? 'cartPage.items' : 'cartPage.item', totals.quantity > 1 ? 'articles' : 'article')})</span>
-                  <span className="whitespace-nowrap text-base font-black tabular-nums text-[#231f1b] sm:text-lg">{pricing ? '—' : formatPrice(totals.subtotal)}</span>
+                  <span className="whitespace-nowrap text-base font-black tabular-nums text-[#231f1b] sm:text-lg">{totalsPending ? '—' : formatPrice(totals.subtotal)}</span>
                 </div>
 
                 {/* Savings Enhanced */}
-                {totalSavings > 0 && (
+                {!totalsPending && totalSavings > 0 && (
                   <div className="flex items-center justify-between gap-4">
                     <span className="font-semibold text-[#6b6459]">{t('cartPage.savings', 'Économies')}</span>
                     <span className="text-lg font-black text-emerald-700">-{formatPrice(totalSavings)}</span>
                   </div>
                 )}
 
-                {totalWholesaleSavings > 0 && (
+                {!totalsPending && totalWholesaleSavings > 0 && (
                   <div className="flex items-center justify-between gap-4">
                     <span className="font-semibold text-[#6b6459]">Économies prix de gros</span>
                     <span className="text-lg font-black text-emerald-700">-{formatPrice(totalWholesaleSavings)}</span>
                   </div>
                 )}
 
-                {(totalSavings > 0 || totalWholesaleSavings > 0) && (
+                {!totalsPending && (totalSavings > 0 || totalWholesaleSavings > 0) && (
                   <p className="text-xs text-gray-500">Économies déjà incluses dans le sous-total.</p>
                 )}
 
-                {priced.length > 0 && <CartDeliveryEstimate key={cart.countryId} items={priced} subtotal={totals.subtotal} />}
+                {priced.length > 0 && <div aria-busy={totalsPending} hidden={totalsPending}>
+                  <CartDeliveryEstimate key={cart.countryId} items={priced} subtotal={totals.subtotal} />
+                </div>}
+                {totalsPending && <p role="status" className="text-xs text-neutral-600">{t('cartPage.updatingCart', 'Mise à jour…')}</p>}
 
                 {/* Info Note Enhanced */}
                 <div className="border-t border-[#f0ebe4] pt-4">

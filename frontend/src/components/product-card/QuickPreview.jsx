@@ -19,7 +19,7 @@ export default function QuickPreview({
   const image = getProductCardImageUrl(images[index] || images[0], { width: 760 });
   const action = 'inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-orange-700 px-3 text-sm font-bold text-white disabled:opacity-60';
   return (
-    <BaseModal isOpen panelClassName="hd-quick-preview" onClose={onClose} ariaLabel={'Aperçu de ' + product.title}>
+    <BaseModal isOpen swipeToDismiss={!adding} panelClassName="hd-quick-preview" onClose={onClose} ariaLabel={'Aperçu de ' + product.title}>
       <ModalHeader title="Aperçu rapide" onClose={onClose}
         actions={<Link to="/cart" aria-label="Voir le panier" className="grid h-11 w-11 place-items-center rounded-full bg-orange-50 text-orange-800">
           <ShoppingCartIcon className="h-5 w-5" />

@@ -133,8 +133,8 @@ for (const [width, reducedMotion] of [[390, 'no-preference'], [1280, 'reduce']])
     await main.evaluate(el => { el.style.minHeight = '2400px'; });
     await page.evaluate(() => window.scrollTo(0, 800));
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(800);
-    // The mobile tabs reappear when the user scrolls slightly upwards.
-    if (width < 768) await expect(page.locator('.hd-mobile-tabbar')).toHaveClass(/translate-y-\[calc/);
+    // The compact mobile tab remains visible while scrolling down.
+    if (width < 768) await expect(page.locator('.hd-mobile-tabbar')).toHaveAttribute('data-compact', 'true');
     await page.evaluate(() => window.scrollBy(0, -100));
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(700);
     await expect(home).toBeInViewport();
@@ -154,7 +154,7 @@ test('Accueil from a different route starts at top and Back restores the old pos
   await expect(page.locator('#mes-droits')).toBeAttached();
   await page.evaluate(() => window.scrollTo(0, 480));
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(480);
-  await expect(page.locator('.hd-mobile-tabbar')).toHaveClass(/translate-y-\[calc/);
+  await expect(page.locator('.hd-mobile-tabbar')).toHaveAttribute('data-compact', 'true');
   await page.evaluate(() => window.scrollBy(0, -100));
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(380);
   const home = page.locator('.hd-mobile-tabbar [data-item-id="home"]');

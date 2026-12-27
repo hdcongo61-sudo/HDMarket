@@ -1,6 +1,8 @@
-import React, { useId, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useId, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { XMarkIcon } from '@heroicons/react/24/outline';
+import useSheetDismiss from './useSheetDismiss';
+import './sheet-motion.css';
 
 const SIZE_CLASS_MAP = {
   sm: 'sm:max-w-md',
@@ -23,6 +25,15 @@ const cx = (...parts) => parts.filter(Boolean).join(' ');
 // Each mounted dialog owns its focus target, but only the top dialog handles keys.
 const dialogs = [];
 let restorePageStyles;
+
+// Native Back must consume an open modal rather than navigate away from the
+// page beneath it. Only explicitly safe, noncritical dialogs are dismissed.
+export function consumeModalNativeBack() {
+  const dialog = dialogs.at(-1);
+  if (!dialog) return false;
+  dialog.dismissForNativeBack();
+  return true;
+}
 const MODAL_LOCK_COUNT_ATTR = 'data-hdmarket-modal-lock-count';
 const MODAL_LOCK_SCROLL_Y_ATTR = 'data-hdmarket-modal-scroll-y';
 
@@ -43,6 +54,8 @@ export default function BaseModal({
   size = 'md',
   mobileSheet = true,
   fullscreen = false,
+  swipeToDismiss = false,
+  nativeBackDismiss = swipeToDismiss,
   closeOnEsc = true,
   closeOnBackdrop = true,
   lockScroll = true,
@@ -58,7 +71,15 @@ export default function BaseModal({
   const titleId = useId();
   const onCloseRef = useRef(onClose);
   const closeOnEscRef = useRef(closeOnEsc);
+  const nativeBackDismissRef = useRef(false);
+  nativeBackDismissRef.current = nativeBackDismiss && closeOnEsc && closeOnBackdrop && role === 'dialog';
   const [keyboardInset, setKeyboardInset] = useState(0);
+  // Gesture closure is opt-in because a generic dialog can contain unsaved
+  // forms, payment actions or other critical work.
+  const sheetGestureEnabled = isOpen && mobileSheet && !fullscreen && role === 'dialog' &&
+    swipeToDismiss && closeOnEsc && closeOnBackdrop && typeof onClose === 'function';
+  const isTopPanel = useCallback(() => dialogs.at(-1)?.panel === panelRef.current, []);
+  useSheetDismiss({ enabled: sheetGestureEnabled, panelRef, onCloseRef, isTop: isTopPanel });
 
   const sizeClass = SIZE_CLASS_MAP[size] || SIZE_CLASS_MAP.md;
   const rootLayoutClass = fullscreen
@@ -102,7 +123,13 @@ export default function BaseModal({
     if (!isOpen || typeof document === 'undefined') return undefined;
 
     const entryKey = window.history.state?.key;
-    const dialog = { panel: panelRef.current, opener: document.activeElement };
+    const dialog = {
+      panel: panelRef.current,
+      opener: document.activeElement,
+      dismissForNativeBack: () => {
+        if (nativeBackDismissRef.current) onCloseRef.current?.();
+      }
+    };
     dialogs.push(dialog);
     const isTop = () => dialogs[dialogs.length - 1] === dialog;
     const body = document.body;
@@ -274,6 +301,8 @@ export default function BaseModal({
       <div
         ref={panelRef}
         role={role}
+        data-mobile-sheet={mobileSheet && !fullscreen || undefined}
+        data-swipe-sheet={sheetGestureEnabled || undefined}
         aria-modal="true"
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
@@ -287,6 +316,7 @@ export default function BaseModal({
         )}
         onClick={(event) => event.stopPropagation()}
       >
+        {sheetGestureEnabled ? <div className="hd-sheet-handle hidden" data-sheet-handle aria-hidden="true" /> : null}
         {children}
       </div>
     </div>,

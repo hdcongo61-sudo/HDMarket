@@ -1,3 +1,5 @@
+import CatalogRefreshControl from '../components/ui/CatalogRefreshControl';
+import useCatalogCacheScope from '../hooks/useCatalogCacheScope';
 import { getProductCardPricing } from '../utils/productPricing';
 import ProductMasonryGrid from '../components/ProductMasonryGrid';
 import OnlineExclusiveShelf from '../components/OnlineExclusiveShelf';
@@ -7,7 +9,7 @@ import { discoverProducts } from '../utils/storeDiscovery';
 import { buildCategoryPreferences, loadRecentProductViews } from '../utils/recentViews';
 import SearchMediaControls from '../components/search/SearchMediaControls';
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams, useLocation } from "react-router-dom";
 import api, { isApiCanceledError } from "../services/api";
 import ProductCard from "../components/ProductCard";
 import ProductCardSkeleton from "../components/ProductCardSkeleton";
@@ -32,7 +34,6 @@ import BaseModal, { ModalBody, ModalHeader } from "../components/modals/BaseModa
 import useNetworkProfile from "../hooks/useNetworkProfile";
 import { readCatalogPage } from '../utils/catalogPage';
 import { mergeProducts } from '../utils/dedupeProducts';
-import { useCountry } from '../context/CountryContext';
 import { readRouteViewCache, writeRouteViewCache } from "../utils/routeViewCache";
 import { subscribeToSettingsRefresh } from '../utils/settingsRefresh';
 import {
@@ -346,21 +347,21 @@ export default function Home() {
   const [items, setItems] = useState([]);
 
   const [offlineSnapshotActive, setOfflineSnapshotActive] = useState(false);
-  const [category, setCategory] = useState("");
-  const [sort, setSort] = useState("new");
-  const [installmentOnlyFilter, setInstallmentOnlyFilter] = useState(false);
-  const [nearMeOnlyFilter, setNearMeOnlyFilter] = useState(false);
-  const [page, setPage] = useState(1);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const syncedHomeUrl = useRef(searchParams.toString());
+  const restoringHomeUrl = useRef(false);
+  const [category, setCategory] = useState(() => searchParams.get('category') || '');
+  const [sort, setSort] = useState(() => searchParams.get('sort') || 'new');
+  const [installmentOnlyFilter, setInstallmentOnlyFilter] = useState(() => searchParams.get('installmentOnly') === 'true');
+  const [nearMeOnlyFilter, setNearMeOnlyFilter] = useState(() => searchParams.get('nearMe') === 'true');
+  const [page, setPage] = useState(() => Math.max(1, Number(searchParams.get('page')) || 1));
   const [isCategoryModalOpen, setCategoryModalOpen] = useState(false);
   const [selectedGroup, setSelectedGroup] = useState(null);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
-  const { country: catalogCountry } = useCountry();
-  const countryKey = catalogCountry?.id || catalogCountry?._id || catalogCountry?.code || 'unknown';
+  const countryKey = useCatalogCacheScope();
   const [productsError, setProductsError] = useState('');
-  const [searchParams, setSearchParams] = useSearchParams();
-  const pageParam = Number(searchParams.get('page'));
-  const initialPageRef = useRef(Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1);
   const [isMobileView, setIsMobileView] = useState(() =>
     typeof window === 'undefined' ? false : window.innerWidth <= 767
   );
@@ -377,16 +378,30 @@ export default function Home() {
   const [highlightLoading, setHighlightLoading] = useState(false);
   const [discountProducts, setDiscountProducts] = useState([]);
   const [onlineExclusiveProducts, setOnlineExclusiveProducts] = useState([]);
-  useEffect(() => {
+  const onlineExclusiveRequestRef = useRef(null);
+  const loadOnlineExclusiveProducts = useCallback(async (refresh = false) => {
+    if (!countryKey) return;
+    onlineExclusiveRequestRef.current?.abort();
     const request = new AbortController();
-    setOnlineExclusiveProducts([]);
-    api.get('/products/public', { params: { onlineExclusive: true, page: 1, limit: 6, sort: 'new' }, signal: request.signal, silentGlobalError: true })
-      .then(({ data }) => {
-        if (!request.signal.aborted) setOnlineExclusiveProducts(Array.isArray(data) ? data : data?.items || []);
-      })
-      .catch(() => { if (!request.signal.aborted) setOnlineExclusiveProducts([]); });
-    return () => request.abort();
+    onlineExclusiveRequestRef.current = request;
+    try {
+      const { data } = await api.get('/products/public', {
+        params: { onlineExclusive: true, page: 1, limit: 6, sort: 'new' },
+        signal: request.signal, silentGlobalError: true, skipCache: refresh === true
+      });
+      if (request.signal.aborted) return;
+      const products = Array.isArray(data) ? data : data?.items;
+      if (Array.isArray(products)) setOnlineExclusiveProducts(products);
+    } catch { /* Keep any already-visible exclusive products on temporary failure. */ }
   }, [countryKey]);
+  useLayoutEffect(() => {
+    onlineExclusiveRequestRef.current?.abort();
+    setOnlineExclusiveProducts([]);
+  }, [countryKey]);
+  useEffect(() => {
+    loadOnlineExclusiveProducts();
+    return () => onlineExclusiveRequestRef.current?.abort();
+  }, [loadOnlineExclusiveProducts]);
   const [discountLoading, setDiscountLoading] = useState(false);
   const [topSalesProducts, setTopSalesProducts] = useState([]);
   const [topSalesLoading, setTopSalesLoading] = useState(false);
@@ -445,6 +460,7 @@ export default function Home() {
     ? t('home.recentInterests', 'Inspiré de vos visites récentes')
     : t('home.freshDiscovery', 'Une sélection à découvrir');
 const {
+  offline,
   rapid3GActive,
   compactProductsPageSize,
   compactSecondaryLimit,
@@ -602,12 +618,16 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
     return true;
   }, [hasPromoAsset, parsePromoDate, promoBannerEndAt, promoBannerStartAt, promoNow]);
   // === CHARGEMENT DES PRODUITS ===
-  const loadProducts = useCallback(async () => {
+  const loadProducts = useCallback(async (refresh = false) => {
+    if (!countryKey) return;
+    const force = refresh === true;
+    const targetPage = force ? 1 : page;
     // Skip the network round-trip when the cached view already covers this
     // page (e.g. coming back from a product): the list is already rendered.
-    const cachedView = navigator.onLine ? readRouteViewCache(homeSnapshotKey) : null;
-    if (cachedView && (isMobileView ? Number(cachedView.page) >= page : Number(cachedView.page) === page)) {
+    const cachedView = readRouteViewCache(homeSnapshotKey, 30 * 1000);
+    if (!force && cachedView && (isMobileView ? Number(cachedView.page) >= page : Number(cachedView.page) === page)) {
       productsNextCursorRef.current = String(cachedView.nextCursor || '');
+      setOfflineSnapshotActive(!navigator.onLine);
       setLoading(false);
       return;
     }
@@ -618,14 +638,11 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
     homeProductsAbortRef.current = controller;
     setLoading(true);
     setProductsError('');
-    if (page <= 1) {
-      productsNextCursorRef.current = '';
-    }
     try {
-      const requestParams = { page, limit: primaryPageLimit, sort };
+      const requestParams = { page: targetPage, limit: primaryPageLimit, sort };
       if (
         isMobileView &&
-        page > 1 &&
+        targetPage > 1 &&
         productsNextCursorRef.current &&
         sort === 'new' &&
         !category &&
@@ -651,12 +668,20 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
         ? fetchedItems.length
         : Number(data?.pagination?.total) || fetchedItems.length;
       const nextCursor = String(data?.pagination?.nextCursor || data?.nextCursor || '');
-      const nextTotalPages = nextCursor && isMobileView ? Math.max(page + 1, pages) : pages;
+      const nextTotalPages = nextCursor && isMobileView ? Math.max(targetPage + 1, pages) : pages;
+      if (stale) {
+        // A first-page offline snapshot must never replace a fuller, currently
+        // displayed catalog if a refresh fails.
+        setItems(prev => prev.length ? prev : fetchedItems);
+        setTotalProducts(prev => prev || total);
+        setOfflineSnapshotActive(true);
+        return;
+      }
       setItems((prev) => {
-        const nextItems = mergeProducts(isMobileView && page > 1 ? prev : [], fetchedItems);
-        if (!stale) writeRouteViewCache(homeSnapshotKey, {
+        const nextItems = mergeProducts(isMobileView && targetPage > 1 ? prev : [], fetchedItems);
+        writeRouteViewCache(homeSnapshotKey, {
           items: nextItems,
-          page,
+          page: targetPage,
           totalPages: nextTotalPages,
           totalProducts: total,
           nextCursor
@@ -666,7 +691,8 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
       productsNextCursorRef.current = nextCursor;
       setTotalPages(nextTotalPages);
       setTotalProducts(total);
-      setOfflineSnapshotActive(stale);
+      setOfflineSnapshotActive(false);
+      if (force && page !== targetPage) setPage(targetPage);
     } catch (error) {
       if (isApiCanceledError(error)) {
         return;
@@ -689,7 +715,7 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
     isMobileView,
     effectiveUserCity,
     primaryPageLimit,
-    homeSnapshotKey
+    homeSnapshotKey, countryKey
   ]);
 
   const loadInstallmentProducts = useCallback(async () => {
@@ -942,9 +968,11 @@ const loadDiscountProducts = async () => {
   // the previous content instantly instead of a loading state, which also
   // lets scroll restoration land at the right position.
   useLayoutEffect(() => {
-    const cached = navigator.onLine ? readRouteViewCache(homeSnapshotKey) : null;
-    setOfflineSnapshotActive(false);
+    homeProductsAbortRef.current?.abort();
+    const cached = countryKey ? readRouteViewCache(homeSnapshotKey, 24 * 60 * 60 * 1000) : null;
+    setOfflineSnapshotActive(Boolean(cached && !navigator.onLine));
     if (!cached) {
+      productsNextCursorRef.current = '';
       setItems([]);
       setTotalProducts(0);
       setTotalPages(1);
@@ -958,19 +986,14 @@ const loadDiscountProducts = async () => {
     productsNextCursorRef.current = String(cached.nextCursor || '');
     setProductsError('');
     setLoading(false);
-  }, [homeSnapshotKey]);
+  }, [homeSnapshotKey, countryKey]);
 
   useEffect(() => {
-    initialPageRef.current = 1;
-    setPage((prev) => (prev === 1 ? prev : 1));
-  }, [sort, category, installmentOnlyFilter, nearMeOnlyFilter]);
-
-  useEffect(() => {
-    if (loading || !(offlineSnapshotActive || productsError)) return;
-    const retry = () => loadProducts();
+    if (loading || !(offline || offlineSnapshotActive || productsError)) return;
+    const retry = () => loadProducts(true);
     window.addEventListener('online', retry);
     return () => window.removeEventListener('online', retry);
-  }, [loading, offlineSnapshotActive, productsError, loadProducts]);
+  }, [loading, offline, offlineSnapshotActive, productsError, loadProducts]);
 
   useEffect(() => {
     loadProducts();
@@ -990,26 +1013,37 @@ const loadDiscountProducts = async () => {
     }
   }, [hasUserCity, nearMeOnlyFilter]);
 
-  useEffect(() => {
-    const targetPage = page === 1 ? null : String(page);
-    const currentInUrl = searchParams.get('page');
-    if (currentInUrl === targetPage) return;
+  useLayoutEffect(() => {
+    const url = searchParams.toString();
+    if (url === syncedHomeUrl.current) return;
+    syncedHomeUrl.current = url;
+    restoringHomeUrl.current = true;
+    homeProductsAbortRef.current?.abort();
+    setCategory(searchParams.get('category') || '');
+    setSort(searchParams.get('sort') || 'new');
+    setInstallmentOnlyFilter(searchParams.get('installmentOnly') === 'true');
+    setNearMeOnlyFilter(searchParams.get('nearMe') === 'true');
+    setPage(Math.max(1, Number(searchParams.get('page')) || 1));
+  }, [searchParams]);
 
-    const next = new URLSearchParams(searchParams);
-    if (targetPage == null) {
-      next.delete('page');
-    } else {
-      next.set('page', targetPage);
+  useEffect(() => {
+    if (restoringHomeUrl.current) {
+      restoringHomeUrl.current = false;
+      return;
     }
-
-    setSearchParams(next, { replace: true });
-  }, [page, searchParams, setSearchParams]);
-
-  useEffect(() => {
-    const validPage = Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1;
-    initialPageRef.current = validPage;
-    setPage((prev) => (prev === validPage ? prev : validPage));
-  }, [pageParam]);
+    const next = new URLSearchParams(searchParams);
+    const fields = {
+      category: category || null,
+      sort: sort !== 'new' ? sort : null,
+      installmentOnly: installmentOnlyFilter ? 'true' : null,
+      nearMe: nearMeOnlyFilter ? 'true' : null,
+      page: page > 1 ? String(page) : null
+    };
+    Object.entries(fields).forEach(([key, value]) => value == null ? next.delete(key) : next.set(key, value));
+    if (next.toString() === searchParams.toString()) return;
+    syncedHomeUrl.current = next.toString();
+    setSearchParams(next, { replace: true, state: location.state });
+  }, [category, sort, installmentOnlyFilter, nearMeOnlyFilter, page, searchParams, setSearchParams, location.state]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -1124,27 +1158,29 @@ const loadDiscountProducts = async () => {
     }
   }, [compactSecondaryLimit, effectiveUserCity, hasUserCity, isMobileView]);
 
-  const loadHomeFeed = useCallback(async () => {
-    setPromoShopsLoading(true);
-    setFlashDealsLoading(true);
-    setActiveFlashSalesLoading(true);
-    setHighlightLoading(true);
-    setTopSalesLoading(true);
-    setVerifiedLoading(true);
-    setDiscountLoading(true);
-    setWholesaleLoading(true);
-    if (hasUserCity && effectiveUserCity) {
-      setTopSalesCityTodayLoading(true);
+  const loadHomeFeed = useCallback(async (refresh = false) => {
+    if (!refresh) {
+      setPromoShopsLoading(true);
+      setFlashDealsLoading(true);
+      setActiveFlashSalesLoading(true);
+      setHighlightLoading(true);
+      setTopSalesLoading(true);
+      setVerifiedLoading(true);
+      setDiscountLoading(true);
+      setWholesaleLoading(true);
+      if (hasUserCity && effectiveUserCity) setTopSalesCityTodayLoading(true);
     }
 
     try {
       const { data } = await api.get('/home/feed', {
+        skipCache: refresh === true, silentGlobalError: true,
         params: {
           secondaryLimit: secondarySectionLimit,
           cityLimit: compactSecondaryLimit || (isMobileView ? 8 : 6),
           city: hasUserCity ? effectiveUserCity : ''
         }
       });
+      if (refresh === true && !data?.highlights) return;
       const feedHighlights = data?.highlights || {};
       setHighlights({
         favorites: Array.isArray(feedHighlights.favorites) ? feedHighlights.favorites : [],
@@ -1174,7 +1210,7 @@ const loadDiscountProducts = async () => {
       );
       setHomeFeedLoaded(true);
     } catch (error) {
-      if (isApiCanceledError(error)) return;
+      if (isApiCanceledError(error) || refresh === true) return;
       setHomeFeedLoaded(false);
       await Promise.allSettled([
         loadPromoHomeData(),
@@ -1685,7 +1721,7 @@ const loadDiscountProducts = async () => {
             <NetworkFallbackCard
               title="Impossible de charger les produits"
               message={productsError}
-              onRetry={loadProducts}
+              onRetry={() => loadProducts(true)}
               retryLabel="Réessayer"
               refreshLabel="Actualiser la page"
             />
@@ -1976,11 +2012,11 @@ const loadDiscountProducts = async () => {
             <NetworkFallbackCard
               title="Impossible de charger les produits"
               message={productsError}
-              onRetry={loadProducts}
+              onRetry={() => loadProducts(true)}
               retryLabel="Réessayer"
               refreshLabel="Actualiser la page"
             />
-          ) : loading ? (
+          ) : loading && !items.length ? (
             <ShimmerSkeleton rows={4} />
           ) : items.length > 0 ? (
             <>
@@ -2941,7 +2977,7 @@ const loadDiscountProducts = async () => {
             <div><p className="mb-1 text-xs font-bold uppercase tracking-widest text-orange-700 dark:text-orange-300">À découvrir</p><h2 id="desktop-discovery-title" className="text-2xl font-bold tracking-tight">Pour vous</h2><p className="mt-1 text-sm text-neutral-500">{discoveryHint}</p></div>
             <Link to="/products" className="inline-flex min-h-11 items-center gap-1 text-sm font-bold text-orange-700 dark:text-orange-300">Tout voir <ChevronRightIcon className="h-4 w-4" /></Link>
           </div>
-          {productsError && !items.length ? <NetworkFallbackCard title="Impossible de charger les produits" message={productsError} onRetry={loadProducts} retryLabel="Réessayer" refreshLabel="Actualiser la page" />
+          {productsError && !items.length ? <NetworkFallbackCard title="Impossible de charger les produits" message={productsError} onRetry={() => loadProducts(true)} retryLabel="Réessayer" refreshLabel="Actualiser la page" />
             : loading && !items.length ? <ProductCardSkeleton count={12} homeFeed className="grid grid-cols-4 gap-4 xl:grid-cols-6" />
             : items.length ? <ProductMasonryGrid products={discovery.items} />
             : <div className="rounded-xl bg-neutral-50 p-8 text-center text-sm text-neutral-500 dark:bg-neutral-900">Aucun produit disponible pour le moment. <Link to="/products" className="font-semibold text-orange-700">Explorer le catalogue</Link></div>}
@@ -3583,29 +3619,14 @@ const loadDiscountProducts = async () => {
   };
 
   return (
-    <div className="hd-commerce-shell min-h-screen">
-      {productsError && items.length > 0 && (
-        <NetworkFallbackCard title="Chargement interrompu" message={productsError} onRetry={loadProducts} />
-      )}
-      {(offlineSnapshotActive || rapid3GActive) && (
-        <div className="mx-auto max-w-7xl px-2 pt-3 sm:px-4 lg:px-8">
-          <section
-            className={`rounded-2xl border px-4 py-3 text-sm shadow-sm ${
-              offlineSnapshotActive
-                ? 'border-amber-200 bg-amber-50 text-amber-800'
-                : 'border-sky-200 bg-sky-50 text-sky-800'
-            }`}
-          >
-            <p className="font-semibold">
-              {offlineSnapshotActive ? (
-                <>Produits enregistrés. Les prix et les stocks peuvent avoir changé.
-                  <button type="button" disabled={loading} className="ml-2 min-h-11 font-bold underline" onClick={loadProducts}>Actualiser</button>
-                </>
-              ) : rapid3GBannerText}
-            </p>
-          </section>
-        </div>
-      )}
+    <div className="hd-commerce-shell min-h-screen" data-catalog-refresh-root>
+      <CatalogRefreshControl
+        busy={loading} hasData={items.length > 0}
+        stale={offlineSnapshotActive || Boolean(productsError && items.length)}
+        offline={offline && items.length > 0}
+        onRefresh={() => Promise.allSettled([loadProducts(true), loadHomeFeed(true), loadOnlineExclusiveProducts(true)])}
+      />
+      {rapid3GActive && <p className="mx-auto max-w-7xl px-4 py-2 text-xs text-sky-800">{rapid3GBannerText}</p>}
       {isMobileView ? renderMobileHome() : renderDesktopHome()}
       <FeaturedTagSections t={t} />
 

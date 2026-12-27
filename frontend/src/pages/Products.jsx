@@ -1,3 +1,5 @@
+import CatalogRefreshControl from '../components/ui/CatalogRefreshControl';
+import useCatalogCacheScope from '../hooks/useCatalogCacheScope';
 import ShoppingAssistant from '../components/commerce-ai/ShoppingAssistant';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
@@ -11,7 +13,6 @@ import { dedupeProducts, mergeProducts } from '../utils/dedupeProducts';
 import NetworkFallbackCard from '../components/ui/NetworkFallbackCard';
 import useNetworkProfile from '../hooks/useNetworkProfile';
 import { readCatalogPage } from '../utils/catalogPage';
-import { useCountry } from '../context/CountryContext';
 import { readRouteViewCache, writeRouteViewCache } from '../utils/routeViewCache';
 
 const SORT_OPTIONS = [
@@ -54,8 +55,7 @@ const quotationOnlyParam = searchParams.get('quotationOnly') === 'true';
 const [items, setItems] = useState([]);
   const [offlineSnapshotActive, setOfflineSnapshotActive] = useState(false);
   const [loading, setLoading] = useState(true);
-  const { country: catalogCountry } = useCountry();
-  const countryKey = catalogCountry?.id || catalogCountry?._id || catalogCountry?.code || 'unknown';
+  const countryKey = useCatalogCacheScope();
   const [error, setError] = useState('');
   const [loadMoreError, setLoadMoreError] = useState('');
   const [sort, setSort] = useState(() => {
@@ -75,6 +75,7 @@ const [isMobileView, setIsMobileView] = useState(() =>
 );
 const [showBackToTop, setShowBackToTop] = useState(false);
   const {
+    offline,
     rapid3GActive,
     compactProductsPageSize,
     rapid3GBannerText
@@ -102,8 +103,7 @@ const [showBackToTop, setShowBackToTop] = useState(false);
       ].join(':'),
     [countryKey, pageSize, categoryFilter, installmentOnly, wholesaleOnly, onlineExclusiveOnly, isMobileView, quotationOnly, searchTerm, shopVerified, sort]
   );
-  const [retryVersion, setRetryVersion] = useState(0);
-  const retryProducts = useCallback(() => setRetryVersion(v => v + 1), []);
+  const productsRequestRef = useRef(null);
   const [activeSnapshotKey, setActiveSnapshotKey] = useState(snapshotKey);
 
   useEffect(() => {
@@ -121,30 +121,28 @@ const [showBackToTop, setShowBackToTop] = useState(false);
   // Initialize search from URL parameter
   const searchParam = searchParams.get('search') || '';
   useEffect(() => {
-    if (searchParam) {
-      setSearchInput(searchParam);
-      setSearchTerm(searchParam);
-    }
+    setSearchInput(searchParam);
+    setSearchTerm(searchParam);
   }, [searchParam]);
 
-const fetchProducts = useCallback(async (signal) => {
-  // Retry buttons may pass a click event rather than an AbortSignal.
-  const requestSignal = signal instanceof AbortSignal ? signal : undefined;
-  if (activeSnapshotKey !== snapshotKey) return;
-  const cachedView = navigator.onLine ? readRouteViewCache(snapshotKey) : null;
-  if (cachedView && Number(cachedView.page || 1) >= page) {
+const fetchProducts = useCallback(async (requestSignal, force = false, fromTop = false) => {
+  const targetPage = fromTop ? 1 : page;
+  if (!countryKey || activeSnapshotKey !== snapshotKey) return;
+  const cachedView = readRouteViewCache(snapshotKey, 30 * 1000);
+  if (!force && cachedView && Number(cachedView.page || 1) >= page) {
+    setOfflineSnapshotActive(!navigator.onLine);
     setLoading(false);
     return;
   }
   setLoading(true);
-  if (page <= 1) {
+  if (targetPage <= 1) {
     setError('');
   }
   setLoadMoreError('');
   try {
       const params = {
         sort,
-        page,
+        page: targetPage,
         limit: pageSize
       };
       if (searchTerm) params.q = searchTerm;
@@ -160,24 +158,30 @@ const fetchProducts = useCallback(async (signal) => {
       const fetchedItems = onlineExclusiveOnly ? responseItems.filter(product => product.onlineExclusive === true) : responseItems;
       const paginationMeta = Array.isArray(data) ? { pages: 1 } : data?.pagination || {};
       const nextTotalPages = Math.max(1, Number(paginationMeta.pages) || 1);
+      if (stale) {
+        setItems(prev => prev.length ? prev : dedupeProducts(fetchedItems));
+        setOfflineSnapshotActive(true);
+        return;
+      }
       setItems((prev) => {
-        const nextItems = page > 1 ? mergeProducts(prev, fetchedItems) : dedupeProducts(fetchedItems);
-        if (!stale) writeRouteViewCache(snapshotKey, {
+        const nextItems = targetPage > 1 ? mergeProducts(prev, fetchedItems) : dedupeProducts(fetchedItems);
+        writeRouteViewCache(snapshotKey, {
           items: nextItems,
-          page,
+          page: targetPage,
           totalPages: nextTotalPages,
           offlineSnapshotActive: false
         });
         return nextItems;
       });
       setTotalPages(nextTotalPages);
-      setOfflineSnapshotActive(stale);
+      setOfflineSnapshotActive(false);
+      if (fromTop && page !== targetPage) setPage(targetPage);
     } catch (e) {
       if (requestSignal?.aborted || isApiCanceledError(e)) {
         return;
       }
       const message = e.response?.data?.message || e.message || 'Impossible de charger les produits.';
-      if (page > 1) {
+      if (targetPage > 1) {
         setLoadMoreError(message);
       } else {
         setError(message);
@@ -198,22 +202,32 @@ const fetchProducts = useCallback(async (signal) => {
     quotationOnly,
     isMobileView,
     pageSize,
-    snapshotKey
+    snapshotKey, countryKey
   ]);
 
+  const runProductsFetch = useCallback((force = false, fromTop = false) => {
+    productsRequestRef.current?.abort();
+    const controller = new AbortController();
+    productsRequestRef.current = controller;
+    return fetchProducts(controller.signal, force, fromTop);
+  }, [fetchProducts]);
+  const retryProducts = useCallback(() => runProductsFetch(true, true), [runProductsFetch]);
+  const retryPage = useCallback(() => runProductsFetch(true), [runProductsFetch]);
+
   useLayoutEffect(() => {
-    const cached = navigator.onLine ? readRouteViewCache(snapshotKey) : null;
+    productsRequestRef.current?.abort();
+    const cached = countryKey ? readRouteViewCache(snapshotKey, 24 * 60 * 60 * 1000) : null;
     const nextPage = Math.max(1, Number(cached?.page || 1));
     initialPageRef.current = nextPage;
     setItems(Array.isArray(cached?.items) ? cached.items : []);
     setPage(nextPage);
     setTotalPages(Math.max(1, Number(cached?.totalPages || 1)));
-    setOfflineSnapshotActive(Boolean(cached?.offlineSnapshotActive));
+    setOfflineSnapshotActive(Boolean(cached && !navigator.onLine));
     setError('');
     setLoadMoreError('');
     setLoading(!cached);
     setActiveSnapshotKey(snapshotKey);
-  }, [snapshotKey]);
+  }, [snapshotKey, countryKey]);
 
   useEffect(() => {
     if (loading) return;
@@ -306,16 +320,15 @@ const fetchProducts = useCallback(async (signal) => {
   }, [page, searchParams, setSearchParams]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    fetchProducts(controller.signal);
-    return () => controller.abort();
-  }, [fetchProducts, retryVersion]);
+    runProductsFetch();
+    return () => productsRequestRef.current?.abort();
+  }, [runProductsFetch]);
 
   useEffect(() => {
-    if (loading || !(offlineSnapshotActive || error || loadMoreError)) return;
+    if (loading || !(offline || offlineSnapshotActive || error || loadMoreError)) return;
     window.addEventListener('online', retryProducts);
     return () => window.removeEventListener('online', retryProducts);
-  }, [loading, offlineSnapshotActive, error, loadMoreError, retryProducts]);
+  }, [loading, offline, offlineSnapshotActive, error, loadMoreError, retryProducts]);
 
   const handleSearchSubmit = (event) => {
     event.preventDefault();
@@ -416,7 +429,8 @@ const fetchProducts = useCallback(async (signal) => {
   );
 
   return (
-    <div className="hd-products-flow">
+    <div className="hd-products-flow" data-catalog-refresh-root>
+      <CatalogRefreshControl busy={loading} hasData={items.length > 0} offline={offline && items.length > 0} stale={offlineSnapshotActive || Boolean(error && items.length)} onRefresh={retryProducts} />
       <div className="max-w-7xl mx-auto px-2 sm:px-4 lg:px-8 py-4 sm:py-8 space-y-4 sm:space-y-6">
         <ShoppingAssistant />
         {/* Hero compact : le catalogue est une page outil, pas une page vitrine */}
@@ -460,23 +474,7 @@ const fetchProducts = useCallback(async (signal) => {
           </div>
         </header>
 
-        {(offlineSnapshotActive || rapid3GActive) && (
-          <section
-            className={`rounded-xl border px-4 py-3 text-sm shadow-sm ${
-              offlineSnapshotActive
-                ? 'border-amber-200 bg-amber-50 text-amber-800'
-                : 'border-sky-200 bg-sky-50 text-sky-800'
-            }`}
-          >
-            <p className="font-semibold">
-              {offlineSnapshotActive ? (
-                <>Produits enregistrés. Les prix et les stocks peuvent avoir changé.
-                  <button type="button" disabled={loading} className="ml-2 min-h-11 font-bold underline" onClick={retryProducts}>Actualiser</button>
-                </>
-              ) : rapid3GBannerText}
-            </p>
-          </section>
-        )}
+        {rapid3GActive && <p className="px-4 py-2 text-xs text-sky-800">{rapid3GBannerText}</p>}
 
         {/* Barre outils sticky (tous écrans) : tri en chips à un tap + filtres toggle.
             Une seule rangée défilante sur mobile au lieu de trois rangées empilées. */}
@@ -592,7 +590,7 @@ const fetchProducts = useCallback(async (signal) => {
           )}
         </section>
 
-        {error && (
+        {error && !items.length && (
           <NetworkFallbackCard
             title="Impossible de charger les produits"
             message={error}
@@ -617,7 +615,7 @@ const fetchProducts = useCallback(async (signal) => {
                 <p className="text-sm text-amber-800">{loadMoreError}</p>
                 <button
                   type="button"
-                  onClick={retryProducts}
+                  onClick={retryPage}
                   className="mt-2 inline-flex items-center rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-900 active:scale-95"
                 >
                   Réessayer

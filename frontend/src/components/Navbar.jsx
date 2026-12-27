@@ -27,6 +27,10 @@ import VerifiedBadge from "./VerifiedBadge";
 import CountrySelector from './settings/CountrySelector';
 import VoiceSearchButton from './search/VoiceSearchButton';
 import ImageSearchModal from './search/ImageSearchModal';
+import { useCountry } from '../context/CountryContext';
+import useNativeTabNavigation, { isNativeTab, isOrdinaryLinkActivation } from '../hooks/useNativeTabNavigation';
+import './nativeNavigation.css';
+import { lightTap, mediumTap, heavyTap, successNotification, errorNotification, selectionChanged } from '../utils/haptic';
 
 /**
  * 🎨 NAVBAR PREMIUM HDMarket - Version Mobile First
@@ -106,6 +110,8 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
   // overlapped the video actions (Ajouter/Acheter) at the bottom.
   const isProductVideosRoute = location.pathname.startsWith('/videos');
   const { user, logout } = useContext(AuthContext);
+  const { country: navigationCountry } = useCountry();
+  const nativeTabNavigation = useNativeTabNavigation([user?._id || user?.id || 'guest', navigationCountry?.id || navigationCountry?._id || navigationCountry?.code || 'unknown'].join(':'));
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const onCartRoute = /^\/cart\/?$/.test(location.pathname);
@@ -168,9 +174,9 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
   const voiceSearchEnabled = isTruthyFlag(getRuntimeValue('enable_voice_search', false));
   const imageSearchEnabled = isTruthyFlag(getRuntimeValue('enable_image_search', false));
   const [imageSearchOpen, setImageSearchOpen] = useState(false);
-  const { cart } = useContext(CartContext);
+  const { cart, displayQuantity } = useContext(CartContext);
   const { favorites } = useContext(FavoriteContext);
-  const cartCount = cart?.totals?.quantity || 0;
+  const cartCount = displayQuantity ?? cart?.totals?.quantity ?? 0;
   const favoritesCount = favorites.length;
   const [activeOrders, setActiveOrders] = useState(0);
   const [sellerOrders, setSellerOrders] = useState(0);
@@ -323,10 +329,8 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
   const [showBottomSheet, setShowBottomSheet] = useState(false);
   const [bottomBarExpanded, setBottomBarExpanded] = useState(false);
   const [bottomBarTouchStart, setBottomBarTouchStart] = useState(null);
-  const [bottomNavHidden, setBottomNavHidden] = useState(false);
-  const [topNavHidden, setTopNavHidden] = useState(false);
-  const lastScrollYRef = useRef(0);
-  const navScrollTickRef = useRef(false);
+  const [compactNavigation, setCompactNavigation] = useState(false);
+  const navScrollTickRef = useRef(0);
   const [longPressTimer, setLongPressTimer] = useState(null);
   const [showQuickActions, setShowQuickActions] = useState(null); // ID of item showing quick actions
   // Disabled on mobile/PWA: long-press quick actions were creating accidental floating popups.
@@ -607,43 +611,38 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
-    if (!isMobileLayout) {
-      setBottomNavHidden(false);
-      setTopNavHidden(false);
+    if (!isMobileLayout || isMenuOpen || isSearchFullScreen || bottomBarExpanded || cartOpen || notificationsOpen) {
+      setCompactNavigation(false);
       return undefined;
     }
+    // Hysteresis prevents tiny scroll bounces from making both bars flicker.
+    // Accumulate small gestures so slow, intentional scrolls still work.
+    let lastY = Math.max(0, window.scrollY);
+    let travel = 0;
     const onScroll = () => {
       if (navScrollTickRef.current) return;
-      navScrollTickRef.current = true;
-      window.requestAnimationFrame(() => {
-        const currentY = Math.max(0, Number(window.scrollY || 0));
-        const delta = currentY - Number(lastScrollYRef.current || 0);
-        lastScrollYRef.current = currentY;
-        if (isMenuOpen || isSearchFullScreen || bottomBarExpanded) {
-          setBottomNavHidden(false);
-          setTopNavHidden(false);
-          navScrollTickRef.current = false;
-          return;
+      navScrollTickRef.current = window.requestAnimationFrame(() => {
+        navScrollTickRef.current = 0;
+        const y = Math.max(0, window.scrollY);
+        const delta = y - lastY;
+        lastY = y;
+        if (delta !== 0) {
+          travel = Math.sign(delta) === Math.sign(travel) ? travel + delta : delta;
         }
-        if (Math.abs(delta) < 10) {
-          navScrollTickRef.current = false;
-          return;
+        if (y < 72 || travel < -36) {
+          setCompactNavigation(false);
+        } else if (y > 120 && travel > 40) {
+          setCompactNavigation(true);
         }
-        if (delta > 0 && currentY > 120) {
-          setBottomNavHidden(true);
-          setTopNavHidden(true);
-        } else if (delta < 0 || currentY < 72) {
-          setBottomNavHidden(false);
-          setTopNavHidden(false);
-        }
-        navScrollTickRef.current = false;
       });
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       window.removeEventListener('scroll', onScroll);
+      if (navScrollTickRef.current) window.cancelAnimationFrame(navScrollTickRef.current);
+      navScrollTickRef.current = 0;
     };
-  }, [bottomBarExpanded, isMenuOpen, isMobileLayout, isSearchFullScreen]);
+  }, [bottomBarExpanded, isMenuOpen, isMobileLayout, isSearchFullScreen, cartOpen, notificationsOpen]);
 
   useEffect(() => {
     if (shouldHideSearchBar) {
@@ -671,6 +670,30 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
       body.classList.remove('menu-open');
     };
   }, [isMenuOpen, isSearchFullScreen, notificationsOpen, cartOpen]);
+
+  useEffect(() => {
+    const closeForNativeBack = event => {
+      if (event.defaultPrevented) return;
+      if (isSearchFullScreen) {
+        setIsSearchFullScreen(false);
+        setShowResults(false);
+        setShowBottomSheet(false);
+        setIsHistoryPanelOpen(false);
+        searchInputRef.current?.blur();
+      } else if (isMenuOpen) {
+        setIsMenuOpen(false);
+      } else if (bottomBarExpanded) {
+        setBottomBarExpanded(false);
+      } else if (cartOpen) {
+        setCartOpen(false);
+      } else if (notificationsOpen) {
+        setNotificationsOpen(false);
+      } else return;
+      event.preventDefault();
+    };
+    window.addEventListener('hdmarket:native-back', closeForNativeBack);
+    return () => window.removeEventListener('hdmarket:native-back', closeForNativeBack);
+  }, [isSearchFullScreen, isMenuOpen, bottomBarExpanded, cartOpen, notificationsOpen]);
 
   // Keyboard shortcut: '/' to focus search
   useEffect(() => {
@@ -1012,9 +1035,7 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
         searchInputRef.current.blur();
       }
       // Haptic feedback
-      if (navigator.vibrate) {
-        navigator.vibrate(50);
-      }
+      lightTap();
     } else if (searchOverlayRef.current) {
       // Reset position
       searchOverlayRef.current.style.transform = '';
@@ -1023,37 +1044,13 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
     setTouchStartY(null);
   };
 
-  // Enhanced haptic feedback helper with different patterns
-  const triggerHaptic = (pattern = 50) => {
-    if (typeof navigator !== 'undefined' && navigator.vibrate) {
-      if (typeof pattern === 'string') {
-        // Pattern presets
-        switch (pattern) {
-          case 'light':
-            navigator.vibrate(25);
-            break;
-          case 'medium':
-            navigator.vibrate(50);
-            break;
-          case 'heavy':
-            navigator.vibrate(100);
-            break;
-          case 'success':
-            navigator.vibrate([50, 30, 50]);
-            break;
-          case 'error':
-            navigator.vibrate([100, 50, 100]);
-            break;
-          case 'warning':
-            navigator.vibrate([75, 50, 75]);
-            break;
-          default:
-            navigator.vibrate(50);
-        }
-      } else {
-        navigator.vibrate(pattern);
-      }
-    }
+  // Unified, best-effort native haptics; web fallback obeys the same preference.
+  const triggerHaptic = (pattern = 'light') => {
+    if (pattern === 'success') return successNotification();
+    if (pattern === 'error') return errorNotification();
+    if (pattern === 'heavy') return heavyTap();
+    if (pattern === 'medium' || pattern === 'warning') return mediumTap();
+    return lightTap();
   };
 
   // CheckIcon search
@@ -3269,14 +3266,13 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
       <nav
         ref={navigationRef}
         aria-label={t('nav.mainNavigation', 'Navigation principale')}
-        className={`hd-main-nav fixed top-0 left-0 right-0 z-50 shadow-sm transition-transform duration-300 ${
-          topNavHidden && !notificationsOpen && !cartOpen ? '-translate-y-full' : 'translate-y-0'
-        }`}
+        className={`hd-main-nav fixed top-0 left-0 right-0 z-50 shadow-sm transition-transform duration-200 ${(isProductDetailRoute || isShopProfileRoute || isProductVideosRoute) && compactNavigation ? '-translate-y-full' : 'translate-y-0'}`}
+        data-compact={compactNavigation}
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
       >
         {/* Top Bar: Logo, MagnifyingGlassIcon, Actions */}
         <div className="mx-auto px-4 sm:px-6 lg:px-8 max-w-[1400px] 2xl:max-w-[1600px]">
-          <div className="flex items-center justify-between h-16 gap-4 lg:gap-6">
+          <div className="hd-native-top-row flex items-center justify-between h-16 gap-4 lg:gap-6">
 
             {/* === LOGO HDMarket === */}
             <Link to="/" className="flex items-center space-x-2 sm:space-x-3 group active:scale-95 transition-transform">
@@ -3858,7 +3854,7 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
           </div>
 
           {/* === SEARCH BAR MOBILE (Row 2) === */}
-          <div className={pageSearch ? 'hidden' : isShopProfileRoute ? 'hidden items-center gap-1 pb-3 sm:flex lg:hidden' : home ? 'hidden items-center gap-1 pb-3 md:flex lg:hidden' : 'flex items-center gap-1 pb-3 lg:hidden'}>
+          <div className={`hd-native-search-row ${pageSearch ? 'hidden' : isShopProfileRoute ? 'hidden items-center gap-1 pb-3 sm:flex lg:hidden' : home ? 'hidden items-center gap-1 pb-3 md:flex lg:hidden' : 'flex items-center gap-1 pb-3 lg:hidden'}`}>
             <button
               type="button"
               onClick={() => {
@@ -4949,10 +4945,9 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
       <div
         role="navigation"
         aria-label={t('nav.mobileNavigation', 'Navigation principale mobile')}
-        className={`hd-mobile-tabbar md:hidden fixed bottom-0 left-0 right-0 z-50 min-h-[68px] border-t border-[#e2dcd2] bg-white/96 shadow-sm transition-all duration-300 dark:border-neutral-800 dark:bg-neutral-950/96 ${
-          bottomNavHidden ? 'translate-y-[calc(100%+env(safe-area-inset-bottom))]' : 'translate-y-0'
-        }`}
-        style={{ paddingBottom: 'env(safe-area-inset-bottom)', willChange: 'transform' }}
+        className="hd-mobile-tabbar md:hidden fixed bottom-0 left-0 right-0 z-50 min-h-[68px] border-t border-[#e2dcd2] bg-white/96 shadow-sm transition-all duration-200 dark:border-neutral-800 dark:bg-neutral-950/96"
+        data-compact={compactNavigation}
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
         onTouchStart={handleBottomBarTouchStart}
         onTouchMove={handleBottomBarTouchMove}
         onTouchEnd={handleBottomBarTouchEnd}
@@ -4972,13 +4967,13 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
           </button>
         )}
 
-        <div className="mx-auto max-w-3xl px-2 py-2">
+        <div className="hd-native-tab-inner mx-auto max-w-3xl px-2 py-2">
           {/* Primary Navigation Items */}
-          <div className="flex items-center justify-around">
+          <div className="hd-native-primary-tabs flex items-center justify-around">
             {primaryItems.map((item) => {
               const Icon = item.icon;
               const badge = item.badge || 0;
-              const isActive = location.pathname === item.path;
+              const isActive = isNativeTab(item) ? nativeTabNavigation.active === item.id : location.pathname === item.path || (item.path !== '/' && location.pathname.startsWith(`${item.path}/`));
 
               if (item.id === 'sell') {
                 return (
@@ -5054,15 +5049,14 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
               }
 
               return (
-                <NavLink
+                <Link
                   key={item.id}
                   to={item.path}
-                  data-item-id={item.id} aria-expanded={item.id === 'cart' ? cartActive : undefined}
+                  data-item-id={item.id} data-native-tab-link={isNativeTab(item) || undefined} aria-current={isActive ? 'page' : undefined} aria-expanded={item.id === 'cart' ? cartActive : undefined}
                   onTouchStart={handleBottomBarTouchStart}
                   onTouchEnd={handleBottomBarTouchEnd}
-                  className={({ isActive: navIsActive }) =>
-                    `relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition ${
-                      navIsActive
+                  className={`relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition ${
+                      isActive
                         ? "text-[#e85d00]"
                         : "text-gray-600 hover:text-[#c2410c]"
                     }`
@@ -5077,21 +5071,23 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                       toggleNotifications();
                       return;
                     }
-                    setIsMenuOpen(false);
-                    setBottomBarExpanded(false);
-                    triggerHaptic('light');
+                    if (!isOrdinaryLinkActivation(event)) return;
+                    closeNavigation();
+                    setCartOpen(false);
+                    setNotificationsOpen(false);
+                    nativeTabNavigation.selectTab(event, item);
+                    selectionChanged();
                   }}
                 >
-                  {({ isActive: navIsActive }) => (
-                    <>
-                      <div className={`relative flex h-8 min-w-10 items-center justify-center rounded-full px-2 transition ${navIsActive ? 'bg-orange-100 ring-1 ring-inset ring-orange-200' : ''}`}>
+                  <>
+                      <div className={`relative flex h-8 min-w-10 items-center justify-center rounded-full px-2 transition ${isActive ? 'bg-orange-100 ring-1 ring-inset ring-orange-200' : ''}`}>
                         <Icon
-                          className={`hd-tab-icon h-[22px] w-[22px] ${navIsActive ? 'text-orange-800' : ''}`}
-                          strokeWidth={navIsActive ? 2.5 : 2}
-                          fill={item.id === 'favorites' && navIsActive ? 'currentColor' : 'none'}
+                          className={`hd-tab-icon h-[22px] w-[22px] ${isActive ? 'text-orange-800' : ''}`}
+                          strokeWidth={isActive ? 2.5 : 2}
+                          fill={item.id === 'favorites' && isActive ? 'currentColor' : 'none'}
                         />
                       </div>
-                      <span className={item.id === 'cart' && cartActive ? 'sr-only' : `text-xs leading-4 transition ${navIsActive ? 'font-extrabold text-[#c2410c]' : 'font-semibold'}`}>
+                      <span className={item.id === 'cart' && cartActive ? 'sr-only' : `text-xs leading-4 transition ${isActive ? 'font-extrabold text-[#c2410c]' : 'font-semibold'}`}>
                         {item.label}
                       </span>
                       {badge > 0 && (
@@ -5130,9 +5126,8 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                           </button>
                         </div>
                       )}
-                    </>
-                  )}
-                </NavLink>
+                  </>
+                </Link>
               );
             })}
           </div>
@@ -5159,18 +5154,17 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                   {secondaryItems.map((item) => {
                     const Icon = item.icon;
                     const badge = item.badge || 0;
-                    const isActive = location.pathname === item.path;
+                    const isActive = isNativeTab(item) ? nativeTabNavigation.active === item.id : location.pathname === item.path || (item.path !== '/' && location.pathname.startsWith(`${item.path}/`));
 
                     return (
-                      <NavLink
+                      <Link
                         key={item.id}
                         to={item.path}
-                        data-item-id={item.id} aria-expanded={item.id === 'cart' ? cartActive : undefined}
+                        data-item-id={item.id} data-native-tab-link={isNativeTab(item) || undefined} aria-current={isActive ? 'page' : undefined} aria-expanded={item.id === 'cart' ? cartActive : undefined}
                         onTouchStart={handleBottomBarTouchStart}
                         onTouchEnd={handleBottomBarTouchEnd}
-                        className={({ isActive: navIsActive }) =>
-                          `relative flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl transition-all duration-300 ${
-                            navIsActive
+                        className={`relative flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl transition-all duration-300 ${
+                            isActive
                               ? "text-neutral-900 dark:text-neutral-300 bg-neutral-100 dark:bg-neutral-900/20 scale-105"
                               : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
                           }`
@@ -5185,29 +5179,32 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                             toggleNotifications();
                             return;
                           }
-                          setBottomBarExpanded(false);
-                          triggerHaptic('light');
+                          if (!isOrdinaryLinkActivation(event)) return;
+                          closeNavigation();
+                          setCartOpen(false);
+                          setNotificationsOpen(false);
+                          nativeTabNavigation.selectTab(event, item);
+                          selectionChanged();
                         }}
                       >
-                        {({ isActive: navIsActive }) => (
-                          <>
+                        <>
                             <div className="relative">
                               <Icon
-                                className={`h-[18px] w-[18px] ${navIsActive ? 'text-neutral-900 dark:text-neutral-300' : ''}`}
-                                strokeWidth={navIsActive ? 2.5 : 2}
+                                className={`h-[18px] w-[18px] ${isActive ? 'text-neutral-900 dark:text-neutral-300' : ''}`}
+                                strokeWidth={isActive ? 2.5 : 2}
                               />
                               {badge > 0 && (
                                 <span className={`absolute -top-1 -right-1 text-white text-[9px] font-bold px-1 py-0.5 rounded-full min-w-[16px] text-center shadow-sm ${
-                                  navIsActive ? 'bg-black' : 'bg-neutral-900'
+                                  isActive ? 'bg-black' : 'bg-neutral-900'
                                 }`}>
                                   {badge > 99 ? '99+' : badge}
                                 </span>
                               )}
                             </div>
-                            <span className={item.id === 'cart' && cartActive ? 'sr-only' : `text-[10px] font-medium transition-all truncate w-full text-center ${navIsActive ? 'text-neutral-900 dark:text-neutral-300' : ''}`}>
+                            <span className={item.id === 'cart' && cartActive ? 'sr-only' : `text-[10px] font-medium transition-all truncate w-full text-center ${isActive ? 'text-neutral-900 dark:text-neutral-300' : ''}`}>
                               {item.label}
                             </span>
-                            {navIsActive && (
+                            {isActive && (
                               <div className="absolute -top-0.5 left-1/2 -translate-x-1/2 w-0.5 h-0.5 bg-black dark:bg-neutral-400 rounded-full" />
                             )}
                             {/* Quick Actions Bars3Icon */}
@@ -5241,9 +5238,8 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                                 </button>
                               </div>
                             )}
-                          </>
-                        )}
-                      </NavLink>
+                        </>
+                      </Link>
                     );
                   })}
                 </div>

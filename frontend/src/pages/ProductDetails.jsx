@@ -54,8 +54,12 @@ import useIsMobile from "../hooks/useIsMobile";
 import useNetworkProfile from "../hooks/useNetworkProfile";
 import { loadOfflineSnapshot, saveOfflineSnapshot } from "../utils/offlineSnapshots";
 import { Swiper, SwiperSlide } from "swiper/react";
-import { motion } from "framer-motion";
+import { Zoom } from "swiper/modules";
+import { motion, useReducedMotion } from "framer-motion";
+import ProductGalleryPhoto from "../components/product-gallery/ProductGalleryPhoto";
+import ProductPhotoViewer from "../components/product-gallery/ProductPhotoViewer";
 import "swiper/css";
+import "swiper/css/zoom";
 import { appAlert, appConfirm } from "../utils/appDialog";
 import SelectedAttributesList from "../components/orders/SelectedAttributesList";
 import QuotationRequestModal from "../components/quotations/QuotationRequestModal";
@@ -77,7 +81,7 @@ export default function ProductDetails() {
   const user = authContextValue?.user;
   const updateUser = authContextValue?.updateUser;
   const { addItem, cart } = useContext(CartContext);
-  const { toggleFavorite, isFavorite } = useContext(FavoriteContext);
+  const { toggleFavorite, addFavorite, isFavorite } = useContext(FavoriteContext);
   const { showToast } = useToast();
   const authLoading = Boolean(authContextValue?.loading);
   const { getRuntimeValue, isFeatureEnabled } = useAppSettings();
@@ -99,6 +103,9 @@ export default function ProductDetails() {
   const [selectedImage, setSelectedImage] = useState(0);
   const [whatsappClicks, setWhatsappClicks] = useState(0);
   const [favoriteCount, setFavoriteCount] = useState(0);
+  const favoriteMutationRef = useRef(null);
+  const currentSlugRef = useRef(slug);
+  currentSlugRef.current = slug;
   const [relatedProducts, setRelatedProducts] = useState([]);
   const [relatedLoading, setRelatedLoading] = useState(false);
   const [shopGalleryProducts, setShopGalleryProducts] = useState([]);
@@ -131,6 +138,7 @@ export default function ProductDetails() {
   const commentHighlightTimerRef = useRef(null);
   const gallerySwiperRef = useRef(null);
   const isMobileView = useIsMobile();
+  const reduceMotion = useReducedMotion();
   const mobilePlatform = useMemo(() => {
     const native = Capacitor.getPlatform();
     return native === 'ios' || native === 'android' ? native
@@ -1599,29 +1607,63 @@ export default function ProductDetails() {
     }
   };
 
-  const handleFavoriteToggle = async () => {
+  const redirectFavoriteSignIn = () => {
     if (!product) return;
+    setViewerOpen(false);
+    setPendingAction({ type: 'addFavorite', payload: { product } });
+    navigate('/login', { state: { from: location.pathname + location.search + location.hash } });
+  };
 
+  const mutateFavorite = async ({ onlyAdd = false } = {}) => {
+    if (!product) return null;
     if (!user) {
-      setPendingAction({ type: 'addFavorite', payload: { product } });
-      navigate('/login', { state: { from: `/product/${slug}` } });
-      return;
+      redirectFavoriteSignIn();
+      return null;
     }
+    if (onlyAdd && isInFavorites) return true;
+    const productId = product._id;
+    if (favoriteMutationRef.current === productId) return null;
+    favoriteMutationRef.current = productId;
 
     try {
-      const result = await toggleFavorite(product);
-      if (result === true) {
-        setFavoriteCount(prev => prev + 1);
-      } else if (result === false) {
-        setFavoriteCount(prev => Math.max(0, prev - 1));
+      const result = onlyAdd ? await addFavorite(product) : await toggleFavorite(product);
+      // A response from a previous product must never change this page's count.
+      if (currentSlugRef.current === slug) {
+        if (result === true) {
+          setFavoriteCount(prev => prev + 1);
+        } else if (result === false) {
+          setFavoriteCount(prev => Math.max(0, prev - 1));
+        }
       }
+      return result;
     } catch (err) {
-      if (err.response?.status === 401) {
-        handleSessionExpired();
-        return;
+      if (currentSlugRef.current === slug) {
+        if (err.response?.status === 401) {
+          handleSessionExpired();
+        } else {
+          console.error("Erreur favori:", err);
+        }
       }
-      console.error("Erreur favori:", err);
+      return null;
+    } finally {
+      if (favoriteMutationRef.current === productId) favoriteMutationRef.current = null;
     }
+  };
+
+  const handleFavoriteToggle = () => mutateFavorite();
+
+  const handleGalleryFavorite = () => {
+    if (!product) return false;
+    if (!user) {
+      redirectFavoriteSignIn();
+      return false;
+    }
+    // Repeated double taps must never remove an existing favorite. The context
+    // updates optimistically; replay the heart even if it is already saved.
+    if (!isInFavorites && favoriteMutationRef.current !== product._id) {
+      void mutateFavorite({ onlyAdd: true });
+    }
+    return true;
   };
 
   // 🔔 "Me prévenir" — reuses the favorite subscription the engagement
@@ -2150,6 +2192,7 @@ export default function ProductDetails() {
   ) : null;
   const hasMultipleGalleryImages = galleryImages.length > 1;
   const [viewerOpen, setViewerOpen] = useState(false);
+  useEffect(() => { setViewerOpen(false); }, [slug]);
   // Keep slide widths stable. Swiper measures the active slide's intrinsic height.
   const refreshGalleryHeight = (event) => {
     const swiper = gallerySwiperRef.current;
@@ -2486,19 +2529,31 @@ export default function ProductDetails() {
       poster={galleryImages.find(image => image.type === 'image')?.src}
       className={galleryMediaClass} />
   ) : (
-    <button type="button" className="block w-full cursor-zoom-in select-none"
-      aria-label={`Agrandir la photo ${index + 1}`} onClick={() => setViewerOpen(true)}>
-      <img src={item?.src || PLACEHOLDER_IMAGE} alt={`${product.title} - ${index + 1}`}
-        style={item?.ratio > 0 ? { aspectRatio: `auto ${item.ratio}` } : undefined}
-        draggable={false} loading={Math.abs(index - safeSelectedImage) <= 1 ? 'eager' : 'lazy'}
-        fetchpriority={index === safeSelectedImage ? 'high' : 'low'}
-        onLoad={refreshGalleryHeight} className={galleryMediaClass} />
-    </button>
+    <ProductGalleryPhoto
+      active={index === safeSelectedImage}
+      label={`Agrandir la photo ${index + 1}`}
+      onOpen={() => {
+        if (galleryImages.length > 0) {
+          gallerySwiperRef.current?.zoom?.out();
+          setViewerOpen(true);
+        }
+      }}
+      onFavorite={handleGalleryFavorite}
+      imageProps={{ src: item?.src || PLACEHOLDER_IMAGE, alt: `${product.title} - ${index + 1}`,
+        style: item?.ratio > 0 ? { aspectRatio: `auto ${item.ratio}` } : undefined,
+        loading: Math.abs(index - safeSelectedImage) <= 1 ? 'eager' : 'lazy',
+        fetchpriority: index === safeSelectedImage ? 'high' : 'low',
+        onLoad: refreshGalleryHeight, className: galleryMediaClass }}
+    />
   );
 
-  const renderGallery = () => !hasMultipleGalleryImages ? renderGalleryMedia(galleryImages[0], 0) : (
+  const renderGallery = () => galleryImages.length === 0 ? (
+    <img src={PLACEHOLDER_IMAGE} alt={product.title} className={galleryMediaClass} />
+  ) : (
     <Swiper
       autoHeight rewind grabCursor threshold={8}
+      modules={[Zoom]} zoom={{ maxRatio: 3, minRatio: 1, toggle: false }}
+      speed={reduceMotion ? 0 : 300}
       initialSlide={safeSelectedImage}
       onSwiper={swiper => { gallerySwiperRef.current = swiper; }}
       onSlideChange={swiper => {
@@ -2506,7 +2561,7 @@ export default function ProductDetails() {
         selectGalleryImage(swiper.activeIndex);
       }}
       aria-label="Photos du produit"
-      className="w-full"
+      className="w-full product-photo-gallery"
     >
       {galleryImages.map((item, index) => (
         <SwiperSlide key={item.src || index}>
@@ -5054,26 +5109,12 @@ className={`h-7 w-7 ${star <= userRating
       )}
       {isMobileView ? renderMobileProductDetails() : renderDesktopProductDetails()}
 
-      <BaseModal isOpen={viewerOpen} fullscreen onClose={() => setViewerOpen(false)}
-        ariaLabel="Photos du produit" panelClassName="!max-w-none !border-0">
-        <div className="flex h-full flex-col bg-black text-white pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
-          <div className="flex items-center justify-between px-3 py-1">
-            <button type="button" aria-label="Fermer les photos" className="grid h-11 w-11 place-items-center"
-              onClick={() => setViewerOpen(false)}><XMarkIcon className="h-6 w-6" /></button>
-            <span className="pr-3 text-sm tabular-nums">{safeSelectedImage + 1} / {galleryImages.length}</span>
-          </div>
-          <Swiper className="min-h-0 w-full flex-1" grabCursor rewind threshold={8} initialSlide={safeSelectedImage}
-            onSlideChange={swiper => selectGalleryImage(swiper.activeIndex)}>
-            {galleryImages.map((item, index) => (
-              <SwiperSlide key={index}>
-                {item.type === 'video'
-                  ? (index === safeSelectedImage && <video src={item.src} controls playsInline preload="none" className="h-full w-full object-contain" />)
-                  : <img draggable={false} loading="lazy" src={item.src} alt={`${product.title} - ${index + 1}`} className="h-full w-full object-contain" />}
-              </SwiperSlide>
-            ))}
-          </Swiper>
-        </div>
-      </BaseModal>
+      <ProductPhotoViewer
+        isOpen={viewerOpen} onClose={() => setViewerOpen(false)}
+        images={galleryImages} activeIndex={safeSelectedImage} title={product.title}
+        onSelect={selectGalleryImage} isFavorite={isInFavorites}
+        onFavoriteTap={handleGalleryFavorite} onFavoriteToggle={handleFavoriteToggle}
+      />
 
       {quotationAvailable ? (
         <QuotationRequestModal
@@ -5094,7 +5135,7 @@ className={`h-7 w-7 ${star <= userRating
         isOpen={isMobileView && shareMenuOpen}
         onClose={() => setShareMenuOpen(false)}
         size="sm"
-        mobileSheet
+        mobileSheet swipeToDismiss nativeBackDismiss
         ariaLabel="Partager ce produit"
         panelClassName="product-detail-modal-panel"
       >        <ModalHeader

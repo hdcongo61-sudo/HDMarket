@@ -9,6 +9,7 @@ import NetworkStatusBanner from './components/NetworkStatusBanner';
 import ProtectedRoute from './components/ProtectedRoute';
 import usePreventNewTabOnMobile from './hooks/usePreventNewTabOnMobile';
 import ScrollToTop from './components/ScrollToTop';
+import useNativeBack from './hooks/useNativeBack';
 import AnalyticsTracker from './components/AnalyticsTracker';
 import PrivacyPreferencesBanner from './components/PrivacyPreferencesBanner';
 import PendingActionHandler from './components/PendingActionHandler';
@@ -381,6 +382,7 @@ const isShopProfileRoute = (path) => /^\/shop\/[^/]+$/.test(path || '');
 function AppContent() {
   const location = useLocation();
   const navigate = useNavigate();
+  useNativeBack(navigate, location.pathname);
   const { showToast, connectionError, setConnectionError } = useToast();
   const { pathname } = location;
   useEffect(() => setConnectionError(false), [pathname, setConnectionError]);
