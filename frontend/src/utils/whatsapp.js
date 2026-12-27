@@ -1,4 +1,4 @@
-import { buildProductShareUrl, buildShopPath } from './links';
+import { buildProductShareUrl, buildShopShareUrl } from './links';
 
 export const sanitizePhoneNumber = (phone) => {
   if (!phone) return '';
@@ -25,9 +25,7 @@ export const buildWhatsappLink = (product, phone) => {
 export const buildShopWhatsappLink = (shop, phone) => {
   const sanitizedPhone = sanitizePhoneNumber(phone);
   if (!shop?._id || !sanitizedPhone) return null;
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const shopPath = buildShopPath(shop);
-  const shopUrl = origin && shopPath !== '/shop' ? `${origin}${shopPath}` : '';
+  const shopUrl = buildShopShareUrl(shop);
   const shopName = shop.shopName || shop.name || 'votre boutique';
   const message = encodeURIComponent(
     `Bonjour, je souhaite contacter ${shopName} sur HDMarket. ${shopUrl}`.trim()

@@ -14,7 +14,7 @@ import NetworkFallbackCard from '../components/ui/NetworkFallbackCard';
 import useIsMobile from '../hooks/useIsMobile';
 import useNetworkProfile from '../hooks/useNetworkProfile';
 import { setPendingAction } from '../utils/pendingAction';
-import { isGeneratedTimestampSlug } from '../utils/links';
+import { buildShopPath, buildShopShareUrl, getCanonicalShopSlug, getShopLinkIdentifier, isGeneratedTimestampSlug } from '../utils/links';
 import { buildShopWhatsappLink } from '../utils/whatsapp';
 import ShopOwnerTools from '../components/shop/ShopOwnerTools';
 import ShopHero from '../components/shop/ShopHero';
@@ -218,15 +218,23 @@ export default function ShopProfile() {
   );
 
   useEffect(() => {
-    const canonicalSlug = String(shop?.slug || '').trim();
-    const routeSlug = String(slug || '').trim();
-    const looksLikeObjectId = /^[a-f0-9]{24}$/i.test(routeSlug);
-    const shouldUseCanonicalRoute = looksLikeObjectId || /^\d+(?:-\d+)?$/.test(routeSlug) || isGeneratedTimestampSlug(routeSlug);
-    if (!shouldUseCanonicalRoute || !canonicalSlug || canonicalSlug === routeSlug) return;
-    navigate(`/shop/${encodeURIComponent(canonicalSlug)}${window.location.search}${window.location.hash}`, { replace: true });
-  }, [navigate, shop?.slug, slug]);
+    // Canonicalize only fresh, successfully resolved server data. Keep old ID
+    // and alias URLs valid, retain query/anchor/navigation state, and seed the
+    // canonical view so the replacement doesn't flash an empty shop.
+    const canonicalSlug = getCanonicalShopSlug(shop);
+    if (!shopQuery.isSuccess || !shopQuery.isFetchedAfterMount || shopQuery.isFetching ||
+        !canonicalSlug || canonicalSlug === slug) return;
+    const key = ['shop-profile', canonicalSlug, rapid3GActive ? 'rapid3g' : 'default'];
+    queryClient.setQueryData(key, shopQuery.data);
+    writeShopSnapshot(canonicalSlug, shopQuery.data);
+    navigate(
+      `${buildShopPath({ slug: canonicalSlug })}${location.search}${location.hash}`,
+      { replace: true, state: location.state, preventScrollReset: true }
+    );
+  }, [navigate, queryClient, shop, slug, shopQuery.data, shopQuery.isSuccess, shopQuery.isFetchedAfterMount,
+      shopQuery.isFetching, rapid3GActive, location.search, location.hash, location.state]);
 
-  const shopIdentifier = shop?.slug || shop?._id || slug;
+  const shopIdentifier = getShopLinkIdentifier(shop) || slug;
   const shopProfileQueryKey = useMemo(
     () => ['shop-profile', slug, rapid3GActive ? 'rapid3g' : 'default'],
     [rapid3GActive, slug]
@@ -671,8 +679,7 @@ export default function ShopProfile() {
   const handleShareShop = useCallback(async () => {
     const title = shop?.shopName || 'HDMarket';
     const text = t('shop_profile.share_text', `Découvrez ${title} sur HDMarket`);
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://hdmarket.app';
-    const url = `${origin}/shop/${encodeURIComponent(shop?.slug || slug)}`;
+    const url = buildShopShareUrl(shopIdentifier);
     try {
       if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
         await navigator.share({ title, text, url });
@@ -689,7 +696,7 @@ export default function ShopProfile() {
     } catch {
       // ignore share cancel
     }
-  }, [shop?.shopName, shop?.slug, showToast, slug, t]);
+  }, [shop?.shopName, shopIdentifier, showToast, t]);
 
   const handlePrimaryAction = useCallback(() => {
     if (isOwnShop) {

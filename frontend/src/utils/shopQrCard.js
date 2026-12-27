@@ -1,15 +1,14 @@
+import { buildShopShareUrl, getShopLinkIdentifier } from './links';
+
 // A6 portrait at approximately 300 DPI. No server or per-shop setup is needed.
 export const SHOP_QR_CARD_WIDTH = 1240;
 export const SHOP_QR_CARD_HEIGHT = 1748;
-// Printed cards must remain usable outside the app, even if generated in a
-// preview deployment or the native app (where location.origin can be localhost).
-const PUBLIC_CATALOG_ORIGIN = 'https://www.hdmarket.store';
-
+// Printed cards use the public origin and the same identifier as shop links.
 export function buildShopQrDetails(shop) {
-  const id = String(shop?.slug ?? '').trim() || String(shop?._id ?? '').trim();
+  const id = getShopLinkIdentifier(shop);
   if (!id) return null;
   const name = String(shop?.shopName || shop?.name || 'Boutique HDMarket').trim() || 'Boutique HDMarket';
-  const url = new URL('/shop/' + encodeURIComponent(id), PUBLIC_CATALOG_ORIGIN).href;
+  const url = buildShopShareUrl(shop);
   const filename = 'hdmarket-' + (id.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 90) || 'boutique');
   return { name, url, filename };
 }

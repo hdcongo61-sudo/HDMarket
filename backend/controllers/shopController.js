@@ -494,6 +494,7 @@ export const getShopProfile = asyncHandler(async (req, res) => {
 
   const sellerInfo = {
     _id: shop._id,
+    slug: shop.slug || null,
     name: shop.name,
     shopName: shop.shopName,
     accountType: shop.accountType,
@@ -575,6 +576,7 @@ export const getShopProfile = asyncHandler(async (req, res) => {
   res.json({
     shop: {
       _id: shop._id,
+      slug: shop.slug || null,
       shopName: shop.shopName || shop.name,
       ownerName: shop.name,
       phone: shop.phone,

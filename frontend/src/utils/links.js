@@ -24,9 +24,29 @@ export const buildProductPath = (product) => {
   return identifier ? `/product/${identifier}` : '/products';
 };
 
+export const SHOP_PUBLIC_ORIGIN = 'https://www.hdmarket.store';
+
+export const getCanonicalShopSlug = (shop) => {
+  if (!shop || typeof shop !== 'object') return '';
+  return [shop.slug, shop.shopSlug]
+    .map(value => String(value || '').trim())
+    .find(value => /^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(value) &&
+      !/^[a-f0-9]{24}$/i.test(value) && !isGeneratedTimestampSlug(value)) || '';
+};
+
+export const getShopLinkIdentifier = (shop) => {
+  if (!shop) return '';
+  if (typeof shop === 'string') return shop.trim();
+  return getCanonicalShopSlug(shop) || String(shop._id || shop.id || shop.slug || shop.shopSlug || '').trim();
+};
+
 export const buildShopPath = (shop) => {
-  const identifier = extractIdentifier(shop, 'slug');
-  return identifier ? `/shop/${identifier}` : '/shops/verified';
+  const identifier = getShopLinkIdentifier(shop);
+  return identifier ? `/shop/${encodeURIComponent(identifier)}` : '/shops/verified';
+};
+
+export const buildShopShareUrl = (shop) => {
+  return new URL(buildShopPath(shop), SHOP_PUBLIC_ORIGIN).href;
 };
 
 export const buildProductShareUrl = (product, origin = '') => {
