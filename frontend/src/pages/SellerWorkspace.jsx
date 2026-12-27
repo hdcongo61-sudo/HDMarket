@@ -1,4 +1,4 @@
-import React, { useContext, useState } from 'react';
+import React, { useContext } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { ArrowLeftIcon, ArrowPathIcon, BuildingStorefrontIcon, ChartBarIcon, CheckBadgeIcon, ChevronRightIcon, ClockIcon, Cog6ToothIcon, CubeIcon, DocumentTextIcon, FilmIcon, MegaphoneIcon, PlusIcon, QrCodeIcon, RocketLaunchIcon, ShareIcon, ShieldCheckIcon, ShoppingBagIcon, TagIcon, UserGroupIcon, WalletIcon } from '@heroicons/react/24/outline';
 import AuthContext from '../context/AuthContext';
@@ -6,6 +6,7 @@ import { useAppSettings } from '../context/AppSettingsContext';
 import { buildShopPath, getShopLinkIdentifier } from '../utils/links';
 import { sellerDailyPeriod, sellerSummaryCount } from '../utils/sellerWorkspace';
 import useSellerResource from '../components/seller/useSellerResource';
+import useSellerTabState from '../components/seller/useSellerTabState';
 import ShopQr from '../components/shop/ShopQr';
 
 const container = 'mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-7 lg:px-8';
@@ -62,19 +63,18 @@ function RevenueCard({ request, canUseAnalytics, scopeSummary, period, onPeriod,
       {showAnalytics ? <><span><strong className="font-black text-white">{metrics?.orders ?? '—'}</strong> ventes comptabilisées</span>{metrics?.change != null && <span className={metrics.change >= 0 ? 'text-emerald-300' : 'text-orange-300'}>{metrics.change >= 0 ? '+' : ''}{metrics.change}% vs période préc.</span>}</> : <span>Sur l’ensemble des commandes</span>}
       <Link to={statsPath} className="ml-auto py-1 font-extrabold text-white">Voir les stats</Link>
     </div>
-    {showAnalytics && <p className="relative mt-1 text-[10px] text-[#c9c0b8]">{request.loading ? 'Actualisation…' : request.error || !metrics ? 'Données indisponibles pour cette période.' : 'Ventes payées ou finalisées · jours UTC, hors livraison'}</p>}
+    {showAnalytics && <p className="relative mt-1 text-[10px] text-[#c9c0b8]">{request.refreshing ? 'Actualisation…' : request.error ? (metrics ? 'Dernières données connues · actualisation indisponible' : 'Données indisponibles pour cette période.') : !metrics ? 'Données indisponibles pour cette période.' : 'Ventes payées ou finalisées · jours UTC, hors livraison'}</p>}
   </div>;
 }
 
 export function SellerHome() {
   const { user, shop, canUseAnalytics, features } = useWorkspaceIdentity();
   const { summary, summaryRequest, publicShop } = useOutletContext() || {};
-  const [period, setPeriod] = useState(1);
-  const [refreshKey, setRefreshKey] = useState(0);
-  const listings = useSellerResource('/products', { refreshKey });
-  const quotations = useSellerResource('/quotations/seller', { refreshKey, params: { status: 'PENDING' } });
-  const overview = useSellerResource('/seller-analytics-v2/overview', { refreshKey, enabled: canUseAnalytics });
-  const assistant = useSellerResource('/shops/me/assistant-shop', { refreshKey, enabled: !shop });
+  const [period, setPeriod] = useSellerTabState('home.period', 1);
+  const listings = useSellerResource('/products');
+  const quotations = useSellerResource('/quotations/seller', { params: { status: 'PENDING' } });
+  const overview = useSellerResource('/seller-analytics-v2/overview', { enabled: canUseAnalytics });
+  const assistant = useSellerResource('/shops/me/assistant-shop', { enabled: !shop });
   const assignedShop = assistant.data?.data?.shop;
   const pending = Array.isArray(listings.data) ? listings.data.filter(p => p.status === 'pending').length : null;
   const quoteCount = Array.isArray(quotations.data?.items) ? quotations.data.items.filter(q => ['PENDING', 'COUNTERED'].includes(q.status)).length : null;
@@ -86,8 +86,8 @@ export function SellerHome() {
   const total = counts.every(n => n != null) ? counts.reduce((a,b) => a+b,0) : null;
   const scopeText = assignedShop ? `Commandes de ${assignedShop.shopName || assignedShop.name || 'la boutique déléguée'}` : 'Votre espace commercial';
   const statsPath = canUseAnalytics ? '/seller/analytics' : '/stats';
-  const busy = listings.loading || quotations.loading || summaryRequest?.loading || overview.loading || assistant.loading;
-  const refresh = () => { setRefreshKey(x => x+1); summaryRequest?.refresh(); };
+  const busy = listings.refreshing || quotations.refreshing || summaryRequest?.refreshing || overview.refreshing || assistant.refreshing;
+  const refresh = () => { listings.refresh(); quotations.refresh(); summaryRequest?.refresh(); if (canUseAnalytics) overview.refresh(); if (!shop) assistant.refresh(); };
   const displayName = shop ? user?.shopName || user?.name || 'Ma boutique' : user?.name || 'Mon espace vendeur';
   return <section className={container}>
     <div className="mb-3 flex items-center justify-between gap-2">
@@ -130,14 +130,14 @@ export function SellerGrowth() {
   const week = sellerDailyPeriod(overview.data, 7);
   const max = Math.max(1, ...(week?.rows || []).map(row => row.revenue));
   return <section className={container}>
-    <Title title="Croissance" sub="Développez votre visibilité et vos ventes" action={canUseAnalytics ? refreshButton('Actualiser les performances', overview.refresh, overview.loading) : null} />
+    <Title title="Croissance" sub="Développez votre visibilité et vos ventes" action={canUseAnalytics ? refreshButton('Actualiser les performances', overview.refresh, overview.refreshing) : null} />
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start">
       <section className={`${panel} p-4 sm:p-5`}>
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-extrabold">Chiffre d’affaires · 7 jours</h2><Link to={canUseAnalytics ? '/seller/analytics' : '/stats'} className="text-xs font-bold text-[#e85d00]">Voir les statistiques</Link></div>
         {canUseAnalytics ? <><p className="mt-2 break-words text-[25px] font-black tracking-tight sm:text-3xl">{week ? formatPrice(week.revenue) : '—'}</p>
           {week?.change != null && <p className={`mt-1 text-xs font-bold ${week.change >= 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-orange-700 dark:text-orange-300'}`}>{week.change >= 0 ? '+' : ''}{week.change}% vs période précédente</p>}
           {week ? <div className="mt-4 flex h-32 items-end justify-between gap-2" aria-label="Chiffre d’affaires journalier des sept derniers jours">{week.rows.map((row,index) => <div key={row.date} className="flex min-w-0 flex-1 flex-col items-center gap-1.5"><span className={`w-full max-w-12 rounded-t-md ${index === 6 ? 'bg-[#e85d00]' : 'bg-[#f6ceb2] dark:bg-orange-800'}`} style={{height:`${row.revenue === 0 ? 2 : Math.max(4, row.revenue/max*100)}px`}} title={`${row.date} : ${formatPrice(row.revenue)}`} /><span className="text-[10px] font-semibold text-[#77716b] dark:text-neutral-400">{new Date(`${row.date}T12:00:00Z`).toLocaleDateString('fr-FR',{weekday:'short',timeZone:'UTC'})}</span></div>)}</div> : <p className="py-6 text-xs text-[#77716b] dark:text-neutral-400">{overview.loading ? 'Chargement des performances…' : 'Données indisponibles. Réessayez ou consultez vos statistiques.'}</p>}
-          <p className="mt-2 text-[10px] text-[#77716b] dark:text-neutral-400">Ventes payées ou finalisées, jours UTC, hors livraison.</p></> : <p className="mt-4 text-sm text-[#77716b] dark:text-neutral-400">Consultez les statistiques de votre compte. Le graphique détaillé est disponible aux boutiques.</p>}
+          <p className="mt-2 text-[10px] text-[#77716b] dark:text-neutral-400">{overview.error && week ? 'Dernières données connues · actualisation indisponible.' : 'Ventes payées ou finalisées, jours UTC, hors livraison.'}</p></> : <p className="mt-4 text-sm text-[#77716b] dark:text-neutral-400">Consultez les statistiques de votre compte. Le graphique détaillé est disponible aux boutiques.</p>}
       </section>
       <section><h2 className="mb-2 text-base font-black">Outils marketing</h2><div className="grid grid-cols-2 gap-2.5">
         {features.boost && <Tool to="/seller/boosts" icon={RocketLaunchIcon} tone="orange" label="Boosts" detail="Gagnez en visibilité" />}

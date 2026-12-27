@@ -109,7 +109,7 @@ export const useOrderRealtimeSync = ({
       });
       queryClient.invalidateQueries({
         queryKey: orderQueryKeys.listRoot(scope),
-        refetchType: 'inactive'
+        refetchType: scope === 'seller' ? 'none' : 'inactive'
       });
     };
 
@@ -134,7 +134,7 @@ export const useOrderRealtimeSync = ({
       }
       queryClient.invalidateQueries({
         queryKey: orderQueryKeys.listRoot(scope),
-        refetchType: 'inactive'
+        refetchType: scope === 'seller' ? 'none' : 'inactive'
       });
     }, Math.max(4000, Number(pollIntervalMs)));
 

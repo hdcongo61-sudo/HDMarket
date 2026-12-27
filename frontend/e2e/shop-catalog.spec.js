@@ -57,12 +57,20 @@ test('shop catalog uses server totals and searches beyond the initial page', asy
   await expect(qrDialog.getByRole('link', { name: 'https://www.hdmarket.store/shop/test-store' })).toHaveAttribute('href', 'https://www.hdmarket.store/shop/test-store');
 
   const pngPromise = page.waitForEvent('download');
-  await qrDialog.getByRole('link', { name: 'Télécharger la carte (PNG)' }).click();
+  await qrDialog.getByRole('button', { name: 'Télécharger la carte (PNG)' }).click();
   const pngDownload = await pngPromise;
   expect(pngDownload.suggestedFilename()).toBe('hdmarket-test-store-carte.png');
   const png = await readFile(await pngDownload.path());
   expect(png.readUInt32BE(16)).toBe(1240);
   expect(png.readUInt32BE(20)).toBe(1748);
+
+  const qrPromise = page.waitForEvent('download');
+  await qrDialog.getByRole('button', { name: 'Télécharger le code QR' }).click();
+  const qrDownload = await qrPromise;
+  expect(qrDownload.suggestedFilename()).toBe('hdmarket-test-store-qr.png');
+  const qr = await readFile(await qrDownload.path());
+  expect(qr.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+  expect(qr.readUInt32BE(16)).toBe(qr.readUInt32BE(20));
 
   const pdfPromise = page.waitForEvent('download');
   await qrDialog.getByRole('button', { name: 'Télécharger la carte A6 (PDF)' }).click();

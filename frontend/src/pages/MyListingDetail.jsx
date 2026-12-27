@@ -139,6 +139,7 @@ export default function MyListingDetail() {
     setUpdating(true);
     try {
       await api.patch(`/products/${productIdentifier}/${action}`);
+      window.dispatchEvent(new Event('hdmarket:seller-listings-changed'));
       showToast(action === 'disable' ? 'Annonce desactivee avec succes.' : 'Annonce reactivee avec succes.', {
         variant: 'success'
       });
@@ -369,7 +370,7 @@ export default function MyListingDetail() {
                 Suivez ici l'etat du paiement pour la publication de cette annonce.
               </p>
               {product.status !== 'disabled' ? (
-                <PaymentForm product={product} onSubmitted={loadProduct} />
+                <PaymentForm product={product} onSubmitted={() => { window.dispatchEvent(new Event('hdmarket:seller-listings-changed')); loadProduct(); }} />
               ) : (
                 <p className="text-sm text-gray-500">Paiement indisponible pendant la desactivation.</p>
               )}

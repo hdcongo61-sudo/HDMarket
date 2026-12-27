@@ -74,8 +74,8 @@ const resolveGcTime = (query) => {
 
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({
-    onError: (error) => {
-      if (error?.name === 'CanceledError') return;
+    onError: (error, query) => {
+      if (error?.name === 'CanceledError' || query?.meta?.silentGlobalError) return;
       dispatchGlobalQueryError(error, 'query');
     }
   }),

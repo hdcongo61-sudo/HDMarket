@@ -111,3 +111,154 @@ test('desktop seller shell and individual account retain accessible routes witho
   await expect(page.getByRole('link',{name:/Assistant boutique/})).toHaveAttribute('href','/seller/assistant');
   await expect(page.getByRole('link',{name:/Retour à la marketplace/})).toHaveAttribute('href','/');
 });
+
+test('seller QR actions share real PNG files on iPhone and offer an image fallback', async ({ page }) => {
+  await page.setViewportSize({ width:390,height:844 });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15' });
+    window.qrShares = [];
+    window.qrShareMode = 'ok';
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: ({ files }) => window.qrShareMode !== 'unsupported' && files?.length === 1 });
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async ({ files }) => {
+      const file = files[0];
+      const active = navigator.userActivation?.isActive;
+      if (window.qrShareMode === 'cancel') throw new DOMException('Cancelled', 'AbortError');
+      if (window.qrShareMode === 'error') throw new DOMException('Unavailable', 'NotAllowedError');
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const view = new DataView(bytes.buffer);
+      window.qrShares.push({ name:file.name, type:file.type, signature:Array.from(bytes.slice(0,8)), width:view.getUint32(16), height:view.getUint32(20), active });
+    } });
+  });
+  await setup(page);
+  await page.goto('/seller', { waitUntil:'domcontentloaded' });
+  await page.getByRole('navigation', {name:'Navigation vendeur mobile'}).getByRole('link', {name:'Plus'}).click();
+  await page.getByRole('button', {name:/QR code boutique/}).click();
+  const dialog = page.getByRole('dialog', {name:'Code QR de la boutique'});
+  const card = dialog.getByRole('button', {name:'Télécharger la carte (PNG)'});
+  const code = dialog.getByRole('button', {name:'Télécharger le code QR'});
+  await card.click();
+  await expect.poll(() => page.evaluate(() => window.qrShares.length)).toBe(1);
+  await code.click();
+  await expect.poll(() => page.evaluate(() => window.qrShares.length)).toBe(2);
+  const [cardFile, qrFile] = await page.evaluate(() => window.qrShares);
+  const signature = [137,80,78,71,13,10,26,10];
+  expect(cardFile).toMatchObject({name:'hdmarket-boutique-de-test-carte.png',type:'image/png',signature,width:1240,height:1748,active:true});
+  expect(qrFile).toMatchObject({name:'hdmarket-boutique-de-test-qr.png',type:'image/png',signature,active:true});
+  expect(qrFile.width).toBe(qrFile.height);
+  await page.evaluate(() => { window.qrShareMode = 'unsupported'; });
+  await code.click();
+  await expect(dialog.getByText(/Appuyez longuement/)).toBeVisible();
+  await expect(dialog.getByRole('img', {name:'Code QR de Boutique de test'})).toHaveClass(/allow-text-select/);
+  await page.evaluate(() => { window.qrShareMode = 'error'; });
+  await card.click();
+  await expect(dialog.getByRole('img', {name:'Carte QR imprimable de Boutique de test'})).toBeVisible();
+  await expect(dialog.getByText(/Appuyez longuement/)).toBeVisible();
+  await page.evaluate(() => { window.qrShareMode = 'cancel'; });
+  await code.click();
+  await expect(dialog.getByText(/Appuyez longuement/)).toHaveCount(0);
+  await dialog.getByRole('button', {name:'Afficher le QR seul'}).click();
+  await expect(dialog.getByRole('img', {name:'Code QR de Boutique de test'})).toBeVisible();
+});
+
+test('warm seller tabs preserve listings and filters, reuse summaries and refresh without blanking the list', async ({ page }) => {
+  await page.setViewportSize({ width:390,height:844 });
+  await setup(page);
+  let products = listings;
+  let listingReads = 0, summaryReads = 0, overviewReads = 0, orderReads = 0;
+  let holdRefresh = null, releaseRefresh, failRefresh = false;
+  await page.route(/\/api\/products(?:\?.*)?$/, async route => {
+    listingReads++;
+    if (holdRefresh) await holdRefresh;
+    if (failRefresh) return route.fulfill({status:422,json:{message:'Données indisponibles'}});
+    return route.fulfill({json:products});
+  });
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/orders/seller/summary')) summaryReads++;
+    if (path.endsWith('/seller-analytics-v2/overview')) overviewReads++;
+    if (path.endsWith('/orders/seller')) orderReads++;
+  });
+  await page.goto('/seller',{waitUntil:'domcontentloaded'});
+  const nav = page.getByRole('navigation',{name:'Navigation vendeur mobile'});
+  await expect(page.getByText('7 actions',{exact:true})).toBeVisible();
+  await nav.getByRole('link',{name:'Annonces'}).click();
+  await expect(page.getByRole('heading',{name:'Fixture pending 2'})).toBeVisible();
+  await page.getByRole('button',{name:'En attente 3',exact:true}).click();
+  const search = page.getByPlaceholder('Rechercher une annonce');
+  await search.fill('Fixture pending 2');
+  await expect(page.getByRole('heading',{name:'Fixture pending 3'})).toHaveCount(0);
+  await nav.getByRole('link',{name:'Commandes'}).click();
+  await expect(page.getByRole('heading',{name:'Commandes',exact:true})).toBeVisible();
+  await expect(page.getByLabel('Chargement initial des commandes')).toHaveCount(0);
+  await nav.getByRole('link',{name:'Croissance'}).click();
+  await expect(page.getByText(/249[\s\u00a0]000/)).toBeVisible();
+  const before = {listingReads,summaryReads,overviewReads,orderReads};
+  // Fail the test even if a skeleton only flashes for a single DOM mutation.
+  await page.evaluate(() => {
+    window.initialSellerLoads = 0;
+    const observer = new MutationObserver(() => {
+      if (document.querySelector('[aria-label="Chargement initial des annonces"],[aria-label="Chargement initial des commandes"]')) window.initialSellerLoads++;
+    });
+    observer.observe(document.body,{subtree:true,childList:true});
+  });
+  await nav.getByRole('link',{name:'Plus'}).click();
+  await nav.getByRole('link',{name:'Accueil'}).click();
+  await expect(page.getByText('7 actions',{exact:true})).toBeVisible();
+  await nav.getByRole('link',{name:'Annonces'}).click();
+  await expect(search).toHaveValue('Fixture pending 2');
+  await expect(page.getByRole('heading',{name:'Fixture pending 2'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Fixture pending 3'})).toHaveCount(0);
+  await nav.getByRole('link',{name:'Commandes'}).click();
+  await expect(page.getByRole('heading',{name:'Commandes',exact:true})).toBeVisible();
+  await nav.getByRole('link',{name:'Croissance'}).click();
+  await expect(page.getByText(/249[\s\u00a0]000/)).toBeVisible();
+  expect({listingReads,summaryReads,overviewReads,orderReads}).toEqual(before);
+  expect(await page.evaluate(() => window.initialSellerLoads)).toBe(0);
+
+  await nav.getByRole('link',{name:'Annonces'}).click();
+  holdRefresh = new Promise(resolve => { releaseRefresh = resolve; });
+  await page.getByRole('button',{name:'Actualiser',exact:true}).click();
+  await expect.poll(() => listingReads).toBe(before.listingReads + 1);
+  await expect(page.getByRole('heading',{name:'Fixture pending 2'})).toBeVisible();
+  await nav.getByRole('link',{name:'Plus'}).click();
+  await nav.getByRole('link',{name:'Annonces'}).click();
+  await expect(page.getByRole('heading',{name:'Fixture pending 2'})).toBeVisible();
+  products = listings.map(p => p.title === 'Fixture pending 2' ? {...p,title:'Fixture pending 2 modifiée'} : p);
+  releaseRefresh();
+  holdRefresh = null;
+  await expect(page.getByRole('heading',{name:'Fixture pending 2 modifiée'})).toBeVisible();
+  expect(await page.evaluate(() => window.initialSellerLoads)).toBe(0);
+  failRefresh = true;
+  await page.getByRole('button',{name:'Actualiser',exact:true}).click();
+  await expect(page.getByText('Actualisation indisponible. Dernières annonces connues affichées.')).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Fixture pending 2 modifiée'})).toBeVisible();
+  await nav.getByRole('link',{name:'Plus'}).click();
+  await nav.getByRole('link',{name:'Annonces'}).click();
+  await expect(page.getByRole('heading',{name:'Fixture pending 2 modifiée'})).toBeVisible();
+  expect(await page.evaluate(() => window.initialSellerLoads)).toBe(0);
+});
+
+test('seller tab switches restore the previous listing scroll and exact order filter', async ({ page }) => {
+  await page.setViewportSize({width:390,height:844});
+  await setup(page);
+  const tallCatalog = Array.from({length:42}, (_,i) => ({
+    ...listings[0], _id:String(i+1).padStart(24,'0'), title:'Article catalogue '+(i+1)
+  }));
+  await page.route(/\/api\/products(?:\?.*)?$/, route => route.fulfill({json:tallCatalog}));
+  await page.goto('/seller/products',{waitUntil:'domcontentloaded'});
+  const nav = page.getByRole('navigation',{name:'Navigation vendeur mobile'});
+  await expect(page.getByRole('heading',{name:'Article catalogue 1',exact:true})).toBeVisible();
+  await page.evaluate(() => window.scrollTo({top:700,behavior:'instant'}));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(600);
+  const y = await page.evaluate(() => window.scrollY);
+  await nav.getByRole('link',{name:'Plus'}).click();
+  await nav.getByRole('link',{name:'Annonces'}).click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y);
+  await nav.getByRole('link',{name:'Commandes'}).click();
+  await page.locator('a[href="/seller/orders/prepare"]').first().click();
+  await expect(page).toHaveURL(/\/seller\/orders\/prepare$/);
+  await nav.getByRole('link',{name:'Croissance'}).click();
+  await nav.getByRole('link',{name:'Commandes'}).click();
+  await expect(page).toHaveURL(/\/seller\/orders\/prepare$/);
+  await expect(page.getByLabel('Chargement initial des commandes')).toHaveCount(0);
+});

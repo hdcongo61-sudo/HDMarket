@@ -2,7 +2,7 @@ import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } 
 import { Link, useSearchParams } from 'react-router-dom';
 import { formatPriceWithStoredSettings } from "../utils/priceFormatter";
 import { ArrowDownIcon, ArrowDownTrayIcon, ArrowLeftIcon, ArrowPathIcon, ArrowRightIcon, ArrowTrendingUpIcon, ArrowUpIcon, ArrowsUpDownIcon, BoltIcon, CalendarDaysIcon, CalendarIcon, ChartBarIcon, CheckCircleIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, CubeIcon, DocumentTextIcon, ExclamationCircleIcon, ExclamationTriangleIcon, EyeIcon, FunnelIcon, ListBulletIcon, MagnifyingGlassIcon, PencilIcon, PhotoIcon, PlusIcon, PowerIcon, ShareIcon, ShieldCheckIcon, SparklesIcon, Square2StackIcon, Squares2X2Icon, StopIcon, TrashIcon, XCircleIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import api, { isApiCanceledError } from '../services/api';
+import api from '../services/api';
 import { useToast } from '../context/ToastContext';
 import AuthContext from '../context/AuthContext';
 import PaymentForm from '../components/PaymentForm';
@@ -19,9 +19,12 @@ import PreviewableImage from '../components/media/PreviewableImage';
 import { appConfirm } from '../utils/appDialog';
 import { readSellerListingStatus } from '../utils/sellerWorkspace';
 import { useAppSettings } from '../context/AppSettingsContext';
+import useSellerResource from '../components/seller/useSellerResource';
+import useSellerTabState from '../components/seller/useSellerTabState';
 
 const ITEMS_PER_PAGE = 12;
 const MOBILE_ITEMS_BATCH = 12;
+const EMPTY_LISTINGS = [];
 const RECENT_CREATE_HIGHLIGHT_MS = 12000;
 
 const STATUS_LABELS = {
@@ -99,10 +102,15 @@ export default function UserDashboard() {
   // new, off-by-default subsystem (see backend/scripts/seedSocialCommerceFeatureFlags.js).
   const socialCommerceEnabled = isFeatureEnabled('social_commerce', { defaultValue: false });
   const [shareProduct, setShareProduct] = useState(null);
-  const [items, setItems] = useState([]);
+  const listingsRequest = useSellerResource('/products');
+  const items = listingsRequest.data ?? EMPTY_LISTINGS;
+  const setItems = listingsRequest.setData;
   const mobileLoadMoreRef = useRef(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const loading = listingsRequest.loading;
+  const refreshing = listingsRequest.refreshing;
+  const error = listingsRequest.error
+    ? (listingsRequest.data ? 'Actualisation indisponible. Dernières annonces connues affichées.' : 'Impossible de charger vos annonces. Réessayez.')
+    : '';
   const [isProductModalOpen, setProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -114,9 +122,9 @@ export default function UserDashboard() {
     remaining.delete('create');
     setSearchParams(remaining, { replace: true });
   }, [searchParams, sellingEnabled, setSearchParams]);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [mobileVisibleCount, setMobileVisibleCount] = useState(MOBILE_ITEMS_BATCH);
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [currentPage, setCurrentPage] = useSellerTabState('products.currentPage', 1);
+  const [mobileVisibleCount, setMobileVisibleCount] = useSellerTabState('products.mobileVisibleCount', MOBILE_ITEMS_BATCH);
+  const [statusFilter, setStatusFilter] = useSellerTabState('products.statusFilter', 'all');
   // Reminder: ProductForm auto-saves an unpublished new-listing draft in
   // localStorage — surface it here so the user finishes what they started.
   const [pendingDraft, setPendingDraft] = useState(null);
@@ -171,14 +179,14 @@ export default function UserDashboard() {
   const [selectionMode, setSelectionMode] = useState('multiple'); // 'single' or 'multiple'
   
   // Advanced search & filtering states
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchDraft, setSearchDraft] = useState('');
-  const [selectedCategories, setSelectedCategories] = useState([]);
-  const [priceMin, setPriceMin] = useState('');
-  const [priceMax, setPriceMax] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
-  const [selectedStatuses, setSelectedStatuses] = useState([]);
+  const [searchQuery, setSearchQuery] = useSellerTabState('products.searchQuery', '');
+  const [searchDraft, setSearchDraft] = useSellerTabState('products.searchDraft', '');
+  const [selectedCategories, setSelectedCategories] = useSellerTabState('products.selectedCategories', []);
+  const [priceMin, setPriceMin] = useSellerTabState('products.priceMin', '');
+  const [priceMax, setPriceMax] = useSellerTabState('products.priceMax', '');
+  const [dateFrom, setDateFrom] = useSellerTabState('products.dateFrom', '');
+  const [dateTo, setDateTo] = useSellerTabState('products.dateTo', '');
+  const [selectedStatuses, setSelectedStatuses] = useSellerTabState('products.selectedStatuses', []);
   // Deep links from the seller dashboard select precisely the same status as
   // the KPI. Consume the intent once without creating a history entry.
   useEffect(() => {
@@ -190,14 +198,14 @@ export default function UserDashboard() {
     remaining.delete('status');
     setSearchParams(remaining, { replace: true });
   }, [searchParams, setSearchParams]);
-  const [boostedFilter, setBoostedFilter] = useState('all'); // 'all', 'boosted', 'non-boosted'
-  const [installmentFilter, setInstallmentFilter] = useState('all'); // 'all', 'enabled', 'disabled'
-  const [sortBy, setSortBy] = useState('date-desc'); // 'date-desc', 'date-asc', 'price-desc', 'price-asc', 'title-asc', 'title-desc', 'status-asc'
+  const [boostedFilter, setBoostedFilter] = useSellerTabState('products.boostedFilter', 'all'); // 'all', 'boosted', 'non-boosted'
+  const [installmentFilter, setInstallmentFilter] = useSellerTabState('products.installmentFilter', 'all'); // 'all', 'enabled', 'disabled'
+  const [sortBy, setSortBy] = useSellerTabState('products.sortBy', 'date-desc'); // 'date-desc', 'date-asc', 'price-desc', 'price-asc', 'title-asc', 'title-desc', 'status-asc'
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [savedFilters, setSavedFilters] = useState([]);
   const [filterName, setFilterName] = useState('');
   const [analyticsProduct, setAnalyticsProduct] = useState(null);
-  const [viewMode, setViewMode] = useState('list'); // 'grid' or 'list'
+  const [viewMode, setViewMode] = useSellerTabState('products.viewMode', 'list'); // 'grid' or 'list'
   const [recentlyCreatedProductId, setRecentlyCreatedProductId] = useState('');
   const [assistantAssignment, setAssistantAssignment] = useState(null);
   const [assistantInvites, setAssistantInvites] = useState([]);
@@ -236,31 +244,11 @@ export default function UserDashboard() {
     };
   }, [isShopUser, user]);
 
-  const load = async (options = {}) => {
-    const silent = Boolean(options?.silent);
-    if (!silent) {
-      setLoading(true);
-    }
-    setError('');
-    try {
-      const { data } = await api.get('/products');
-      setItems(Array.isArray(data) ? data : []);
-      if (!silent) {
-        setCurrentPage(1);
-      }
-    } catch (e) {
-      if (isApiCanceledError(e) && !e.isTimeout) return;
-      setError(e.response?.data?.message || e.message || 'Impossible de charger vos annonces.');
-      showToast(e.response?.data?.message || e.message || 'Erreur de chargement', { variant: 'error' });
-    } finally {
-      if (!silent) {
-        setLoading(false);
-      }
-    }
+  const load = async () => {
+    // Retain the current page, filters and cached rows during refresh.
+    await listingsRequest.refresh();
   };
-
   useEffect(() => {
-    load();
     loadSavedFilters();
   }, [isShopUser]);
 
@@ -414,7 +402,12 @@ export default function UserDashboard() {
   const updateStatus = async (id, action) => {
     setUpdatingId(id);
     try {
-      await api.patch(`/products/${id}/${action}`);
+      const { data: updated } = await api.patch(`/products/${id}/${action}`);
+      if (getProductId(updated) === String(id) && updated.status) {
+        setItems(previous => Array.isArray(previous) ? previous.map(item =>
+          getProductId(item) === String(id) ? { ...item, ...updated } : item
+        ) : previous);
+      }
       await load();
       showToast(
         action === 'disable' ? 'Annonce désactivée avec succès.' : 'Annonce réactivée avec succès.',
@@ -637,27 +630,25 @@ export default function UserDashboard() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const filterKey = JSON.stringify([statusFilter, searchQuery, selectedCategories, priceMin, priceMax,
+    dateFrom, dateTo, selectedStatuses, boostedFilter, installmentFilter, sortBy]);
+  const previousFilterKey = useRef(filterKey);
   useEffect(() => {
+    if (previousFilterKey.current === filterKey) return;
+    previousFilterKey.current = filterKey;
     setCurrentPage(1);
     setMobileVisibleCount(MOBILE_ITEMS_BATCH);
-    setSelectedProducts(new Set()); // Clear selection when filter changes
-  }, [
-    statusFilter,
-    searchQuery,
-    selectedCategories,
-    priceMin,
-    priceMax,
-    dateFrom,
-    dateTo,
-    selectedStatuses,
-    boostedFilter,
-    installmentFilter,
-    sortBy
-  ]);
-
+    setSelectedProducts(new Set());
+  }, [filterKey]);
+  const previousMobile = useRef(isMobile);
   useEffect(() => {
+    if (previousMobile.current === isMobile) return;
+    previousMobile.current = isMobile;
     setMobileVisibleCount(MOBILE_ITEMS_BATCH);
   }, [isMobile]);
+  useEffect(() => {
+    if (!loading && listingsRequest.data && currentPage > totalPages) setCurrentPage(totalPages);
+  }, [currentPage, totalPages, loading, listingsRequest.data]);
 
   useEffect(() => {
     if (!isMobile || !hasMoreMobileItems) return undefined;
@@ -910,7 +901,7 @@ export default function UserDashboard() {
 
   if (loading && items.length === 0) {
     return (
-      <div className="min-h-screen bg-[#f5f2ee] dark:bg-neutral-950">
+      <div aria-label="Chargement initial des annonces" className="min-h-screen bg-[#f5f2ee] dark:bg-neutral-950">
         {/* Skeleton header */}
         <div className="bg-white border-b border-gray-100 px-4 py-3">
           <div className="flex items-center justify-between">
@@ -959,14 +950,14 @@ export default function UserDashboard() {
             <p className="mt-1 text-sm leading-tight text-[#77716b] dark:text-neutral-400">
               {stats.total > 0
                 ? `${stats.total} annonce${stats.total > 1 ? 's' : ''} · ${stats.approved} active${stats.approved > 1 ? 's' : ''}`
-                : 'Aucune annonce pour l\'instant'}
+                : error && !listingsRequest.data ? 'Annonces indisponibles' : 'Aucune annonce pour l\'instant'}
             </p>
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">
-            <button type="button" onClick={load} disabled={loading}
+            <button type="button" onClick={load} disabled={refreshing}
               className="flex h-11 w-11 items-center justify-center rounded-full border border-[#e2dcd2] bg-white text-[#6b6459] active:scale-95 transition-transform disabled:opacity-50 dark:bg-neutral-800 dark:text-neutral-300"
               aria-label="Actualiser">
-              <ArrowPathIcon className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              <ArrowPathIcon className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
             </button>
             {sellingEnabled ? (
               <button type="button"
@@ -1315,7 +1306,7 @@ export default function UserDashboard() {
         )}
 
         {/* ── EMPTY STATE ── */}
-        {!loading && items.length === 0 && (
+        {!loading && listingsRequest.data && items.length === 0 && (
           <div className="bg-white px-8 py-16 text-center">
             <div className="mx-auto w-16 h-16 rounded-full bg-[#fff0e4] flex items-center justify-center mb-4">
               <CubeIcon className="w-8 h-8 text-[#e85d00]" />

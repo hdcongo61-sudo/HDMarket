@@ -1,6 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import api from '../services/api';
 import { orderQueryKeys } from './useOrderQueryKeys';
+import { useSellerScope, sellerReadConfig } from '../components/seller/useSellerResource';
 import useNetworkProfile from './useNetworkProfile';
 import { isOrderGroupKey } from '../utils/orderStatusEngine';
 
@@ -42,18 +43,13 @@ const normalizeOrdersListPayload = (payload, fallbackPage = 1) => {
   };
 };
 
-export const useSellerOrdersListQuery = ({
-  limit = 10,
-  status = 'all',
-  enabled = true
-} = {}) => {
-  const { rapid3GActive } = useNetworkProfile();
-
-  return useInfiniteQuery({
-    queryKey: orderQueryKeys.list('seller', { limit, status, mode: 'infinite' }),
+export const SELLER_ORDERS_PAGE_SIZE = 6;
+export function sellerOrdersListOptions(scope, { limit = SELLER_ORDERS_PAGE_SIZE, status = 'all', enabled = true, rapid3GActive = false } = {}) {
+  return {
+    queryKey: orderQueryKeys.list('seller', { limit, status, mode: 'infinite', sellerScope: scope.key }),
     initialPageParam: '',
-    enabled: Boolean(enabled),
-    queryFn: async ({ pageParam = '' }) => {
+    enabled: Boolean(enabled && scope.id && scope.token),
+    queryFn: async ({ pageParam = '', signal }) => {
       const cursor = String(pageParam || '');
       const params = { limit, cursorMode: '1' };
       if (cursor) params.cursor = cursor;
@@ -65,17 +61,17 @@ export const useSellerOrdersListQuery = ({
         }
       }
       const { data } = await api.get('/orders/seller', {
-        params,
-        skipCache: true,
-        headers: { 'x-skip-cache': '1' }
+        ...sellerReadConfig(scope, signal), params
       });
       return normalizeOrdersListPayload(data, 1);
     },
     staleTime: rapid3GActive ? 45_000 : 20_000,
+    gcTime: 5 * 60_000,
+    meta: { silentGlobalError: true },
     getNextPageParam: (lastPage) => {
       return lastPage?.nextCursor || undefined;
     },
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true,
     refetchInterval: (query) => {
       const pages = Array.isArray(query?.state?.data?.pages) ? query.state.data.pages : [];
       const items = pages.flatMap((page) => (Array.isArray(page?.items) ? page.items : []));
@@ -85,7 +81,13 @@ export const useSellerOrdersListQuery = ({
         ? rapid3GActive ? 60_000 : 30_000
         : false;
     }
-  });
+  };
+}
+
+export const useSellerOrdersListQuery = (options = {}) => {
+  const scope = useSellerScope();
+  const { rapid3GActive } = useNetworkProfile();
+  return useInfiniteQuery(sellerOrdersListOptions(scope, { ...options, rapid3GActive }));
 };
 
 export default useSellerOrdersListQuery;

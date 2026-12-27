@@ -820,7 +820,10 @@ api.interceptors.request.use(async (config) => {
     config.__abortController = controller;
     const timeoutMs = Math.max(1000, Number(config.timeout || API_TIMEOUT_MS || 8000));
     config.__abortTimer = setTimeout(() => controller.abort('REQUEST_ABORT_TIMEOUT'), timeoutMs + 100);
-    pendingRequestControllers.set(config.__requestKey, controller);
+    pendingRequestControllers.set(config.__requestKey, {
+      controller,
+      keepOnNavigation: config.keepOnNavigation === true && String(config.method || 'get').toLowerCase() === 'get'
+    });
   }
   const token = await storage.get('qm_token');
   if (typeof config.matchesAuthSession === 'function' && !config.matchesAuthSession(token)) {
@@ -1034,9 +1037,11 @@ api.request = function requestWithDedup(configOrUrl, maybeConfig) {
 };
 
 export const abortPendingRequests = (reason = 'REQUEST_ABORT_MANUAL') => {
-  const controllers = Array.from(pendingRequestControllers.values());
-  pendingRequestControllers.clear();
-  controllers.forEach((controller) => {
+  const controllers = Array.from(pendingRequestControllers.entries()).filter(([, entry]) =>
+    reason !== 'REQUEST_ABORT_NAVIGATION' || !entry.keepOnNavigation
+  );
+  controllers.forEach(([key, { controller }]) => {
+    pendingRequestControllers.delete(key);
     try {
       controller.abort(reason);
     } catch {

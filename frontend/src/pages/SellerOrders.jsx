@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useRef, useState, useMemo } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useMemo } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeftIcon, ArrowPathIcon, ArrowTrendingUpIcon, BuildingStorefrontIcon, CalendarIcon, ChatBubbleLeftIcon, CheckCircleIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, ClipboardDocumentListIcon, ClockIcon, CreditCardIcon, CubeIcon, CurrencyDollarIcon, EllipsisHorizontalIcon, EnvelopeIcon, ExclamationCircleIcon, InformationCircleIcon, MapPinIcon, PhoneIcon, ReceiptPercentIcon, ShieldCheckIcon, SparklesIcon, TruckIcon, UserIcon, XMarkIcon } from '@heroicons/react/24/outline';
@@ -38,7 +38,8 @@ import {
 } from '../utils/orderStatusEngine';
 import useReliableMutation from '../hooks/useReliableMutation';
 import useOrderRealtimeSync from '../hooks/useOrderRealtimeSync';
-import useSellerOrdersListQuery from '../hooks/useSellerOrdersListQuery';
+import useSellerOrdersListQuery, { SELLER_ORDERS_PAGE_SIZE } from '../hooks/useSellerOrdersListQuery';
+import useSellerResource from '../components/seller/useSellerResource';
 import { orderQueryKeys } from '../hooks/useOrderQueryKeys';
 import useNetworkProfile from '../hooks/useNetworkProfile';
 import { createIdempotencyKey } from '../utils/idempotency';
@@ -130,7 +131,7 @@ const STATUS_TABS = ORDER_FILTER_GROUPS.seller.map((tab) => ({
   icon: SELLER_TAB_ICONS[tab.key] || ClipboardDocumentListIcon
 }));
 
-const PAGE_SIZE = 6;
+const PAGE_SIZE = SELLER_ORDERS_PAGE_SIZE;
 const TERMINAL_ORDER_STATUSES = new Set([
   'delivered',
   'picked_up_confirmed',
@@ -1078,11 +1079,19 @@ export default function SellerOrders() {
   const loadMoreRef = useRef(null);
   const externalLinkProps = useDesktopExternalLink();
   const isMobile = useIsMobile(768);
-  const [assistantShop, setAssistantShop] = useState(null);
+  const assistantRequest = useSellerResource('/shops/me/assistant-shop', { enabled: Boolean(user?._id) });
+  const assignedShop = assistantRequest.data?.data?.shop;
+  const assistantShop = assignedShop ? { _id: assignedShop._id, shopName: assignedShop.shopName || assignedShop.name } : null;
   const userScopeId = useMemo(() => String(user?._id || user?.id || '').trim(), [user?._id, user?.id]);
-  const [orders, setOrders] = useState([]);
-  const [page, setPage] = useState(1);
-  const [meta, setMeta] = useState({ total: 0, totalPages: 1 });
+  const { status: statusParam } = useParams();
+  const navigate = useNavigate();
+  const activeStatus = normalizeStatusFilter(statusParam);
+  const sellerOrdersListQuery = useSellerOrdersListQuery({ limit: PAGE_SIZE, status: activeStatus, enabled: Boolean(userScopeId) });
+  const deniedOrders = [401, 403].includes(Number(sellerOrdersListQuery.error?.response?.status));
+  const visibleQueryData = deniedOrders ? undefined : sellerOrdersListQuery.data;
+  const pages = visibleQueryData?.pages || [];
+  const [orders, setOrders] = useState(() => dedupeOrders(pages.flatMap(entry => entry?.items || [])));
+  const [meta, setMeta] = useState(() => ({ total: Number(pages.at(-1)?.total ?? orders.length), totalPages: Math.max(1, Number(pages.at(-1)?.totalPages || 1)) }));
   const [statusUpdatingId, setStatusUpdatingId] = useState('');
   const [statusUpdateError, setStatusUpdateError] = useState({ id: '', message: '', tone: 'error' });
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
@@ -1094,50 +1103,22 @@ export default function SellerOrders() {
   const [cancelReason, setCancelReason] = useState('');
   const [queuedStatusActionCount, setQueuedStatusActionCount] = useState(0);
   const [statusQueueSyncing, setStatusQueueSyncing] = useState(false);
-  const [stats, setStats] = useState({ total: 0, totalAmount: 0, byStatus: {}, byGroup: {} });
-  const [statsLoading, setStatsLoading] = useState(true);
-  const [statsAvailable, setStatsAvailable] = useState(false);
-  const [installmentAnalytics, setInstallmentAnalytics] = useState({
-    totalInstallmentSales: 0,
-    revenueInProgress: 0,
-    collectedAmount: 0,
-    riskExposure: 0,
-    overdueOrders: 0,
-    completedOrders: 0
-  });
-  const [installmentAnalyticsLoading, setInstallmentAnalyticsLoading] = useState(false);
+  const summaryRequest = useSellerResource('/orders/seller/summary');
+  const [stats, setStats] = useState(() => summaryRequest.data ? normalizeOrderSummaryStats(summaryRequest.data, 'seller') : { total: 0, totalAmount: 0, byStatus: {}, byGroup: {} });
+  const statsLoading = summaryRequest.refreshing;
+  const statsAvailable = Boolean(summaryRequest.data);
+  const analyticsRequest = useSellerResource('/orders/seller/installment/analytics');
+  const analyticsData = analyticsRequest.data;
+  const installmentAnalytics = useMemo(() => ({
+    totalInstallmentSales: Number(analyticsData?.totalInstallmentSales || 0),
+    revenueInProgress: Number(analyticsData?.revenueInProgress || 0),
+    collectedAmount: Number(analyticsData?.collectedAmount || 0),
+    riskExposure: Number(analyticsData?.riskExposure || 0),
+    overdueOrders: Number(analyticsData?.overdueOrders || 0),
+    completedOrders: Number(analyticsData?.completedOrders || 0)
+  }), [analyticsData]);
+  const installmentAnalyticsLoading = analyticsRequest.loading;
   const [orderUnreadCounts, setOrderUnreadCounts] = useState({});
-  const { status: statusParam } = useParams();
-  const navigate = useNavigate();
-  const [activeStatus, setActiveStatus] = useState(() => normalizeStatusFilter(statusParam));
-  const previousActiveStatusRef = useRef(activeStatus);
-  const [initialLoadingDone, setInitialLoadingDone] = useState(false);
-
-  useEffect(() => {
-    const normalizedStatus = normalizeStatusFilter(statusParam);
-    setActiveStatus((currentStatus) =>
-      currentStatus === normalizedStatus ? currentStatus : normalizedStatus
-    );
-    setPage(1);
-  }, [statusParam]);
-
-  // Check if user is a shop assistant
-  useEffect(() => {
-    if (!user?._id) return;
-    api.get('/shops/me/assistant-shop')
-      .then(({ data }) => {
-        if (data?.data?.shop) {
-          setAssistantShop({ _id: data.data.shop._id, shopName: data.data.shop.shopName || data.data.shop.name });
-        }
-      })
-      .catch(() => setAssistantShop(null));
-  }, [user?._id]);
-
-  const sellerOrdersListQuery = useSellerOrdersListQuery({
-    limit: PAGE_SIZE,
-    status: activeStatus,
-    enabled: Boolean(user?._id || user?.id)
-  });
 
   const bumpStatusCounters = useCallback((previousStatus, nextStatus) => {
     const prev = String(previousStatus || '').trim();
@@ -1266,54 +1247,20 @@ export default function SellerOrders() {
     );
   };
 
-  const loadOrderStats = useCallback(async ({ silent = false } = {}) => {
-    if (!silent) setStatsLoading(true);
-    try {
-      const { data } = await api.get('/orders/seller/summary', {
-        skipCache: true,
-        headers: { 'x-skip-cache': '1' }
-      });
-      if (!data || typeof data.byStatus !== 'object' || data.byStatus === null) throw new Error('Résumé indisponible');
-      setStats(normalizeOrderSummaryStats(data, 'seller'));
-      setStatsAvailable(true);
-    } catch (err) {
-      setStatsAvailable(false);
-      console.error('Error loading stats:', err);
-    } finally {
-      if (!silent) setStatsLoading(false);
-    }
-  }, []);
-
-  const { pullDistance, refreshing, bind } = usePullToRefresh(refreshOrders, {
-    enabled: isMobile
-  });
-
-  useEffect(() => {
-    if (!sellerOrdersListQuery.data) return;
-    const pages = Array.isArray(sellerOrdersListQuery.data.pages) ? sellerOrdersListQuery.data.pages : [];
-    const items = dedupeOrders(
-      pages.flatMap((entry) => (Array.isArray(entry?.items) ? entry.items : []))
-    );
-    const lastPage = pages[pages.length - 1] || {};
+  const loadOrderStats = summaryRequest.refresh;
+  useLayoutEffect(() => {
+    setStats(summaryRequest.data ? normalizeOrderSummaryStats(summaryRequest.data, 'seller') : { total: 0, totalAmount: 0, byStatus: {}, byGroup: {} });
+  }, [summaryRequest.data]);
+  const { pullDistance, refreshing, bind } = usePullToRefresh(refreshOrders, { enabled: isMobile });
+  // Read cached pages synchronously on entry; when a filter changes, sync the
+  // exact filter's cache before paint. Never show the previous filter's orders.
+  useLayoutEffect(() => {
+    const currentPages = visibleQueryData?.pages || [];
+    const items = dedupeOrders(currentPages.flatMap(entry => Array.isArray(entry?.items) ? entry.items : []));
+    const lastPage = currentPages.at(-1) || {};
     setOrders(items);
-    setMeta({
-      total: Number(lastPage.total || items.length),
-      totalPages: Math.max(1, Number(lastPage.totalPages || 1))
-    });
-    setPage(Math.max(1, Number(lastPage.page || pages.length || 1)));
-    if (!initialLoadingDone) {
-      setInitialLoadingDone(true);
-    }
-  }, [initialLoadingDone, sellerOrdersListQuery.data]);
-
-  useEffect(() => {
-    if (previousActiveStatusRef.current === activeStatus) return;
-    previousActiveStatusRef.current = activeStatus;
-    setOrders([]);
-    setMeta({ total: 0, totalPages: 1 });
-    setPage(1);
-    setInitialLoadingDone(false);
-  }, [activeStatus]);
+    setMeta({ total: Number(lastPage.total ?? items.length), totalPages: Math.max(1, Number(lastPage.totalPages || 1)) });
+  }, [activeStatus, visibleQueryData]);
 
   useEffect(() => {
     const node = loadMoreRef.current;
@@ -1454,45 +1401,6 @@ export default function SellerOrders() {
     return () =>
       window.removeEventListener('hdmarket:orders-status-updated', onStatusUpdated);
   }, [activeStatus, bumpStatusCounters, orders]);
-
-  useEffect(() => {
-    loadOrderStats();
-  }, [loadOrderStats]);
-
-  useEffect(() => {
-    const refreshStats = () => loadOrderStats({ silent: true });
-    window.addEventListener('hdmarket:orders-refresh', refreshStats);
-    return () => {
-      window.removeEventListener('hdmarket:orders-refresh', refreshStats);
-    };
-  }, [loadOrderStats]);
-
-  useEffect(() => {
-    let active = true;
-    const loadInstallmentAnalytics = async () => {
-      setInstallmentAnalyticsLoading(true);
-      try {
-        const { data } = await api.get('/orders/seller/installment/analytics');
-        if (!active) return;
-        setInstallmentAnalytics({
-          totalInstallmentSales: Number(data?.totalInstallmentSales || 0),
-          revenueInProgress: Number(data?.revenueInProgress || 0),
-          collectedAmount: Number(data?.collectedAmount || 0),
-          riskExposure: Number(data?.riskExposure || 0),
-          overdueOrders: Number(data?.overdueOrders || 0),
-          completedOrders: Number(data?.completedOrders || 0)
-        });
-      } catch (err) {
-        console.error('Error loading installment analytics:', err);
-      } finally {
-        if (active) setInstallmentAnalyticsLoading(false);
-      }
-    };
-    loadInstallmentAnalytics();
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const loadUnreadCounts = async (orderIds) => {
     if (!orderIds || orderIds.length === 0 || !user?._id) return {};
@@ -1794,15 +1702,15 @@ export default function SellerOrders() {
       : [])
   ];
 
-  const loading = !initialLoadingDone && sellerOrdersListQuery.isLoading && orders.length === 0;
+  const loading = sellerOrdersListQuery.isPending && !sellerOrdersListQuery.isPaused && !sellerOrdersListQuery.data;
   const error =
     sellerOrdersListQuery.error?.response?.data?.message ||
     sellerOrdersListQuery.error?.message ||
-    '';
+    (sellerOrdersListQuery.isPaused ? 'Connexion indisponible. Réessayez lorsque vous serez connecté.' : '');
 
-  if (loading && orders.length === 0) {
+  if (loading) {
     return (
-      <div className="hd-order-flow min-h-screen bg-[#f6f3ee] dark:bg-neutral-950">
+      <div aria-label="Chargement initial des commandes" className="hd-order-flow min-h-screen bg-[#f6f3ee] dark:bg-neutral-950">
         <header className="mx-auto max-w-6xl px-4 pt-4 sm:px-6"><h1 className="text-[27px] font-black tracking-tight">Commandes</h1><p className="text-sm text-neutral-500">Chargement…</p></header>
         <div className="mx-auto max-w-6xl px-4 py-6">
           <OrderListSkeleton items={5} />
@@ -1827,7 +1735,7 @@ export default function SellerOrders() {
       <header className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 pb-1 pt-4 text-[#231f1b] dark:text-white sm:px-6 sm:pt-7 lg:px-8">
         <div><h1 className="text-[27px] font-black leading-tight tracking-tight sm:text-3xl">Commandes</h1>
           <p className="mt-1 text-sm text-[#77716b] dark:text-neutral-400">Suivez chaque vente jusqu’à la remise</p></div>
-        <button type="button" aria-label="Actualiser les commandes" onClick={() => { refreshOrders(); loadOrderStats(); }} className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-[#e2dcd2] bg-white dark:border-neutral-800 dark:bg-neutral-900"><ArrowPathIcon className={`h-5 w-5 ${statsLoading ? 'motion-safe:animate-spin' : ''}`} /></button>
+        <button type="button" aria-label="Actualiser les commandes" onClick={() => { refreshOrders(); loadOrderStats(); }} className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-[#e2dcd2] bg-white dark:border-neutral-800 dark:bg-neutral-900"><ArrowPathIcon className={`h-5 w-5 ${statsLoading || sellerOrdersListQuery.isFetching ? 'motion-safe:animate-spin' : ''}`} /></button>
       </header>
       <div className="mx-auto max-w-6xl px-4 py-3 sm:px-6 sm:py-5 lg:px-8">
         {(queuedStatusActionCount > 0 || statusQueueSyncing) && (
@@ -1837,6 +1745,7 @@ export default function SellerOrders() {
               : `${queuedStatusActionCount} changement${queuedStatusActionCount > 1 ? 's' : ''} de statut en attente de connexion.`}
           </div>
         )}
+        {summaryRequest.error && statsAvailable && <p role="status" className="mb-2 text-xs text-amber-700">Dernières données connues · actualisation indisponible.</p>}
         <div className="mb-3 grid grid-cols-3 gap-2.5" aria-label="Actions de commandes">
           {sellerMetrics.map(metric => <Link key={metric.key} to={`/seller/orders/${metric.key}`} aria-current={activeStatus === metric.key ? 'page' : undefined}
             className={`rounded-[14px] border px-3 py-3 text-left dark:bg-neutral-900 ${activeStatus === metric.key ? 'border-[#e85d00] bg-[#fff8f3]' : 'border-[#e2dcd2] bg-white dark:border-neutral-800'}`}>
