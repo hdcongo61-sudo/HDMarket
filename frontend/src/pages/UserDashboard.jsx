@@ -996,7 +996,7 @@ export default function UserDashboard() {
               {
                 key: 'pending',
                 label: 'À traiter',
-                value: Number(stats.pending || 0) + Number(stats.rejected || 0),
+                value: stats.pending,
                 icon: ExclamationCircleIcon,
                 iconClass: 'bg-orange-50 text-[#e85d00]',
                 activeClass: 'border-[#e85d00] ring-orange-500/5'
