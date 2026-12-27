@@ -142,7 +142,7 @@ export default function TaobaoProfileHeader({
           {isShop ? (
             <>
               <Link
-                to="/seller/products"
+                to="/seller"
                 className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-white px-4 text-xs font-black text-[#ff3d00] shadow-sm active:scale-95"
               >
                 <BuildingStorefrontIcon className="h-4 w-4" /> Espace vendeur

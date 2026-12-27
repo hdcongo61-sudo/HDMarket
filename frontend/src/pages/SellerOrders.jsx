@@ -10,7 +10,6 @@ import { buildProductPath } from '../utils/links';
 import useDesktopExternalLink from '../hooks/useDesktopExternalLink';
 import CancellationTimer from '../components/CancellationTimer';
 import OrderChat from '../components/OrderChat';
-import GlassHeader from '../components/orders/GlassHeader';
 import OrderMiniRail from '../components/orders/OrderMiniRail';
 import { motion, useReducedMotion } from 'framer-motion';
 import { riseIn } from '../utils/orderProgress';
@@ -18,7 +17,7 @@ import AnimatedOrderTimeline from '../components/orders/AnimatedOrderTimeline';
 import StatusBadge from '../components/orders/StatusBadge';
 import EscrowStatusCard from '../components/orders/EscrowStatusCard';
 import { OrderListSkeleton } from '../components/orders/OrderSkeletons';
-import { OrderCommandCenter, OrderFilterRail } from '../components/orders/OrderCommandCenter';
+import { OrderFilterRail } from '../components/orders/OrderCommandCenter';
 import SelectedAttributesList from '../components/orders/SelectedAttributesList';
 import usePullToRefresh from '../hooks/usePullToRefresh';
 import BaseModal, { ModalBody, ModalFooter, ModalHeader } from '../components/modals/BaseModal';
@@ -512,7 +511,7 @@ const SellerOrderSummaryCard = ({ order, assistantShop, index = 0, unreadCount =
   const customerName = order.customer?.name || t('orders.customer', 'Client');
   const isOwnOrder = assistantShop?._id && order.customer?._id &&
     String(order.customer._id) === String(user?._id || user?.id);
-  const compactActionLabel = /confirm/i.test(uiState.primaryAction.label)
+  const compactActionLabel = resolvePickupOrder(order) && statusBadgeKey === 'ready_for_pickup' ? 'Voir le retrait' : /confirm/i.test(uiState.primaryAction.label)
     ? 'Confirmer'
     : /expédi|livr/i.test(uiState.primaryAction.label)
       ? 'Expédier'
@@ -568,9 +567,18 @@ const SellerOrderSummaryCard = ({ order, assistantShop, index = 0, unreadCount =
           />
         </div>
         {expanded ? <span className="shrink-0 text-[15px] font-black text-neutral-950 dark:text-white">{formatCurrency(totalAmount)}</span> : (
-          <Link to={`/seller/orders/detail/${order._id}`} className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-xl bg-[#e85d00] px-3.5 text-xs font-black text-white">{compactActionLabel}</Link>
+          null
         )}
       </div>
+      {!expanded && (
+        <div className="mx-3.5 mb-2 flex items-center justify-between gap-2 border-t border-[#f1eeea] pt-2 dark:border-neutral-800">
+          <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold text-[#77716b] dark:text-neutral-400">
+            {resolvePickupOrder(order) ? <BuildingStorefrontIcon className="h-4 w-4 shrink-0" /> : <TruckIcon className="h-4 w-4 shrink-0" />}
+            {resolvePickupOrder(order) ? 'Retrait boutique' : 'Livraison'}
+          </span>
+          <Link to={`/seller/orders/detail/${order._id}`} className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-[#e85d00] px-3 text-xs font-black text-white">{compactActionLabel}</Link>
+        </div>
+      )}
       {!expanded ? (
         <OrderMiniRail
           label={uiState.nextStep}
@@ -1087,7 +1095,8 @@ export default function SellerOrders() {
   const [queuedStatusActionCount, setQueuedStatusActionCount] = useState(0);
   const [statusQueueSyncing, setStatusQueueSyncing] = useState(false);
   const [stats, setStats] = useState({ total: 0, totalAmount: 0, byStatus: {}, byGroup: {} });
-  const [statsLoading, setStatsLoading] = useState(false);
+  const [statsLoading, setStatsLoading] = useState(true);
+  const [statsAvailable, setStatsAvailable] = useState(false);
   const [installmentAnalytics, setInstallmentAnalytics] = useState({
     totalInstallmentSales: 0,
     revenueInProgress: 0,
@@ -1264,8 +1273,11 @@ export default function SellerOrders() {
         skipCache: true,
         headers: { 'x-skip-cache': '1' }
       });
+      if (!data || typeof data.byStatus !== 'object' || data.byStatus === null) throw new Error('Résumé indisponible');
       setStats(normalizeOrderSummaryStats(data, 'seller'));
+      setStatsAvailable(true);
     } catch (err) {
+      setStatsAvailable(false);
       console.error('Error loading stats:', err);
     } finally {
       if (!silent) setStatsLoading(false);
@@ -1741,31 +1753,17 @@ export default function SellerOrders() {
   };
   const activeTabLabel = STATUS_TABS.find((tab) => tab.key === activeStatus)?.label || 'Toutes';
   const sellerMetrics = [
-    {
-      label: t('orders.totalOrders', 'Commandes'),
-      value: statsLoading ? '...' : stats.total,
-      help: activeTabLabel,
-      icon: ClipboardDocumentListIcon
-    },
-    {
-      label: t('orders.newOrders', 'Nouvelles'),
-      value: statsLoading ? '...' : stats.byGroup.new || 0,
-      help: t('orders.toProcessNow', 'À traiter'),
-      icon: SparklesIcon
-    },
-    {
-      label: t('orders.prepare', 'À préparer'),
-      value: statsLoading ? '...' : stats.byGroup.prepare || 0,
-      help: t('orders.sellerPreparation', 'Préparation'),
-      icon: CubeIcon
-    },
-    {
-      label: t('orders.problems', 'Problèmes'),
-      value: statsLoading ? '...' : stats.byGroup.problems || 0,
-      help: t('orders.needsAttention', 'À surveiller'),
-      icon: ExclamationCircleIcon
-    }
+    { key: 'new', label: t('orders.newOrders', 'Nouvelles'), value: stats.byGroup.new || 0 },
+    { key: 'prepare', label: t('orders.prepare', 'À préparer'), value: stats.byGroup.prepare || 0 },
+    { key: 'ready_for_pickup', label: 'À remettre', value: stats.byStatus.ready_for_pickup || 0 }
   ];
+  const primaryOrderFilters = ['all', 'new', 'prepare', 'pickup', 'handoff', 'completed'];
+  const orderedStatusTabs = [
+    ...primaryOrderFilters.map(key => STATUS_TABS.find(tab => tab.key === key)).filter(Boolean),
+    { key: 'ready_for_pickup', label: 'À remettre', icon: BuildingStorefrontIcon },
+    ...STATUS_TABS.filter(tab => !primaryOrderFilters.includes(tab.key))
+  ];
+
   const sellerActions = [
     {
       label: t('orders.installmentSales', 'Ventes en tranche'),
@@ -1805,7 +1803,7 @@ export default function SellerOrders() {
   if (loading && orders.length === 0) {
     return (
       <div className="hd-order-flow min-h-screen bg-[#f6f3ee] dark:bg-neutral-950">
-        <GlassHeader title={t('orders.sellerTitle', 'Commandes vendeur')} subtitle={t('common.loading', 'Chargement...')} backTo="/seller/products" />
+        <header className="mx-auto max-w-6xl px-4 pt-4 sm:px-6"><h1 className="text-[27px] font-black tracking-tight">Commandes</h1><p className="text-sm text-neutral-500">Chargement…</p></header>
         <div className="mx-auto max-w-6xl px-4 py-6">
           <OrderListSkeleton items={5} />
         </div>
@@ -1826,18 +1824,12 @@ export default function SellerOrders() {
           </span>
         </div>
       )}
-      <GlassHeader
-        title={t('orders.sellerTitle', 'Commandes vendeur')}
-        subtitle={`${stats.total || meta.total || 0} ${t('orders.orderCount', `commande${Number(stats.total || meta.total || 0) > 1 ? 's' : ''}`)}`}
-        backTo="/seller/products"
-        right={(
-          <Link to="/stats" className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#f6f3ee] text-[#44403a] transition active:scale-95" aria-label={t('orders.stats', 'Stats')}>
-            <ArrowTrendingUpIcon className="h-4 w-4" />
-          </Link>
-        )}
-      />
-
-      <div className="mx-auto max-w-6xl px-3 py-3 pb-[env(safe-area-inset-bottom)] sm:px-6 sm:py-6 lg:px-8">
+      <header className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 pb-1 pt-4 text-[#231f1b] dark:text-white sm:px-6 sm:pt-7 lg:px-8">
+        <div><h1 className="text-[27px] font-black leading-tight tracking-tight sm:text-3xl">Commandes</h1>
+          <p className="mt-1 text-sm text-[#77716b] dark:text-neutral-400">Suivez chaque vente jusqu’à la remise</p></div>
+        <button type="button" aria-label="Actualiser les commandes" onClick={() => { refreshOrders(); loadOrderStats(); }} className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-[#e2dcd2] bg-white dark:border-neutral-800 dark:bg-neutral-900"><ArrowPathIcon className={`h-5 w-5 ${statsLoading ? 'motion-safe:animate-spin' : ''}`} /></button>
+      </header>
+      <div className="mx-auto max-w-6xl px-4 py-3 sm:px-6 sm:py-5 lg:px-8">
         {(queuedStatusActionCount > 0 || statusQueueSyncing) && (
           <div className="mb-4 rounded-2xl border border-gray-200 bg-gray-100 px-4 py-3 text-sm font-bold text-gray-500 shadow-sm dark:border-orange-900/40 dark:bg-orange-950/20 dark:text-orange-200">
             {statusQueueSyncing
@@ -1845,14 +1837,20 @@ export default function SellerOrders() {
               : `${queuedStatusActionCount} changement${queuedStatusActionCount > 1 ? 's' : ''} de statut en attente de connexion.`}
           </div>
         )}
-        <div className="mb-5 sm:mb-6">
-          <OrderCommandCenter
-            eyebrow={t('orders.sellerCommandCenter', 'File vendeur')}
-            title={t('orders.sellerHubTitle', 'Traiter les commandes importantes')}
-            subtitle={t('orders.sellerHubSubtitle', `${formatCurrency(stats.totalAmount)} de commandes. Les nouvelles commandes, préparations et problèmes restent visibles en priorité.`)}
-            metrics={sellerMetrics}
-            actions={sellerActions}
-          />
+        <div className="mb-3 grid grid-cols-3 gap-2.5" aria-label="Actions de commandes">
+          {sellerMetrics.map(metric => <Link key={metric.key} to={`/seller/orders/${metric.key}`} aria-current={activeStatus === metric.key ? 'page' : undefined}
+            className={`rounded-[14px] border px-3 py-3 text-left dark:bg-neutral-900 ${activeStatus === metric.key ? 'border-[#e85d00] bg-[#fff8f3]' : 'border-[#e2dcd2] bg-white dark:border-neutral-800'}`}>
+            <span className={`block text-[23px] font-black leading-none tracking-tight ${activeStatus === metric.key ? 'text-[#e85d00]' : 'text-[#231f1b] dark:text-white'}`}>{statsAvailable ? metric.value : '—'}</span>
+            <span className="mt-1.5 block text-xs font-bold text-[#77716b] dark:text-neutral-400">{metric.label}</span>
+          </Link>)}
+        </div>
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <Link to="/seller/quotations" className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#e2dcd2] bg-white px-3 text-xs font-extrabold text-[#231f1b] dark:border-neutral-800 dark:bg-neutral-900 dark:text-white"><ClipboardDocumentListIcon className="h-4 w-4 text-[#e85d00]" /> Demandes de prix</Link>
+          <Link to="/seller/disputes" className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#e2dcd2] bg-white px-3 text-xs font-extrabold text-[#231f1b] dark:border-neutral-800 dark:bg-neutral-900 dark:text-white"><ShieldCheckIcon className="h-4 w-4 text-[#e85d00]" /> Litiges</Link>
+          <details className="w-full rounded-xl border border-[#e2dcd2] bg-white px-3 dark:border-neutral-800 dark:bg-neutral-900">
+            <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between text-xs font-bold text-[#6b6459] dark:text-neutral-300">Autres outils <ChevronDownIcon className="h-4 w-4" /></summary>
+            <div className="flex flex-wrap gap-2 pb-2">{sellerActions.map(({ label, icon: Icon, to, onClick }) => to ? <Link key={label} to={to} className="flex min-h-11 items-center gap-1.5 rounded-lg bg-[#f5f2ee] px-3 text-xs font-bold dark:bg-neutral-800"><Icon className="h-4 w-4" />{label}</Link> : <button key={label} type="button" onClick={onClick} className="flex min-h-11 items-center gap-1.5 rounded-lg bg-[#f5f2ee] px-3 text-xs font-bold dark:bg-neutral-800"><Icon className="h-4 w-4" />{label}</button>)}</div>
+          </details>
         </div>
 
         {!installmentAnalyticsLoading && installmentAnalytics.totalInstallmentSales > 0 && (
@@ -1903,7 +1901,7 @@ export default function SellerOrders() {
 
         <div className="mb-4 sm:mb-6">
           <OrderFilterRail
-            tabs={STATUS_TABS}
+            tabs={orderedStatusTabs}
             activeKey={activeStatus}
             counts={orderFilterCounts}
             mobile={isMobile}

@@ -17,6 +17,7 @@ import storage from '../utils/storage';
 import BaseModal from '../components/modals/BaseModal';
 import PreviewableImage from '../components/media/PreviewableImage';
 import { appConfirm } from '../utils/appDialog';
+import { readSellerListingStatus } from '../utils/sellerWorkspace';
 import { useAppSettings } from '../context/AppSettingsContext';
 
 const ITEMS_PER_PAGE = 12;
@@ -178,6 +179,17 @@ export default function UserDashboard() {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [selectedStatuses, setSelectedStatuses] = useState([]);
+  // Deep links from the seller dashboard select precisely the same status as
+  // the KPI. Consume the intent once without creating a history entry.
+  useEffect(() => {
+    const requestedStatus = readSellerListingStatus(searchParams.get('status'));
+    if (!requestedStatus) return;
+    setStatusFilter(requestedStatus);
+    setSelectedStatuses([]);
+    const remaining = new URLSearchParams(searchParams);
+    remaining.delete('status');
+    setSearchParams(remaining, { replace: true });
+  }, [searchParams, setSearchParams]);
   const [boostedFilter, setBoostedFilter] = useState('all'); // 'all', 'boosted', 'non-boosted'
   const [installmentFilter, setInstallmentFilter] = useState('all'); // 'all', 'enabled', 'disabled'
   const [sortBy, setSortBy] = useState('date-desc'); // 'date-desc', 'date-asc', 'price-desc', 'price-asc', 'title-asc', 'title-desc', 'status-asc'
@@ -937,14 +949,14 @@ export default function UserDashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f5f2ee] text-[#231f1b] dark:bg-neutral-950">
+    <div className="min-h-screen bg-[#f7f5f2] text-[#231f1b] dark:bg-neutral-950 dark:text-white">
 
       {/* ── TAOBAO STICKY HEADER ── */}
-      <header className="border-b border-[#e2dcd2] bg-white/96 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3">
+      <header className="bg-transparent dark:bg-neutral-950">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 pb-1 pt-4 sm:px-6 sm:pt-7">
           <div className="min-w-0">
-            <h1 className="text-[17px] font-black leading-tight text-[#231f1b] dark:text-white">Mes annonces</h1>
-            <p className="mt-0.5 text-[11px] font-semibold leading-tight text-[#8a8378]">
+            <h1 className="text-[27px] font-black leading-tight tracking-tight text-[#231f1b] dark:text-white sm:text-3xl">Annonces</h1>
+            <p className="mt-1 text-sm leading-tight text-[#77716b] dark:text-neutral-400">
               {stats.total > 0
                 ? `${stats.total} annonce${stats.total > 1 ? 's' : ''} · ${stats.approved} active${stats.approved > 1 ? 's' : ''}`
                 : 'Aucune annonce pour l\'instant'}
@@ -959,9 +971,9 @@ export default function UserDashboard() {
             {sellingEnabled ? (
               <button type="button"
                 onClick={() => { setEditingProduct(null); setProductModalOpen(true); }}
-                className="flex min-h-11 items-center gap-1.5 rounded-full bg-black pl-3 pr-4 text-sm font-black text-white active:scale-95 transition-transform">
-                <PlusIcon className="w-4 h-4" />
-                Publier
+                className="flex h-11 w-11 items-center justify-center gap-1.5 rounded-full bg-[#e85d00] text-sm font-black text-white active:scale-95 transition-transform sm:w-auto sm:px-4" aria-label="Publier une annonce">
+                <PlusIcon className="h-6 w-6 sm:h-5 sm:w-5" />
+                <span className="hidden sm:inline">Publier</span>
               </button>
             ) : (
               <span className="flex items-center gap-1 px-3 py-2 rounded-full bg-gray-100 text-gray-400 text-xs font-semibold">
@@ -974,7 +986,7 @@ export default function UserDashboard() {
 
       {/* ── INLINE KPI STRIP ── */}
       {!loading && stats.total > 0 && (
-        <section className="mx-auto max-w-6xl bg-[#f5f2ee] px-3 pt-4" aria-label="Aperçu des annonces">
+        <section className="mx-auto max-w-6xl px-4 pt-4 sm:px-6" aria-label="Aperçu des annonces">
           <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
             {[
               {
@@ -1009,16 +1021,16 @@ export default function UserDashboard() {
                   type="button"
                   onClick={() => { setStatusFilter(key); setSelectedStatuses([]); }}
                   aria-pressed={active}
-                  className={`group relative min-h-[88px] overflow-hidden rounded-[22px] border bg-white p-3 text-left shadow-[0_3px_14px_rgba(35,31,27,0.04)] transition duration-200 hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 sm:min-h-[104px] sm:p-4 ${
+                  className={`group relative min-h-[74px] overflow-hidden rounded-[14px] border bg-white p-3 dark:bg-neutral-900 dark:border-neutral-800 text-left shadow-[0_3px_14px_rgba(35,31,27,0.04)] transition duration-200 hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 sm:min-h-[104px] sm:p-4 ${
                     active ? `${activeClass} ring-4` : 'border-[#e2dcd2]'
                   }`}
                 >
                   <span className="flex items-start justify-between gap-2">
                     <span className="min-w-0">
-                      <span className={`block text-[22px] font-black leading-none tracking-tight sm:text-3xl ${key === 'pending' ? 'text-[#c2410c]' : 'text-[#231f1b]'}`}>
+                      <span className={`block text-[22px] font-black leading-none tracking-tight sm:text-3xl ${key === 'pending' ? 'text-[#c2410c]' : 'text-[#231f1b] dark:text-white'}`}>
                         {value}
                       </span>
-                      <span className="mt-2 block truncate text-[11px] font-black text-[#6b6459] sm:text-xs">
+                      <span className="mt-1 block truncate text-xs font-bold text-[#6b6459] dark:text-neutral-400">
                         {label}
                       </span>
                     </span>
@@ -1036,7 +1048,7 @@ export default function UserDashboard() {
 
       {/* ── UNFINISHED ACTIONS REMINDERS ── */}
       {(pendingDraft || (!loading && stats.pending > 0)) && (
-        <section className="mx-auto max-w-6xl space-y-2 bg-[#f5f2ee] px-3 pt-3">
+        <section className="mx-auto max-w-6xl space-y-2 px-4 pt-3 sm:px-6">
           {pendingDraft ? (
             <div className="flex items-center gap-3 rounded-2xl border border-[#f0c7aa] bg-[#fff8f2] px-3.5 py-3">
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-[#e85d00] ring-1 ring-[#f0c7aa]">
@@ -1067,22 +1079,22 @@ export default function UserDashboard() {
             </div>
           ) : null}
           {!loading && stats.pending > 0 ? (
-            <div className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-3">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-amber-600 ring-1 ring-amber-200">
+            <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 sm:gap-3 sm:py-3">
+              <span className="hidden h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-amber-600 ring-1 ring-amber-200 sm:grid">
                 <ClockIcon className="h-5 w-5" />
               </span>
               <div className="min-w-0 flex-1">
                 <p className="text-[13px] font-black text-[#231f1b]">
                   {stats.pending} annonce{stats.pending > 1 ? 's' : ''} à finaliser
                 </p>
-                <p className="truncate text-[11.5px] font-semibold text-amber-800/80">
+                <p className="hidden truncate text-[11.5px] font-semibold text-amber-800/80 sm:block">
                   Réglez les frais de publication pour les rendre visibles.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => { setStatusFilter('pending'); setSelectedStatuses([]); }}
-                className="shrink-0 rounded-full bg-amber-500 px-3.5 py-2 text-xs font-black text-white transition-transform active:scale-95"
+                className="min-h-10 shrink-0 rounded-full bg-amber-500 px-3.5 py-2 text-xs font-black text-white transition-transform active:scale-95"
               >
                 Terminer
               </button>
@@ -1091,7 +1103,7 @@ export default function UserDashboard() {
         </section>
       )}
 
-      <div className="mx-auto max-w-6xl space-y-3 px-3 pb-32 lg:pb-12">
+      <div className="mx-auto max-w-6xl space-y-3 px-4 pb-5 pt-3 sm:px-6 lg:pb-12">
 
         {/* ── ASSISTANT BANNER (compact) ── */}
         {!loading && !isShopUser && (assistantAssignment || assistantInvites.length > 0) && (
@@ -1120,40 +1132,17 @@ export default function UserDashboard() {
             </div>
           </div>
         )}
-        {!loading && isShopUser && (
-          <div className="relative mt-3 overflow-hidden rounded-[24px] border border-[#eadfd5] bg-white p-4 shadow-[0_8px_28px_rgba(35,31,27,0.06)] sm:p-5">
-            <div className="pointer-events-none absolute -right-12 -top-14 h-36 w-36 rounded-full bg-orange-100/70 blur-2xl" />
-            <div className="relative flex items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-3.5">
-                <div className="grid h-12 w-12 flex-shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-[#fff0e4] to-[#ffe1cb] text-[#e85d00] ring-1 ring-orange-100 sm:h-14 sm:w-14">
-                  <ShieldCheckIcon className="h-5 w-5 sm:h-6 sm:w-6" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[10px] font-black uppercase tracking-[0.14em] text-[#e85d00]">Équipe boutique</p>
-                  <p className="mt-0.5 text-[15px] font-black text-[#231f1b] sm:text-base">Assistant boutique</p>
-                  <p className="mt-0.5 truncate text-xs font-semibold text-[#8a8378]">Invitez une personne de confiance à gérer vos annonces</p>
-                </div>
-              </div>
-              <Link to="/seller/assistant"
-                className="group inline-flex min-h-11 flex-shrink-0 items-center gap-1.5 rounded-full bg-[#e85d00] px-4 text-xs font-black text-white shadow-[0_5px_15px_rgba(232,93,0,0.22)] transition hover:bg-[#c94f00] active:scale-95 sm:px-5 sm:text-sm">
-                Gérer
-                <ArrowRightIcon className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-              </Link>
-            </div>
-          </div>
-        )}
-
         {/* ── TAOBAO SEARCH + FILTER BAR ── */}
         {!loading && items.length > 0 && (
-          <div className="rounded-2xl border border-[#e2dcd2] bg-white shadow-sm">
+          <div className="rounded-[14px] border border-[#e2dcd2] bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
             {/* MagnifyingGlassIcon input */}
-            <div className="px-4 pt-3 pb-2">
+            <div className="px-3 pt-2 pb-1">
               <div className="relative">
                 <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
                 <input type="text" value={searchDraft}
                   onChange={(e) => setSearchDraft(e.target.value)}
-                  placeholder="Rechercher par titre ou description..."
-                  className="min-h-11 w-full rounded-full border border-[#eee8e0] bg-[#f5f2ee] py-2.5 pl-9 pr-9 text-sm text-[#231f1b] placeholder-[#8a8378] focus:outline-none focus:ring-2 focus:ring-[#fff0e4] transition-all" />
+                  placeholder="Rechercher une annonce"
+                  className="min-h-11 w-full rounded-xl border border-[#eee8e0] bg-[#f7f5f2] py-2.5 pl-9 pr-9 text-sm text-[#231f1b] placeholder-[#8a8378] focus:outline-none focus:ring-2 focus:ring-[#fff0e4] transition-all" />
                 {searchDraft && (
                   <button type="button"
                     onClick={() => { setSearchDraft(''); setSearchQuery(''); }}
@@ -1164,7 +1153,7 @@ export default function UserDashboard() {
               </div>
             </div>
             {/* Sort + FunnelIcon toggle row */}
-            <div className="flex items-center justify-between px-4 pb-3 gap-3">
+            <div className="flex items-center justify-between px-3 pb-2 gap-2">
               <button type="button"
                 onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
@@ -1294,7 +1283,7 @@ export default function UserDashboard() {
         {/* ── TAOBAO STATUS TABS (horizontal scroll) ── */}
         {!loading && items.length > 0 && (
           <div className="rounded-2xl border border-[#e2dcd2] bg-white">
-            <div className="flex gap-2 overflow-x-auto p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div className="flex gap-1.5 overflow-x-auto p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {Object.entries(STATUS_LABELS).map(([key, label]) => {
                 const isActive = statusFilter === key && selectedStatuses.length === 0;
                 const count = key === 'all' ? stats.total : stats[key] || 0;
@@ -1464,7 +1453,7 @@ export default function UserDashboard() {
                         </button>
 
                         {/* Thumbnail */}
-                        <div className="relative w-[88px] h-[88px] flex-shrink-0 rounded-lg overflow-hidden bg-gray-100">
+                        <div className="relative h-[76px] w-[76px] flex-shrink-0 overflow-hidden rounded-xl bg-gray-100 sm:h-[88px] sm:w-[88px]">
                           {mainImage ? (
                             <PreviewableImage src={mainImage} alt={product.title}
                               images={Array.isArray(product.images) && product.images.length > 0 ? product.images : [mainImage]}
@@ -1514,6 +1503,9 @@ export default function UserDashboard() {
                             {product.title}
                           </h3>
 
+                          {product.onlineExclusive === true && (
+                            <span className="mt-1 inline-flex rounded-md bg-[#fff0e4] px-1.5 py-0.5 text-[10px] font-bold text-[#c34e00]">Exclusivité HDMarket</span>
+                          )}
                           {/* Price */}
                           <div className="flex items-baseline gap-1.5 mb-1">
                             <span className="text-base font-black text-[#231f1b]">{formatCurrency(product.price)}</span>
@@ -1547,7 +1539,7 @@ export default function UserDashboard() {
                       {/* Action row */}
                       <div className="flex gap-2 border-t border-[#eee8e0] px-3 py-3">
                         <Link to={`/seller/products/${product.slug || productId}`}
-                          className="flex min-h-11 flex-1 items-center justify-center gap-1 rounded-full bg-black px-4 text-xs font-black text-white transition-colors">
+                          className="flex min-h-11 flex-1 items-center justify-center gap-1 rounded-xl border border-[#e2dcd2] px-2 text-xs font-black text-[#231f1b] transition-colors dark:border-neutral-700 dark:text-white">
                           <DocumentTextIcon className="w-3.5 h-3.5" /> Détail
                         </Link>
                         <button type="button"
@@ -1898,17 +1890,6 @@ export default function UserDashboard() {
           </>
         )}
       </div>
-
-      {/* ── MOBILE FAB (floating publish button) ── */}
-      {isMobile && sellingEnabled && (
-        <button type="button"
-          onClick={() => { setEditingProduct(null); setProductModalOpen(true); }}
-          className="fixed bottom-24 right-4 z-30 w-14 h-14 rounded-full bg-[#e85d00] text-white shadow-sm flex items-center justify-center active:scale-90 transition-transform"
-          style={{ boxShadow: '0 8px 24px rgba(255,106,0,0.45)' }}
-          aria-label="Publier une annonce">
-          <PlusIcon className="w-6 h-6" />
-        </button>
-      )}
 
       {/* Product Form Modal — full-screen on mobile for easier use */}
       <BaseModal

@@ -411,7 +411,7 @@ export default function MyListingDetail() {
         </div>
       </div>
 
-      <div className="hd-my-sticky fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white/95 p-3 md:hidden">
+      <div className="hd-my-sticky fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white/95 p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] md:hidden">
         <div className="mx-auto flex max-w-6xl items-center gap-2">
           {productIdentifier ? (
             <Link

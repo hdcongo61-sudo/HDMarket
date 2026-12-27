@@ -798,7 +798,7 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
     { id: 'notifications', label: t('nav.notifications', 'Notifications'), path: '/notifications', icon: BellIcon, badge: commentAlerts, visible: user ? true : false, order: 7 },
     { id: 'orders', label: t('nav.orders', 'Commandes'), path: '/orders', icon: ClipboardDocumentListIcon, badge: activeOrders, visible: user ? true : false, order: 8 },
     { id: 'messages', label: t('nav.messages', 'Messages'), path: '/orders/messages', icon: ChatBubbleLeftRightIcon, badge: unreadOrderMessages, visible: user ? chatEnabled : false, order: 9 },
-    { id: 'my', label: t('nav.myListings', 'Mes annonces'), path: '/seller/products', icon: CubeIcon, badge: null, visible: user ? true : false, order: 10 },
+    { id: 'my', label: 'Espace vendeur', path: '/seller', icon: CubeIcon, badge: null, visible: user ? true : false, order: 10 },
     { id: 'saved-videos', label: 'Vidéos enregistrées', path: '/profile/saved-videos', icon: BookmarkIcon, badge: null, visible: Boolean(user) && productVideosEnabled, order: 10.2 },
     { id: 'seller-videos', label: 'Mes vidéos produit', path: '/seller/videos', icon: FilmIcon, badge: null, visible: Boolean(user) && user?.accountType === 'shop' && productVideosEnabled, order: 10.3 },
     { id: 'shop-assistant', label: t('nav.shopAssistant', 'Assistant'), path: '/seller/assistant', icon: UserGroupIcon, badge: null, visible: user ? true : false, order: 12 },
@@ -3569,11 +3569,11 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
                           <span className="text-sm font-medium">{t('nav.preferences', 'Préférences')}</span>
                         </Link>
                         <Link
-                          to="/seller/products"
+                          to="/seller"
                           className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700/60 transition-colors"
                         >
                           <CubeIcon className="text-gray-500 dark:text-gray-400 shrink-0 h-[18px] w-[18px]" />
-                          <span className="text-sm font-medium">{t('nav.myListings', 'Mes annonces')}</span>
+                          <span className="text-sm font-medium">Espace vendeur</span>
                         </Link>
                         <Link
                           to="/orders"
@@ -4495,7 +4495,8 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                     Mon compte
                   </p>
                   <NavLink
-                    to="/seller/products"
+                    to="/seller"
+                    end
                     onClick={() => setIsMenuOpen(false)}
                     className={({ isActive }) =>
                       `flex items-center gap-3 px-4 py-3 rounded-xl font-medium transition-all duration-200 ${
@@ -4506,7 +4507,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                     }
                   >
                     <CubeIcon className="h-5 w-5" />
-                    {t('nav.myListings', 'Mes annonces')}
+                    Espace vendeur
                   </NavLink>
 
                   <NavLink

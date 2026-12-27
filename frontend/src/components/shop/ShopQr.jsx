@@ -3,7 +3,7 @@ import { QrCodeIcon } from '@heroicons/react/24/outline';
 import GlassModal, { GlassModalBody, GlassModalHeader } from '../ui/GlassModal';
 import { buildShopQrDetails, createShopQrCard, saveShopQrCardPdf } from '../../utils/shopQrCard';
 
-export default function ShopQr({ shop }) {
+export default function ShopQr({ shop, renderTrigger }) {
   const [open, setOpen] = useState(false);
   const [images, setImages] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -45,10 +45,12 @@ export default function ShopQr({ shop }) {
 
   return (
     <>
-      <button type="button" aria-label="Code QR de la boutique" onClick={show}
-        className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-black/30 text-white">
-        <QrCodeIcon className="h-5 w-5" />
-      </button>
+      {renderTrigger ? renderTrigger({ onClick: show, disabled: loading }) : (
+        <button type="button" aria-label="Code QR de la boutique" onClick={show}
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-black/30 text-white">
+          <QrCodeIcon className="h-5 w-5" />
+        </button>
+      )}
       <GlassModal isOpen={open} swipeToDismiss={!pdfBusy} onClose={() => setOpen(false)} ariaLabel="Code QR de la boutique">
         <GlassModalHeader title={details.name} onClose={() => setOpen(false)} />
         <GlassModalBody>

@@ -81,6 +81,9 @@ const DeliveryHistory = lazy(() => import('./pages/delivery/DeliveryHistory'));
 const DeliveryProfile = lazy(() => import('./pages/delivery/DeliveryProfile'));
 const DeliveryAppShell = lazy(() => import('./components/delivery/DeliveryAppShell'));
 const SellerLayout = lazy(() => import('./components/seller/SellerLayout'));
+const SellerHome = lazy(() => import('./pages/SellerWorkspace').then(m => ({ default: m.SellerHome })));
+const SellerGrowth = lazy(() => import('./pages/SellerWorkspace').then(m => ({ default: m.SellerGrowth })));
+const SellerMore = lazy(() => import('./pages/SellerWorkspace').then(m => ({ default: m.SellerMore })));
 const TopDeals = lazy(() => import('./pages/TopDeals'));
 const TopRanking = lazy(() => import('./pages/TopRanking'));
 const TopFavorites = lazy(() => import('./pages/TopFavorites'));
@@ -705,7 +708,6 @@ function AppContent() {
             }
           />
           <Route path="/avantages" element={<Benefits />} />
-          <Route path="/seller/image-edits" element={<ProtectedRoute><SellerImageEdits /></ProtectedRoute>} />
           <Route path="/benefits" element={<Benefits />} />
           <Route path="/a-propos" element={<About />} />
           <Route path="/about" element={<About />} />
@@ -1086,8 +1088,10 @@ function AppContent() {
               </ProtectedRoute>
             }
           >
-            <Route index element={<Navigate to="/seller/products" replace />} />
-            <Route path="dashboard" element={<Navigate to="/seller/products" replace />} />
+            <Route index element={<SellerHome />} />
+            <Route path="dashboard" element={<Navigate to="/seller" replace />} />
+            <Route path="growth" element={<SellerGrowth />} />
+            <Route path="more" element={<SellerMore />} />
             <Route path="products" element={<UserDashboard />} />
             <Route path="products/:listingId" element={<MyListingDetail />} />
             <Route path="analytics" element={<SellerAnalyticsV2 />} />
@@ -1120,7 +1124,8 @@ function AppContent() {
               element={appSettingsLoading ? <RoutePageSkeleton /> : productVideosEnabled ? <SellerProductVideos /> : <Navigate to="/seller/products" replace />}
             />
             <Route path="settlements" element={<SellerSettlements />} />
-            <Route path="*" element={<Navigate to="/seller/products" replace />} />
+            <Route path="image-edits" element={<SellerImageEdits />} />
+            <Route path="*" element={<Navigate to="/seller" replace />} />
           </Route>
           <Route
             path="/my/settlements"
