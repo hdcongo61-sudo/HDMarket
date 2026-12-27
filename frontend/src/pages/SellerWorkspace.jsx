@@ -97,7 +97,10 @@ export function SellerHome() {
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(320px,.85fr)] lg:items-start">
       <div>
         <RevenueCard request={overview} canUseAnalytics={canUseAnalytics} scopeSummary={summary} period={period} onPeriod={setPeriod} statsPath={statsPath} />
-        {features.selling && <Link to="/seller/products?create=1" style={{ minHeight:48 }} className="mt-3 flex items-center justify-center gap-2 rounded-[14px] bg-[#e85d00] px-4 text-sm font-black text-white shadow-sm active:scale-[0.99]"><PlusIcon className="h-5 w-5" /> Publier une annonce</Link>}
+        {(features.selling || (features.videos && shop)) && <div className={`mt-3 grid gap-2 ${features.selling && features.videos && shop ? 'grid-cols-2' : 'grid-cols-1'}`} aria-label="Actions rapides vendeur">
+          {features.selling && <Link to="/seller/products?create=1" className="flex min-h-12 items-center justify-center gap-1.5 rounded-[14px] bg-[#e85d00] px-2 py-2 text-center text-[13px] font-black leading-snug text-white shadow-sm active:scale-[0.99] sm:px-4 sm:text-sm"><PlusIcon className="h-5 w-5 shrink-0" aria-hidden="true" /> Publier une annonce</Link>}
+          {features.videos && shop && <Link to="/seller/videos" className="flex min-h-12 items-center justify-center gap-1.5 rounded-[14px] border border-emerald-200 bg-emerald-50 px-2 py-2 text-center text-[13px] font-black leading-snug text-emerald-800 transition active:scale-[0.99] dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200 sm:px-4 sm:text-sm"><FilmIcon className="h-5 w-5 shrink-0" aria-hidden="true" /> Mes vidéos</Link>}
+        </div>}
       </div>
       <div className="order-3 lg:order-none lg:col-start-1 lg:row-start-2">
         <Section title="Accès rapides" />
@@ -124,13 +127,18 @@ export function SellerHome() {
 }
 
 export function SellerGrowth() {
-  const { canUseAnalytics, features } = useWorkspaceIdentity();
+  const { shop, canUseAnalytics, features } = useWorkspaceIdentity();
   const { formatPrice } = useAppSettings();
   const overview = useSellerResource('/seller-analytics-v2/overview', { enabled: canUseAnalytics });
   const week = sellerDailyPeriod(overview.data, 7);
   const max = Math.max(1, ...(week?.rows || []).map(row => row.revenue));
   return <section className={container}>
     <Title title="Croissance" sub="Développez votre visibilité et vos ventes" action={canUseAnalytics ? refreshButton('Actualiser les performances', overview.refresh, overview.refreshing) : null} />
+    {features.videos && <Link to="/seller/videos" className="mb-4 flex min-h-[76px] items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-3 transition hover:border-emerald-400 active:scale-[0.99] dark:border-emerald-800 dark:bg-emerald-950 sm:px-4">
+      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-200"><FilmIcon className="h-6 w-6" aria-hidden="true" /></span>
+      <span className="min-w-0 flex-1"><span className="block text-sm font-black text-emerald-950 dark:text-emerald-100">{shop ? 'Mes HDMarket Videos' : 'Vendre en vidéo'}</span><span className="mt-0.5 block text-xs leading-snug text-emerald-800 dark:text-emerald-200">{shop ? 'Publiez, gérez vos vidéos et suivez leurs performances.' : 'Découvrez les vidéos produit réservées aux boutiques.'}</span></span>
+      <ChevronRightIcon className="h-5 w-5 shrink-0 text-emerald-700 dark:text-emerald-200" aria-hidden="true" />
+    </Link>}
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start">
       <section className={`${panel} p-4 sm:p-5`}>
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-extrabold">Chiffre d’affaires · 7 jours</h2><Link to={canUseAnalytics ? '/seller/analytics' : '/stats'} className="text-xs font-bold text-[#e85d00]">Voir les statistiques</Link></div>
@@ -146,7 +154,6 @@ export function SellerGrowth() {
         {features.campaigns && <Tool to="/seller/global-notifications" icon={MegaphoneIcon} tone="blue" label="Campagnes" detail="Informez vos abonnés" />}
         <Tool to={canUseAnalytics ? '/seller/analytics' : '/stats'} icon={ChartBarIcon} tone="green" label="Performances" detail="Analysez vos ventes" />
         {features.social && <Tool to="/seller/social-commerce" icon={ShareIcon} tone="blue" label="Social Commerce" detail="Partagez vos annonces" />}
-        {features.videos && <Tool to="/seller/videos" icon={FilmIcon} tone="amber" label="Vidéos" detail="Présentez vos produits" />}
       </div></section>
     </div>
   </section>;

@@ -36,7 +36,8 @@ const pageLoaders = {
   '/shop/:slug': () => import('./pages/ShopProfile'),
   '/search': () => import('./pages/AdvancedSearch'),
   '/videos': () => import('./pages/ProductVideos'),
-  '/seller/products': () => import('./pages/UserDashboard')
+  '/seller/products': () => import('./pages/UserDashboard'),
+  '/seller/videos': () => import('./pages/SellerProductVideos')
 };
 
 const Home = lazy(pageLoaders['/']);
@@ -129,7 +130,7 @@ const SellerBoosts = lazy(() => import('./pages/SellerBoosts'));
 const SellerGlobalNotifications = lazy(() => import('./pages/SellerGlobalNotifications'));
 const ProductVideos = lazy(pageLoaders['/videos']);
 const SavedProductVideos = lazy(() => import('./pages/SavedProductVideos'));
-const SellerProductVideos = lazy(() => import('./pages/SellerProductVideos'));
+const SellerProductVideos = lazy(pageLoaders['/seller/videos']);
 const AdminProductVideos = lazy(() => import('./pages/AdminProductVideos'));
 const SellerSettlements = lazy(() => import('./pages/SellerSettlements'));
 const OrderCheckout = lazy(() => import('./pages/OrderCheckout'));

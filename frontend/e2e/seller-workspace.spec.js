@@ -9,7 +9,7 @@ const dailySales = Array.from({ length: 14 }, (_, index) => {
   const date = new Date(); date.setUTCHours(0,0,0,0); date.setUTCDate(date.getUTCDate() - 13 + index);
   return { date: date.toISOString().slice(0,10), revenue: index === 13 ? 243000 : 1000, orders: index === 13 ? 3 : 1 };
 });
-async function setup(page, { failed = false, individual = false } = {}) {
+async function setup(page, { failed = false, individual = false, videos = false } = {}) {
   await page.addInitScript(user => {
     localStorage.setItem('qm_user', JSON.stringify(user));
     localStorage.setItem('hdmarket:privacy-preference:v2', JSON.stringify({version:'2026-09-20',savedAt:Date.now(),analytics:false,diagnostics:false}));
@@ -18,6 +18,9 @@ async function setup(page, { failed = false, individual = false } = {}) {
   const orderRequests = [];
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url()), path = url.pathname;
+    if (path.endsWith('/settings/public')) return route.fulfill({json:{featureFlags:{product_videos:videos}}});
+    if (path.endsWith('/product-videos/seller/mine')) return route.fulfill({json:{items:[]}});
+    if (path.endsWith('/product-videos/seller/analytics')) return route.fulfill({json:{}});
     if (path.endsWith('/shops/'+id)) return route.fulfill({json:{shop:fixture}});
     if (path.endsWith('/products')) return route.fulfill({json:listings});
     const product = listings.find(p => path.endsWith('/products/'+p._id));
@@ -40,6 +43,7 @@ test('seller home uses real payloads, direct filters, and five fixed mobile tabs
   await page.goto('/seller', {waitUntil:'domcontentloaded'});
   const nav = page.getByRole('navigation', {name:'Navigation vendeur mobile'});
   await expect(nav.getByRole('link')).toHaveCount(5);
+  await expect(page.getByRole('link',{name:'Mes vidéos',exact:true})).toHaveCount(0);
   await expect(nav.getByRole('link', {name:'Accueil'})).toHaveAttribute('aria-current','page');
   await expect(page.getByRole('heading',{name:'Boutique de test'})).toBeVisible();
   await expect(page.getByText(/243[\s\u00a0]000/)).toBeVisible();
@@ -78,6 +82,7 @@ test('seller home uses real payloads, direct filters, and five fixed mobile tabs
   await expect(page.getByText(/249[\s\u00a0]000/)).toBeVisible();
   await expect(page.getByRole('link',{name:/Codes promo/})).toHaveAttribute('href','/seller/promo-codes');
   await expect(page.getByRole('link',{name:/Social Commerce/})).toHaveCount(0);
+  await expect(page.locator('a[href="/seller/videos"]')).toHaveCount(0);
   await page.screenshot({path:testInfo.outputPath('seller-growth.png')});
   await nav.getByRole('link',{name:'Plus'}).click();
   await expect(page.getByRole('link',{name:/Voir ma boutique/}).last()).toHaveAttribute('href','/shop/boutique-de-test');
@@ -261,4 +266,42 @@ test('seller tab switches restore the previous listing scroll and exact order fi
   await nav.getByRole('link',{name:'Commandes'}).click();
   await expect(page).toHaveURL(/\/seller\/orders\/prepare$/);
   await expect(page.getByLabel('Chargement initial des commandes')).toHaveCount(0);
+});
+
+test('enabled shop videos are one tap from Home and prominent in Growth, without another tab', async ({ page }, testInfo) => {
+  await page.setViewportSize({width:390,height:844});
+  await setup(page,{videos:true});
+  await page.goto('/seller',{waitUntil:'domcontentloaded'});
+  const nav = page.getByRole('navigation',{name:'Navigation vendeur mobile'});
+  const shortcut = page.getByRole('link',{name:'Mes vidéos',exact:true});
+  await expect(shortcut).toBeVisible();
+  await expect(shortcut).toHaveAttribute('href','/seller/videos');
+  await expect(nav.getByRole('link')).toHaveCount(5);
+  expect((await shortcut.boundingBox()).y).toBeLessThan(540);
+  await page.screenshot({path:testInfo.outputPath('seller-home-video.png')});
+  await shortcut.click();
+  await expect(page).toHaveURL(/\/seller\/videos$/);
+  await expect(page.getByRole('heading',{name:'Mes HDMarket Videos'})).toBeVisible();
+  await expect(nav.getByRole('link',{name:'Croissance'})).toHaveAttribute('aria-current','page');
+  await nav.getByRole('link',{name:'Croissance'}).click();
+  await expect(page).toHaveURL(/\/seller\/growth$/);
+  const growthShortcut = page.getByRole('link',{name:/Mes HDMarket Videos/});
+  await expect(growthShortcut).toBeVisible();
+  expect((await growthShortcut.boundingBox()).y).toBeLessThan(250);
+  await page.screenshot({path:testInfo.outputPath('seller-growth-video.png')});
+  await growthShortcut.click();
+  await expect(page.getByRole('heading',{name:'Mes HDMarket Videos'})).toBeVisible();
+});
+
+test('video shortcut respects feature availability and shop publishing eligibility', async ({ page }) => {
+  await page.setViewportSize({width:390,height:844});
+  await setup(page,{videos:true,individual:true});
+  await page.goto('/seller',{waitUntil:'domcontentloaded'});
+  await expect(page.getByRole('heading',{name:'Oumar'})).toBeVisible();
+  await expect(page.getByRole('link',{name:'Mes vidéos',exact:true})).toHaveCount(0);
+  await page.getByRole('navigation',{name:'Navigation vendeur mobile'}).getByRole('link',{name:'Croissance'}).click();
+  const conversion = page.getByRole('link',{name:/Vendre en vidéo/});
+  await expect(conversion).toBeVisible();
+  await conversion.click();
+  await expect(page.getByRole('heading',{name:'Réservé aux boutiques'})).toBeVisible();
 });
