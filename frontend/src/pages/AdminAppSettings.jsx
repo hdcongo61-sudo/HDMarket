@@ -1,11 +1,85 @@
 import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowLeftIcon, ArrowRightOnRectangleIcon, ArrowUpTrayIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, CheckIcon, ClockIcon, ComputerDesktopIcon, CubeIcon, DevicePhoneMobileIcon, FlagIcon, GlobeAltIcon, MagnifyingGlassIcon, PencilIcon, PhotoIcon, PlusIcon, ShieldCheckIcon, SparklesIcon, Squares2X2Icon, TrashIcon, UserIcon, WindowIcon, XCircleIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { Link, useLocation } from 'react-router-dom';
+import { ArrowLeftIcon, ArrowRightOnRectangleIcon, ArrowUpTrayIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, ComputerDesktopIcon, CubeIcon, DevicePhoneMobileIcon, FlagIcon, GlobeAltIcon, MagnifyingGlassIcon, PencilIcon, PhotoIcon, PlusIcon, ShieldCheckIcon, SparklesIcon, Squares2X2Icon, TrashIcon, UserIcon, WindowIcon, XCircleIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import api, { clearCache } from '../services/api';
 import { useToast } from '../context/ToastContext';
 import { appConfirm } from '../utils/appDialog';
 import { emitSettingsRefresh } from '../utils/settingsRefresh';
+
+const SETTINGS_SECTIONS = [
+  ['#cartes-produit', 'Cartes produit'],
+  ['#informations-app', 'Informations'],
+  ['#authentification', 'Authentification'],
+  ['#identite', 'Identité'],
+  ['#banniere-hero', 'Bannière hero'],
+  ['#banniere-pub', 'Bannière pub'],
+  ['#demarrage', 'Démarrage'],
+  ['#splash', 'Splash animé'],
+  ['#mots-interdits', 'Mots interdits'],
+  ['#contacts', 'Contacts'],
+  ['#signalements', 'Signalements']
+];
+
+function SettingsSectionNavigation() {
+  const scrollRef = useRef(null);
+  const { search } = useLocation();
+  const [edges, setEdges] = useState({ atStart: true, atEnd: false });
+  const updateEdges = useCallback(() => {
+    const row = scrollRef.current;
+    if (!row) return;
+    const next = {
+      atStart: row.scrollLeft <= 2,
+      atEnd: row.scrollLeft + row.clientWidth >= row.scrollWidth - 2
+    };
+    setEdges(previous => previous.atStart === next.atStart && previous.atEnd === next.atEnd ? previous : next);
+  }, []);
+
+  useEffect(() => {
+    const row = scrollRef.current;
+    if (!row) return undefined;
+    updateEdges();
+    const resize = new ResizeObserver(updateEdges);
+    resize.observe(row);
+    if (row.firstElementChild) resize.observe(row.firstElementChild);
+    return () => resize.disconnect();
+  }, [updateEdges]);
+
+  const move = (direction) => {
+    const row = scrollRef.current;
+    if (!row) return;
+    // Advance immediately and keep rapid repeated taps deterministic.
+    // Native touch scrolling and momentum remain untouched.
+    row.scrollLeft += direction * Math.max(120, row.clientWidth - 32);
+    updateEdges();
+  };
+
+  return (
+    <nav aria-label="Sections des paramètres" className="flex min-w-0 items-center gap-1 rounded-2xl border border-gray-200 bg-white/90 p-1.5 shadow-sm">
+      <button type="button" aria-label="Sections précédentes" aria-controls="admin-settings-sections"
+        disabled={edges.atStart} onClick={() => move(-1)}
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#b94b00] hover:bg-[#FFF0E4] disabled:text-gray-300 disabled:opacity-60">
+        <ChevronLeftIcon aria-hidden="true" className="h-5 w-5" />
+      </button>
+      <div id="admin-settings-sections" ref={scrollRef} onScroll={updateEdges}
+        className="mobile-scroll-x min-w-0 flex-1 overflow-y-hidden [overscroll-behavior-x:contain] [touch-action:pan-x_pan-y_pinch-zoom]">
+        <div className="flex w-max items-center gap-1.5">
+          {SETTINGS_SECTIONS.map(([href, label]) => (
+            <Link key={href} to={{ search, hash: href }}
+              className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-full bg-gray-100 px-3.5 text-xs font-bold text-gray-600 transition hover:bg-[#FFF0E4] hover:text-[#e85d00] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#e85d00]">
+              {label}
+            </Link>
+          ))}
+        </div>
+      </div>
+      <button type="button" aria-label="Sections suivantes" aria-controls="admin-settings-sections"
+        disabled={edges.atEnd} onClick={() => move(1)}
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#b94b00] hover:bg-[#FFF0E4] disabled:text-gray-300 disabled:opacity-60">
+        <ChevronRightIcon aria-hidden="true" className="h-5 w-5" />
+      </button>
+    </nav>
+  );
+}
 
 const formatDateInput = (value) => {
   if (!value) return '';
@@ -1063,32 +1137,7 @@ export default function AdminAppSettings() {
           </div>
         </header>
 
-        {/* Navigation d'ancres : accès direct aux principales sections de la page. */}
-        <nav className="rounded-2xl border border-gray-200 bg-white/90 px-2 py-2 shadow-sm">
-          <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {[
-              ['#cartes-produit', 'Cartes produit'],
-              ['#informations-app', 'Informations'],
-              ['#authentification', 'Authentification'],
-              ['#identite', 'Identité'],
-              ['#banniere-hero', 'Bannière hero'],
-              ['#banniere-pub', 'Bannière pub'],
-              ['#demarrage', 'Démarrage'],
-              ['#splash', 'Splash animé'],
-              ['#mots-interdits', 'Mots interdits'],
-              ['#contacts', 'Contacts'],
-              ['#signalements', 'Signalements']
-            ].map(([href, label]) => (
-              <a
-                key={href}
-                href={href}
-                className="flex-shrink-0 rounded-full bg-gray-100 px-3.5 py-1.5 text-xs font-bold text-gray-600 transition hover:bg-[#FFF0E4] hover:text-[#e85d00]"
-              >
-                {label}
-              </a>
-            ))}
-          </div>
-        </nav>
+        <SettingsSectionNavigation />
 
         <section className="space-y-8">
           <div id="cartes-produit" className="scroll-mt-24 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
