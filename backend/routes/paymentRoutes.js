@@ -1,3 +1,4 @@
+import { verifyPawaPayCallbackIp } from '../middlewares/pawapayCallbackIp.js';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import { protect } from '../middlewares/authMiddleware.js';
@@ -43,7 +44,7 @@ const router = express.Router();
 
 // Public provider callbacks. PawaPay does not send an HDMarket user token.
 // Keep these routes above all authenticated payment routes.
-const pawaPayCallbackMiddleware = [verifyPawaPayContentDigest, verifyPawaPaySignature];
+const pawaPayCallbackMiddleware = [verifyPawaPayCallbackIp, verifyPawaPayContentDigest, verifyPawaPaySignature];
 router.post('/pawapay/callbacks/checkouts', ...pawaPayCallbackMiddleware, receivePawaPayCallback('checkout'));
 router.post('/pawapay/callbacks/deposits', ...pawaPayCallbackMiddleware, receivePawaPayCallback('deposit'));
 router.post('/pawapay/callbacks/payouts', ...pawaPayCallbackMiddleware, receivePawaPayCallback('payout'));

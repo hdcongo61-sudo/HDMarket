@@ -21,7 +21,7 @@ import Order from '../models/orderModel.js';
 import {
   getPawaPayCheckoutStatus,
   getPawaPayConfigCheck,
-  getPawaPayPublicKeys,
+  verifyPawaPayMessage,
   getPawaPayRefundStatus,
   initiatePawaPayCheckout
 } from '../services/pawapayService.js';
@@ -805,82 +805,9 @@ export const verifyPawaPayContentDigest = (req, res, next) => {
   return next();
 };
 
-let publicKeyCache = { expiresAt: 0, keys: new Map() };
-
-const getPublicKey = async (keyId) => {
-  if (Date.now() >= publicKeyCache.expiresAt || !publicKeyCache.keys.has(keyId)) {
-    const response = await getPawaPayPublicKeys();
-    const entries = Array.isArray(response) ? response : [];
-    publicKeyCache = {
-      expiresAt: Date.now() + 60 * 60 * 1000,
-      keys: new Map(entries.map((entry) => [String(entry.id), String(entry.key)]))
-    };
-  }
-  return publicKeyCache.keys.get(keyId);
-};
-
-const signatureValueForComponent = (req, component) => {
-  if (component === '@method') return req.method.toUpperCase();
-  if (component === '@authority') return req.get('host');
-  if (component === '@path') return String(req.originalUrl || '').split('?')[0];
-  return req.get(component);
-};
-
-const verifyHttpMessageSignature = async (req) => {
-  const signatureHeader = String(req.get('signature') || '');
-  const inputHeader = String(req.get('signature-input') || '');
-  const inputMatch = inputHeader.match(/^([A-Za-z0-9_-]+)=(\([^)]*\)(?:;.*))$/);
-  if (!inputMatch) return false;
-
-  const [, label, signatureParams] = inputMatch;
-  const signatureMatch = signatureHeader.match(new RegExp(`(?:^|,\\s*)${label}=:([^:]+):`));
-  if (!signatureMatch) return false;
-
-  const componentsSection = signatureParams.match(/^\(([^)]*)\)/)?.[1] || '';
-  const components = [...componentsSection.matchAll(/"([^"]+)"/g)].map((match) => match[1].toLowerCase());
-  const algorithm = signatureParams.match(/;alg="([^"]+)"/)?.[1];
-  const keyId = signatureParams.match(/;keyid="([^"]+)"/)?.[1];
-  const created = Number(signatureParams.match(/;created=(\d+)/)?.[1]);
-  const expires = Number(signatureParams.match(/;expires=(\d+)/)?.[1]);
-  const now = Math.floor(Date.now() / 1000);
-  if (!components.length || !algorithm || !keyId || !created || !expires) return false;
-  if (created > now + 120 || expires < now - 120 || expires <= created) return false;
-
-  const lines = [];
-  for (const component of components) {
-    const value = signatureValueForComponent(req, component);
-    if (value == null) return false;
-    lines.push(`"${component}": ${value}`);
-  }
-  lines.push(`"@signature-params": ${signatureParams}`);
-
-  const publicKey = await getPublicKey(keyId);
-  if (!publicKey) return false;
-
-  const algorithms = {
-    'ecdsa-p256-sha256': { digest: 'sha256' },
-    'ecdsa-p384-sha384': { digest: 'sha384' },
-    'rsa-v1_5-sha256': { digest: 'sha256', padding: crypto.constants.RSA_PKCS1_PADDING },
-    'rsa-pss-sha512': {
-      digest: 'sha512',
-      padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
-      saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST
-    }
-  };
-  const verification = algorithms[algorithm];
-  if (!verification) return false;
-
-  return crypto.verify(
-    verification.digest,
-    Buffer.from(lines.join('\n')),
-    { key: publicKey, ...(verification.padding ? { padding: verification.padding } : {}), ...(verification.saltLength ? { saltLength: verification.saltLength } : {}) },
-    Buffer.from(signatureMatch[1], 'base64')
-  );
-};
-
 export const verifyPawaPaySignature = asyncHandler(async (req, res, next) => {
   const required = String(process.env.PAWAPAY_SIGNED_CALLBACKS_REQUIRED || 'false') === 'true';
-  if (!required) return next();
+  if (!required && !req.get('signature') && !req.get('signature-input')) return next();
 
   const requiredHeaders = ['signature', 'signature-input', 'signature-date', 'content-digest'];
   if (requiredHeaders.some((header) => !req.get(header))) {
@@ -892,7 +819,7 @@ export const verifyPawaPaySignature = asyncHandler(async (req, res, next) => {
     );
   }
 
-  const valid = await verifyHttpMessageSignature(req);
+  const valid = await verifyPawaPayMessage(req);
   if (!valid) {
     return sendPawaPayError(
       res,

@@ -223,7 +223,18 @@ export const pawapayRequest = async (
     if (signal) signal.removeEventListener('abort', onAbort);
   }
 
-  const text = await response.text();
+  const rawBody = Buffer.from(await response.arrayBuffer());
+  const get = name => response.headers.get(name);
+  if (get('signature') || get('signature-input') || process.env.PAWAPAY_SIGNED_RESPONSES_REQUIRED === 'true') {
+    const valid = await verifyPawaPayMessage({ status: response.status, rawBody, get });
+    if (!valid) {
+      throw createPawaPayError({
+        code: 'INVALID_RESPONSE_SIGNATURE', status: 502, action: 'CHECK_STATUS',
+        message: 'Réponse PawaPay non vérifiée. Vérifiez le statut du paiement.'
+      });
+    }
+  }
+  const text = rawBody.toString('utf8');
   let result = null;
   try {
     result = text ? JSON.parse(text) : null;
@@ -300,8 +311,40 @@ export const predictPawaPayProvider = (phoneNumber, options) =>
 export const getPawaPayActiveConfiguration = (options) =>
   pawapayRequest('active-conf', options);
 
-export const getPawaPayPublicKeys = (options) =>
-  pawapayRequest('public-key/http', options);
+// Fetch directly over HTTPS so key discovery never recursively verifies itself.
+export const getPawaPayPublicKeys = async ({ signal } = {}) => {
+  const response = await fetch(getPawaPayConfig().baseUrl + '/public-key/http', {
+    redirect: 'error', signal: signal || AbortSignal.timeout(8000)
+  });
+  if (!response.ok) throw new Error('PawaPay public keys unavailable');
+  return response.json();
+};
+
+const keyCaches = new Map();
+async function getPublicKey(keyId) {
+  const { baseUrl } = getPawaPayConfig();
+  if (!keyCaches.has(baseUrl)) keyCaches.set(baseUrl, { keys: new Map(), expires: 0, retry: 0 });
+  const cache = keyCaches.get(baseUrl);
+  const now = Date.now();
+  if (cache.keys.has(keyId) && now < cache.expires) return cache.keys.get(keyId);
+  if (!cache.pending && now >= cache.retry) {
+    cache.retry = now + 300000;
+    cache.pending = getPawaPayPublicKeys().then(entries => {
+      if (!Array.isArray(entries) || !entries.length) return;
+      const keys = new Map();
+      for (const { id, key } of entries) {
+        if (!id || !key || keys.has(id)) return;
+        keys.set(id, crypto.createPublicKey(key));
+      }
+      cache.keys = keys;
+      cache.expires = Date.now() + 3600000;
+    }).catch(() => {
+      console.warn('PawaPay key refresh failed. Retaining cached keys.');
+    }).finally(() => { cache.pending = null; });
+  }
+  await cache.pending;
+  return cache.keys.get(keyId);
+}
 
 /**
  * Founder/admin diagnostic: verify the PawaPay configuration without making
@@ -332,4 +375,68 @@ export const getPawaPayConfigCheck = () => {
     },
     signedCallbacksRequired: String(process.env.PAWAPAY_SIGNED_CALLBACKS_REQUIRED || 'false') === 'true'
   };
+};
+
+const signatureValueForComponent = (req, component) => {
+  if (req.status) return component === '@status' ? req.status : req.get(component);
+  if (component === '@query') return req.originalUrl.slice(req.originalUrl.indexOf('?'));
+  if (component === '@method') return req.method.toUpperCase();
+  if (component === '@authority') return req.get('host');
+  if (component === '@path') return String(req.originalUrl || '').split('?')[0];
+  return req.get(component);
+};
+
+export const verifyPawaPayMessage = async (req) => {
+  const digest = /^(sha-256|sha-512)=:([^:]+):$/i.exec(req.get('content-digest') || '');
+  if (!digest || !Buffer.isBuffer(req.rawBody)) return false;
+  const actual = crypto.createHash(digest[1].replace('-', '')).update(req.rawBody).digest('base64');
+  if (actual !== digest[2]) return false;
+  const signatureParams = /(?:^|,)\s*sig-pp=(\([^)]*\);[^,]*?)(?=\s*(?:,|$))/.exec(req.get('signature-input') || '')?.[1];
+  const signatureMatch = /(?:^|,)\s*sig-pp=:([^:]+):/.exec(req.get('signature') || '');
+  if (!signatureParams || !signatureMatch) return false;
+
+  const componentsSection = signatureParams.match(/^\(([^)]*)\)/)?.[1] || '';
+  const components = [...componentsSection.matchAll(/"([^"]+)"/g)].map((match) => match[1].toLowerCase());
+  const algorithm = signatureParams.match(/;alg="([^"]+)"/)?.[1];
+  const keyId = signatureParams.match(/;keyid="([^"]+)"/)?.[1];
+  const created = Number(signatureParams.match(/;created=(\d+)/)?.[1]);
+  const expires = Number(signatureParams.match(/;expires=(\d+)/)?.[1]);
+  const now = Math.floor(Date.now() / 1000);
+  if (!components.length || !algorithm || !keyId || !created || !expires) return false;
+  if (created > now + 120 || expires <= now || expires <= created) return false;
+
+  const required = req.status ? ['@status', 'content-digest'] : ['@method', '@authority', '@path', 'content-digest'];
+  if (req.originalUrl?.includes('?')) required.push('@query');
+  if (!required.every(name => components.includes(name))) return false;
+  const lines = [];
+  for (const component of components) {
+    if (!required.includes(component) && !/^[a-z0-9-]+$/.test(component)) return false;
+    const value = signatureValueForComponent(req, component);
+    if (value == null) return false;
+    lines.push(`"${component}": ${value}`);
+  }
+  lines.push(`"@signature-params": ${signatureParams}`);
+
+  const publicKey = await getPublicKey(keyId);
+  if (!publicKey) return false;
+
+  const algorithms = {
+    'ecdsa-p256-sha256': { digest: 'sha256' },
+    'ecdsa-p384-sha384': { digest: 'sha384' },
+    'rsa-v1_5-sha256': { digest: 'sha256', padding: crypto.constants.RSA_PKCS1_PADDING },
+    'rsa-pss-sha512': {
+      digest: 'sha512',
+      padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
+      saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST
+    }
+  };
+  const verification = algorithms[algorithm];
+  if (!Object.hasOwn(algorithms, algorithm)) return false;
+
+  return crypto.verify(
+    verification.digest,
+    Buffer.from(lines.join('\n')),
+    { key: publicKey, ...(verification.padding ? { padding: verification.padding } : {}), ...(verification.saltLength ? { saltLength: verification.saltLength } : {}) },
+    Buffer.from(signatureMatch[1], 'base64')
+  );
 };
