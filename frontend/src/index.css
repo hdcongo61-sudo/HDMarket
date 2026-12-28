@@ -1231,6 +1231,23 @@ body.hd-admin-modal-scope .ui-modal-panel .bg-slate-900 {
   font-size: clamp(16px, 16cqi, 20px);
 }
 
+/* The home exclusives shelf is a distinct, aligned product rail. */
+.hd-exclusive-product-card {
+  container-type: inline-size;
+  border-radius: 15px !important;
+  box-shadow: 0 1px 3px rgb(71 41 20 / 6%) !important;
+}
+.hd-exclusive-product-card .hd-feed-pricing .hd-product-price {
+  font-size: clamp(15px, 14cqi, 19px);
+}
+.hd-exclusive-product-card .hd-delivery-label {
+  padding-inline: 0;
+  font-size: 10.5px;
+}
+@container (max-width: 145px) {
+  .hd-exclusive-cart-action svg { display: none; }
+}
+
 .hd-home-offer-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;

@@ -69,6 +69,7 @@ function ProductCard({
   enableImageCarousel,
   compactCartAction = false,
   homeFeed = false,
+  exclusiveShelf = false,
   singleColumn = false,
   priority = false,
   taobaoStyle = false
@@ -618,7 +619,7 @@ function ProductCard({
     ].filter(Boolean).join(' · ');
     const cardRadius = useHomeFeed ? 'rounded-[18px]' : useCommerceMobileCard ? 'rounded-[14px]' : isShopProfileCompact ? 'rounded-2xl' : 'rounded-2xl';
     const imageAspect = isListCard ? 'h-auto min-h-[132px] w-[38%] shrink-0' : 'w-full';
-    const bodyPadding = singleColumn ? 'border-t border-stone-100 p-4 dark:border-neutral-800' : isShopProfileCompact
+    const bodyPadding = exclusiveShelf ? 'px-2 pb-2 pt-2' : singleColumn ? 'border-t border-stone-100 p-4 dark:border-neutral-800' : isShopProfileCompact
       ? 'p-2'
       : useHomeFeed
         ? 'px-2 pb-2 pt-2'
@@ -650,7 +651,9 @@ function ProductCard({
     const previewButton = !disableProductNavigation && p._id && (
       <button type="button" aria-haspopup="dialog" aria-label={'Aperçu rapide · ' + p.title}
         title="Aperçu rapide"
-        className={useHomeFeed && !singleColumn
+        className={exclusiveShelf
+          ? 'no-ui-btn grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#f1e1d4] bg-[#fff7ee] text-[#a7400b] dark:border-neutral-700 dark:bg-neutral-800 dark:text-orange-300'
+          : useHomeFeed && !singleColumn
           ? 'no-ui-btn grid h-11 w-11 place-items-center rounded-xl bg-orange-50 text-orange-800 dark:bg-neutral-800 dark:text-orange-300'
           : 'no-ui-btn -mr-1 grid h-10 w-10 shrink-0 place-items-center rounded-full bg-stone-100 text-stone-700 hover:bg-orange-50 hover:text-orange-800 motion-safe:transition motion-safe:active:scale-90 dark:bg-neutral-800 dark:text-neutral-200'}
         onClick={event => {
@@ -667,7 +670,7 @@ function ProductCard({
       <>
         <article
           ref={cardRef}
-          className={`hd-product-card group relative flex h-full min-w-0 overflow-hidden transition duration-200 hover:-translate-y-0.5 dark:border-neutral-800 dark:bg-neutral-950 ${useHomeFeed ? 'hd-home-product-card' : ''} ${cardRadius} ${
+          className={`hd-product-card group relative flex h-full min-w-0 overflow-hidden transition duration-200 hover:-translate-y-0.5 dark:border-neutral-800 dark:bg-neutral-950 ${useHomeFeed ? 'hd-home-product-card' : ''} ${exclusiveShelf ? 'hd-exclusive-product-card' : ''} ${cardRadius} ${
             useCommerceMobileCard
               ? useHomeFeed
                 ? 'border-0 bg-white shadow-none hover:shadow-none'
@@ -697,7 +700,7 @@ function ProductCard({
               }
               handleProductClick?.(p);
             }}
-            style={isListCard ? undefined : { aspectRatio: photoAspect }}
+            style={isListCard ? undefined : { aspectRatio: exclusiveShelf ? '5 / 4' : photoAspect }}
             className={`relative block shrink-0 overflow-hidden ${useHomeFeed ? 'bg-[#f1ece4]' : 'bg-neutral-100 dark:bg-neutral-900'} ${imageAspect}`}
           >
             {showMultiImageGallery ? (
@@ -813,7 +816,9 @@ function ProductCard({
                       trackCardInteraction('title_open');
                       handleProductClick?.(p);
                     }}
-                    className={singleColumn
+                    className={exclusiveShelf
+                      ? 'hd-home-product-title h-[2.6em] overflow-hidden text-[13px] font-semibold leading-[1.3] text-[#25211d] dark:text-white'
+                      : singleColumn
                       ? 'block text-lg font-bold leading-snug text-stone-950 [overflow-wrap:anywhere] dark:text-white'
                       : useHomeFeed
                       ? 'hd-home-product-title overflow-hidden text-[13px] font-semibold leading-[1.35] text-[#141210] transition hover:text-[#57534e] dark:text-white dark:hover:text-neutral-200'
@@ -839,16 +844,26 @@ function ProductCard({
               </div>
               {(!useHomeFeed || singleColumn) && previewButton}
             </div>
-            <div className={`[container-type:inline-size] flex flex-wrap items-baseline gap-1.5 ${singleColumn ? 'order-first [overflow-wrap:anywhere]' : useHomeFeed ? 'hd-feed-pricing' : useCommerceMobileCard ? '-mt-0.5' : ''}`}>
-              <span className={`${singleColumn ? 'text-2xl leading-tight' : useHomeFeed ? 'text-[20px] leading-tight tracking-[-0.02em]' : useCommerceMobileCard ? 'text-[18px] leading-tight' : priceClass} hd-product-price font-black tracking-tight text-[#e85d00] dark:text-orange-400`}>
+            <div className={`[container-type:inline-size] flex ${exclusiveShelf ? 'flex-col items-start gap-0.5' : 'flex-wrap items-baseline gap-1.5'} ${singleColumn ? 'order-first [overflow-wrap:anywhere]' : useHomeFeed ? 'hd-feed-pricing' : useCommerceMobileCard ? '-mt-0.5' : ''}`}>
+              <span className={`${exclusiveShelf ? 'text-[19px] leading-tight tracking-[-0.025em]' : singleColumn ? 'text-2xl leading-tight' : useHomeFeed ? 'text-[20px] leading-tight tracking-[-0.02em]' : useCommerceMobileCard ? 'text-[18px] leading-tight' : priceClass} hd-product-price font-black tracking-tight text-[#e85d00] dark:text-orange-400`}>
                 {priceDisplay}
               </span>
-              {originalPrice && !isShopProfileCompact && (!useCommerceMobileCard || useHomeFeed) ? (
+              {!exclusiveShelf && originalPrice && !isShopProfileCompact && (!useCommerceMobileCard || useHomeFeed) ? (
                 <span className="text-xs font-medium text-stone-500 line-through dark:text-neutral-400">{originalPrice}</span>
               ) : null}
             </div>
 
-            {p.onlineExclusive === true && (
+            {exclusiveShelf && (
+              <div className="min-h-7 text-[10.5px] leading-[14px]">
+                {originalPrice && hasDiscount ? (
+                  <>
+                    <p className="font-medium text-stone-500 line-through dark:text-neutral-400">{originalPrice}</p>
+                    <p className="font-bold text-[#a7400b] dark:text-orange-300">Éco. {formatPrice(cardPricing.originalPrice - cardPricing.currentPrice)}</p>
+                  </>
+                ) : <p className="font-semibold text-[#a7400b] dark:text-orange-300">Prix exclusif en ligne</p>}
+              </div>
+            )}
+            {!exclusiveShelf && p.onlineExclusive === true && (
               <div className="flex flex-wrap items-center gap-1 text-[11px] font-bold leading-tight text-orange-800 dark:text-orange-300">
                 <span className="rounded-md bg-orange-50 px-1.5 py-1 dark:bg-orange-950/50">Exclusivité HDMarket</span>
                 {hasDiscount && cardPricing.originalPrice > cardPricing.currentPrice && (
@@ -890,12 +905,14 @@ function ProductCard({
             {useHomeFeed ? (
               <div className="mt-auto grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 break-words text-xs font-medium leading-4 text-stone-600 dark:text-neutral-300">
                 {!singleColumn && <>
-                {homeMetadata && <p className="col-span-2">{homeMetadata}</p>}
-                {trustLabel && <p className="hd-delivery-label col-span-2 mb-1 inline-flex w-fit items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                {!exclusiveShelf && homeMetadata && <p className="col-span-2">{homeMetadata}</p>}
+                {trustLabel && <p className={exclusiveShelf
+                  ? "hd-delivery-label col-span-2 inline-flex min-w-0 items-center gap-1 text-[10.5px] font-semibold leading-4 text-emerald-800 dark:text-emerald-300"
+                  : "hd-delivery-label col-span-2 mb-1 inline-flex w-fit items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] font-bold text-emerald-800"}>
                   {freeDeliveryAvailable ? <TruckIcon className="h-3.5 w-3.5 shrink-0" /> : pickupOnly ? <CubeIcon className="h-3.5 w-3.5 shrink-0" /> : <ShieldCheckIcon className="h-3.5 w-3.5 shrink-0" />}
                   {trustLabel}
                 </p>}
-                <p className={`flex min-w-0 items-center gap-1 ${!isOwner ? 'col-span-2' : ''}`}>
+                <p className={`flex min-w-0 items-center gap-1 ${exclusiveShelf ? 'text-[10.5px] text-stone-500 dark:text-neutral-400' : ''} ${!isOwner ? 'col-span-2' : ''}`}>
                   {productCity && <MapPinIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
                   <span className="truncate">{productCity || conditionLabel}</span>
                 </p>
@@ -911,12 +928,12 @@ function ProductCard({
                         handleAddToCart(event.currentTarget);
                       }}
                       disabled={adding || inCart}
-                      className={`no-ui-btn hd-cart-action min-w-0 flex-1 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-1 text-[13px] font-bold transition active:scale-95 disabled:cursor-default ${inCart ? 'bg-emerald-50 text-emerald-800' : 'bg-gradient-to-r from-[#d34506] to-[#bd3808] text-white shadow-sm hover:brightness-110'}`}
-                      aria-label={[inCart ? 'Déjà dans le panier' : singleColumn && hasOptions ? 'Choisir les options' : 'Ajouter au panier', p.title].filter(Boolean).join(' — ')}
+                      className={`no-ui-btn hd-cart-action min-w-0 flex-1 inline-flex min-h-11 items-center justify-center rounded-xl px-1 font-bold transition active:scale-95 disabled:cursor-default ${exclusiveShelf ? 'gap-1 text-[11px] hd-exclusive-cart-action' : 'gap-1.5 text-[13px]'} ${inCart ? 'bg-emerald-50 text-emerald-800' : exclusiveShelf ? 'bg-[#c54b05] text-white hover:bg-[#b44304]' : 'bg-gradient-to-r from-[#d34506] to-[#bd3808] text-white shadow-sm hover:brightness-110'}`}
+                      aria-label={[inCart ? 'Déjà dans le panier' : (singleColumn || exclusiveShelf) && hasOptions ? 'Choisir les options' : 'Ajouter au panier', p.title].filter(Boolean).join(' — ')}
                     >
-                      <span className="inline-flex items-center gap-1.5">
+                      <span className={`inline-flex min-w-0 items-center ${exclusiveShelf ? "gap-1" : "gap-1.5"}`}>
                         {adding ? <ArrowPathIcon className="h-[17px] w-[17px] animate-spin" /> : inCart ? <CheckIcon className="h-[17px] w-[17px]" /> : <ShoppingCartIcon className="h-[17px] w-[17px]" />}
-                        {adding ? 'Ajout…' : inCart ? 'Au panier' : singleColumn ? (hasOptions ? 'Choisir les options' : 'Ajouter au panier') : 'Ajouter'}
+                        {adding ? 'Ajout…' : inCart ? 'Au panier' : singleColumn ? (hasOptions ? 'Choisir les options' : 'Ajouter au panier') : exclusiveShelf && hasOptions ? 'Choisir' : 'Ajouter'}
                       </span>
                     </button>
                   ) : (
