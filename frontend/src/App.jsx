@@ -21,6 +21,7 @@ import { ShopProfileLoadProvider, useShopProfileLoad } from './context/ShopProfi
 import { hasAnyPermission } from './utils/permissions';
 import { applyAppBranding } from './utils/appIcon';
 import { fetchAppLogo } from './utils/appLogoStore';
+import { subscribeToSettingsRefresh } from './utils/settingsRefresh';
 import { queryClient } from './lib/queryClient';
 import pwaInstallService from './services/pwaInstallService';
 import { useToast } from './context/ToastContext';
@@ -420,45 +421,6 @@ function AppContent() {
     navigate,
     showToast
   ]);
-
-  useEffect(() => {
-    let active = true;
-    const branding = { icon: '', favicon: '' };
-    // Cached so index.html's inline script can apply these to the favicon/
-    // apple-touch-icon links before the app bundle even loads on a repeat visit
-    // — see the two inline <script> blocks there for the read side.
-    const cacheBrandIcons = ({ icon, favicon }) => {
-      try {
-        window.localStorage.setItem('hdmarket:brand-icons', JSON.stringify({ icon, favicon }));
-      } catch {
-        // Storage is an optimization; the API remains the source of truth.
-      }
-    };
-    const onLogoUpdate = (event) => {
-      const { appIcon, appFavicon } = event?.detail || {};
-      if (!appIcon && !appFavicon) return;
-      if (appIcon) branding.icon = appIcon;
-      if (appFavicon) branding.favicon = appFavicon;
-      applyAppBranding(branding);
-      cacheBrandIcons(branding);
-    };
-    window.addEventListener('hdmarket:app-logo-updated', onLogoUpdate);
-    fetchAppLogo()
-      .then((res) => {
-        if (!active || !res) return;
-        branding.icon = res.appIcon || '';
-        branding.favicon = res.appFavicon || '';
-        if (branding.icon || branding.favicon) {
-          applyAppBranding(branding);
-          cacheBrandIcons(branding);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-      window.removeEventListener('hdmarket:app-logo-updated', onLogoUpdate);
-    };
-  }, []);
 
   // Only actual pending work may block browsing; never wait for a brand animation.
   const chatEnabled = isFeatureEnabled('enable_chat', { defaultValue: true });
@@ -1461,49 +1423,47 @@ export default function App() {
     pwaInstallService.start();
   }, []);
 
+  // The installed app icon and browser favicon have their own settings.
+  // Header-logo events must never overwrite either of these head links.
   useEffect(() => {
-    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    let active = true;
+    let branding = { icon: '', favicon: '' };
+    try {
+      const cached = JSON.parse(window.localStorage.getItem('hdmarket:brand-icons') || '{}');
+      branding = { icon: cached?.icon || '', favicon: cached?.favicon || '' };
+    } catch {
+      // The static HTML icons remain available when storage is unavailable.
+    }
 
-    const fallbackLogo = '/favicon.svg';
-
-    const setHeadIcon = (href) => {
-      const iconHref = href || fallbackLogo;
-      const upsert = (rel) => {
-        let link = document.querySelector(`link[rel="${rel}"]`);
-        if (!link) {
-          link = document.createElement('link');
-          link.setAttribute('rel', rel);
-          document.head.appendChild(link);
-        }
-        link.setAttribute('href', iconHref);
+    const apply = () => {
+      applyAppBranding(branding);
+      try {
+        window.localStorage.setItem('hdmarket:brand-icons', JSON.stringify(branding));
+      } catch {
+        // Storage is only an optimization.
+      }
+    };
+    const update = (payload) => {
+      if (!active || !payload) return;
+      const { appIcon, appFavicon } = payload;
+      if (appIcon === undefined && appFavicon === undefined) return;
+      branding = {
+        icon: appIcon ?? branding.icon,
+        favicon: appFavicon ?? branding.favicon
       };
-
-      upsert('icon');
-      upsert('shortcut icon');
-      upsert('apple-touch-icon');
+      apply();
     };
+    const onLogoUpdate = (event) => update(event?.detail);
+    const load = (force = false) => fetchAppLogo({ force }).then(update).catch(() => {});
 
-    const applyFromPayload = (payload) => {
-      const nextLogo = payload?.appLogoDesktop || payload?.appLogoMobile || '';
-      setHeadIcon(nextLogo || fallbackLogo);
-    };
-
-    const onAppLogoUpdated = (event) => {
-      applyFromPayload(event?.detail || {});
-    };
-
-    setHeadIcon(fallbackLogo);
-    window.addEventListener('hdmarket:app-logo-updated', onAppLogoUpdated);
-
-    const timer = window.setTimeout(() => {
-      fetchAppLogo()
-        .then((res) => (res ? applyFromPayload(res) : setHeadIcon(fallbackLogo)))
-        .catch(() => setHeadIcon(fallbackLogo));
-    }, 800);
+    window.addEventListener('hdmarket:app-logo-updated', onLogoUpdate);
+    load();
+    const unsubscribe = subscribeToSettingsRefresh(() => load(true));
 
     return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('hdmarket:app-logo-updated', onAppLogoUpdated);
+      active = false;
+      unsubscribe();
+      window.removeEventListener('hdmarket:app-logo-updated', onLogoUpdate);
     };
   }, []);
 

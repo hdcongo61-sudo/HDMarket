@@ -1,12 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import useIsMobile from './useIsMobile';
-import { fetchAppLogo } from '../utils/appLogoStore';
+import { fetchAppLogo, getCachedAppLogo } from '../utils/appLogoStore';
 import { subscribeToSettingsRefresh } from '../utils/settingsRefresh';
 
 const APP_LOGO_CACHE_KEY = 'hdmarket:brand-logos';
 
 const readCachedLogos = () => {
   if (typeof window === 'undefined') return { mobile: '', desktop: '', auth: '' };
+  const shared = getCachedAppLogo();
+  if (shared) {
+    return {
+      mobile: shared.appLogoMobile || '',
+      desktop: shared.appLogoDesktop || '',
+      auth: shared.authLogo || ''
+    };
+  }
   try {
     const cached = JSON.parse(window.localStorage.getItem(APP_LOGO_CACHE_KEY) || '{}');
     return {
@@ -43,9 +51,9 @@ export default function useAppBrandLogo() {
       if (!active) return;
       setLogos((prev) => {
         const next = {
-          mobile: event?.detail?.appLogoMobile || prev.mobile,
-          desktop: event?.detail?.appLogoDesktop || prev.desktop,
-          auth: event?.detail?.authLogo || prev.auth
+          mobile: event?.detail?.appLogoMobile ?? prev.mobile,
+          desktop: event?.detail?.appLogoDesktop ?? prev.desktop,
+          auth: event?.detail?.authLogo ?? prev.auth
         };
         cacheLogos(next);
         return next;

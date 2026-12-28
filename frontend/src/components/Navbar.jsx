@@ -22,7 +22,7 @@ import { resolveUserProfileImage } from "../utils/userAvatar";
 import { useAppSettings } from "../context/AppSettingsContext";
 import useCategories from '../hooks/useCategories';
 import { subscribeToSettingsRefresh } from '../utils/settingsRefresh';
-import { fetchAppLogo } from '../utils/appLogoStore';
+import useAppBrandLogo from '../hooks/useAppBrandLogo';
 import { loadSearchSuggestions } from '../utils/searchSuggestions';
 import { AdjustmentsHorizontalIcon, ArrowDownIcon, ArrowDownTrayIcon, ArrowLeftOnRectangleIcon, ArrowTrendingUpIcon, Bars3Icon, BellIcon, BoltIcon, BookmarkIcon, BookmarkSquareIcon, BuildingStorefrontIcon, CalendarIcon, CameraIcon, ChartBarIcon, ChatBubbleLeftIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, ClipboardDocumentListIcon, ClockIcon, Cog6ToothIcon, CubeIcon, DocumentTextIcon, EllipsisVerticalIcon, ExclamationCircleIcon, FilmIcon, FireIcon, FlagIcon, FunnelIcon, GiftIcon, HeartIcon, HomeIcon, MagnifyingGlassIcon, MapIcon, MapPinIcon, PencilIcon, PlusIcon, ReceiptPercentIcon, ShieldCheckIcon, ShoppingBagIcon, ShoppingCartIcon, SparklesIcon, Squares2X2Icon, StarIcon, TagIcon, TrashIcon, TruckIcon, UserCircleIcon, UserGroupIcon, UserIcon, UsersIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import VerifiedBadge from "./VerifiedBadge";
@@ -294,7 +294,8 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
   const [shops, setShops] = useState([]);
   const [shopsLoading, setShopsLoading] = useState(false);
   const [shopsError, setShopsError] = useState("");
-  const [appLogos, setAppLogos] = useState({ desktop: "", mobile: "" });
+  const { isMobile: isMobileBrand, mobileLogo, desktopLogo } = useAppBrandLogo();
+  const [failedBrandLogo, setFailedBrandLogo] = useState("");
   const [isShopMenuOpen, setIsShopMenuOpen] = useState(false);
   const [isCategoryMenuOpen, setIsCategoryMenuOpen] = useState(false);
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
@@ -332,11 +333,9 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
   // Disabled on mobile/PWA: long-press quick actions were creating accidental floating popups.
   const enableBottomBarQuickActions = false;
   const [customNavItems, setCustomNavItems] = useState(null); // Will be loaded from localStorage
-  // Default app logos (PWA assets) when no custom logo from API
-  const defaultAppLogo = '/favicon.svg';
-  const defaultMobileAppLogo = '/icons/icon-192.svg';
-  const desktopLogo = appLogos.desktop || appLogos.mobile || defaultAppLogo;
-  const mobileLogo = appLogos.mobile || appLogos.desktop || defaultMobileAppLogo;
+  // The admin's square mobile and horizontal desktop assets are independent.
+  // Never substitute the other viewport's artwork or the PWA install icon.
+  const displayedBrandLogo = isMobileBrand ? mobileLogo : desktopLogo;
   const mobileBrandText = String(
     app?.information?.appName ||
       app?.app_name ||
@@ -2987,52 +2986,6 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
     };
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    const loadAppLogos = async (force = false) => {
-      try {
-        const data = await fetchAppLogo({ force });
-        if (cancelled) return;
-        if (!data) {
-          setAppLogos({ desktop: "", mobile: "" });
-          return;
-        }
-        setAppLogos({
-          desktop: data.appLogoDesktop || "",
-          mobile: data.appLogoMobile || ""
-        });
-      } catch (error) {
-        if (!cancelled) {
-          setAppLogos({ desktop: "", mobile: "" });
-        }
-      }
-    };
-    const onAppLogoUpdated = (event) => {
-      if (cancelled) return;
-      const nextDesktop = event?.detail?.appLogoDesktop;
-      const nextMobile = event?.detail?.appLogoMobile;
-      if (!nextDesktop && !nextMobile) return;
-      setAppLogos((prev) => ({
-        desktop: nextDesktop || prev.desktop,
-        mobile: nextMobile || prev.mobile
-      }));
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('hdmarket:app-logo-updated', onAppLogoUpdated);
-    }
-
-    const timer = window.setTimeout(() => loadAppLogos(false), 900);
-    const unsubscribe = subscribeToSettingsRefresh(() => loadAppLogos(true));
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-      unsubscribe();
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('hdmarket:app-logo-updated', onAppLogoUpdated);
-      }
-    };
-  }, []);
-
   const quickSearchEmpty = !searching
     && !searchError
     && Boolean(searchQuery.trim())
@@ -3305,34 +3258,29 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
           <div className="hd-native-top-row flex items-center justify-between h-16 gap-4 lg:gap-6">
 
             {/* === LOGO HDMarket === */}
-            <Link to="/" onClick={handleHomeLogoClick} className="flex items-center space-x-2 sm:space-x-3 group active:scale-95 transition-transform">
-              {desktopLogo || mobileLogo ? (
-                <>
-                  <span
-                    className="inline-flex max-w-[136px] items-center truncate text-[27px] font-black leading-none tracking-normal text-[#e85d00] drop-shadow-sm sm:hidden"
-                    title={mobileBrandText}
-                  >
-                    {mobileBrandText}
-                  </span>
-                  <img
-                    src={desktopLogo || mobileLogo}
-                    alt={mobileBrandText}
-                    className="hidden h-[62px] w-auto max-w-[200px] object-contain sm:block transition-all duration-300 group-hover:scale-105"
-                    style={{ lineHeight: '28px' }}
-                  />
-                </>
+            <Link
+              to="/"
+              onClick={handleHomeLogoClick}
+              className="flex min-h-11 min-w-0 shrink-0 items-center group active:scale-95 transition-transform"
+              aria-label={mobileBrandText}
+            >
+              {displayedBrandLogo && failedBrandLogo !== displayedBrandLogo ? (
+                <img
+                  key={displayedBrandLogo}
+                  src={displayedBrandLogo}
+                  alt={mobileBrandText}
+                  onError={() => setFailedBrandLogo(displayedBrandLogo)}
+                  className={isMobileBrand
+                    ? "h-14 w-14 object-contain"
+                    : "h-[62px] w-auto max-w-[200px] object-contain transition-transform duration-300 group-hover:scale-105"}
+                />
               ) : (
-                <>
-                  <div className="w-10 h-10 sm:w-12 sm:h-12 bg-[#e85d00] rounded-xl flex items-center justify-center shadow-md sm:shadow-sm group-hover:shadow-sm transition-all duration-300 group-hover:scale-105">
-                    <span className="text-white font-black text-sm sm:text-base">HD</span>
-                  </div>
-                  <div className="hidden sm:flex flex-col">
-                    <span className="text-xl font-black text-gray-900 dark:text-white">
-                      {mobileBrandText}
-                    </span>
-                    <span className="text-xs text-gray-500 dark:text-gray-400 -mt-1">{t('nav.marketplacePremium', 'Marketplace HDMarket')}</span>
-                  </div>
-                </>
+                <span
+                  className="inline-flex max-w-[136px] items-center truncate text-[27px] font-black leading-none tracking-normal text-[#e85d00] drop-shadow-sm md:max-w-[200px]"
+                  title={mobileBrandText}
+                >
+                  {mobileBrandText}
+                </span>
               )}
             </Link>
 
