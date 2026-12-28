@@ -1740,7 +1740,7 @@ export const sendPasswordChangeCode = asyncHandler(async (req, res) => {
   if (!isEmailConfigured()) {
     return res.status(503).json({
       message:
-        "Email n'est pas configuré. Définissez EMAIL_USER et EMAIL_PASSWORD."
+        "Email n'est pas configuré. Veuillez réessayer plus tard."
     });
   }
   await sendVerificationCode(user.email, 'password_change');
@@ -1770,7 +1770,7 @@ export const changePassword = asyncHandler(async (req, res) => {
     if (!isEmailConfigured()) {
       return res.status(503).json({
         message:
-          "Email n'est pas configuré. Définissez EMAIL_USER et EMAIL_PASSWORD."
+          "Email n'est pas configuré. Veuillez réessayer plus tard."
       });
     }
     const verificationCheck = await checkVerificationCode(user.email, verificationCode, 'password_change');

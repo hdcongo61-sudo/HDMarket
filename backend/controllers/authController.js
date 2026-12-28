@@ -676,7 +676,7 @@ export const sendRegisterCode = asyncHandler(async (req, res) => {
 
   if (!isEmailConfigured()) {
     return res.status(503).json({
-      message: "Email n'est pas configuré. Définissez EMAIL_USER et EMAIL_PASSWORD."
+      message: "Email n'est pas configuré. Veuillez réessayer plus tard."
     });
   }
 
@@ -782,7 +782,7 @@ export const sendPasswordResetCode = asyncHandler(async (req, res) => {
   }
   if (!isEmailConfigured()) {
     return res.status(503).json({
-      message: "Email n'est pas configuré. Définissez EMAIL_USER et EMAIL_PASSWORD."
+      message: "Email n'est pas configuré. Veuillez réessayer plus tard."
     });
   }
   
@@ -814,7 +814,7 @@ export const resetPassword = asyncHandler(async (req, res) => {
   }
   if (!isEmailConfigured()) {
     return res.status(503).json({
-      message: "Email n'est pas configuré. Définissez EMAIL_USER et EMAIL_PASSWORD."
+      message: "Email n'est pas configuré. Veuillez réessayer plus tard."
     });
   }
   

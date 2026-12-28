@@ -1,44 +1,9 @@
 import crypto from 'crypto';
 import VerificationCode from '../models/verificationCodeModel.js';
-import nodemailer from 'nodemailer';
+import { isEmailConfigured, sendEmail } from './emailDelivery.js';
 import { getRuntimeConfig } from '../services/configService.js';
 
-// Email configuration
-const getEmailConfig = () => {
-  // Support multiple email providers
-  const emailService = process.env.EMAIL_SERVICE || 'gmail';
-  const emailUser = process.env.EMAIL_USER;
-  const emailPassword = process.env.EMAIL_PASSWORD;
-  const emailFrom = process.env.EMAIL_FROM || emailUser;
-
-  return {
-    service: emailService,
-    user: emailUser,
-    password: emailPassword,
-    from: emailFrom
-  };
-};
-
-export const isEmailConfigured = () => {
-  const { user, password } = getEmailConfig();
-  return Boolean(user && password);
-};
-
-// Create email transporter
-const getEmailTransporter = () => {
-  const config = getEmailConfig();
-  if (!config.user || !config.password) {
-    throw new Error('Email n\'est pas configuré. Définissez EMAIL_USER et EMAIL_PASSWORD.');
-  }
-
-  return nodemailer.createTransport({
-    service: config.service,
-    auth: {
-      user: config.user,
-      pass: config.password
-    }
-  });
-};
+export { isEmailConfigured };
 
 // Generate 6-digit verification code
 const generateCode = () => {
@@ -48,11 +13,9 @@ const generateCode = () => {
 // Send verification email
 const sendVerificationEmail = async (email, code, type) => {
   if (!isEmailConfigured()) {
-    throw new Error('Email n\'est pas configuré. Définissez EMAIL_USER et EMAIL_PASSWORD.');
+    throw new Error('Email n\'est pas configuré. Veuillez réessayer plus tard.');
   }
 
-  const transporter = getEmailTransporter();
-  const config = getEmailConfig();
 
   let subject = '';
   let html = '';
@@ -114,8 +77,7 @@ const sendVerificationEmail = async (email, code, type) => {
   }
 
   try {
-    await transporter.sendMail({
-      from: config.from,
+    await sendEmail({
       to: email,
       subject,
       html
@@ -146,7 +108,7 @@ export const sendVerificationCode = async (email, type = 'registration') => {
   }
 
   if (!isEmailConfigured()) {
-    const err = new Error('Email n\'est pas configuré. Définissez EMAIL_USER et EMAIL_PASSWORD.');
+    const err = new Error('Email n\'est pas configuré. Veuillez réessayer plus tard.');
     err.status = 503;
     throw err;
   }

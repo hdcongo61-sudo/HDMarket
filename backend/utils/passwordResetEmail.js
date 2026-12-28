@@ -1,33 +1,5 @@
 import crypto from 'crypto';
-import nodemailer from 'nodemailer';
-import { isEmailConfigured } from './firebaseVerification.js';
-
-const getEmailConfig = () => {
-  const emailService = process.env.EMAIL_SERVICE || 'gmail';
-  const emailUser = process.env.EMAIL_USER;
-  const emailPassword = process.env.EMAIL_PASSWORD;
-  const emailFrom = process.env.EMAIL_FROM || emailUser;
-  return {
-    service: emailService,
-    user: emailUser,
-    password: emailPassword,
-    from: emailFrom
-  };
-};
-
-const getEmailTransporter = () => {
-  const config = getEmailConfig();
-  if (!config.user || !config.password) {
-    throw new Error("Email n'est pas configuré. Définissez EMAIL_USER et EMAIL_PASSWORD.");
-  }
-  return nodemailer.createTransport({
-    service: config.service,
-    auth: {
-      user: config.user,
-      pass: config.password
-    }
-  });
-};
+import { isEmailConfigured, sendEmail } from './emailDelivery.js';
 
 export const generatePasswordResetToken = () => crypto.randomBytes(32).toString('hex');
 
@@ -51,13 +23,11 @@ export const sendPasswordResetLinkEmail = async ({
     throw err;
   }
   if (!isEmailConfigured()) {
-    const err = new Error("Email n'est pas configuré. Définissez EMAIL_USER et EMAIL_PASSWORD.");
+    const err = new Error("Email n'est pas configuré. Veuillez réessayer plus tard.");
     err.status = 503;
     throw err;
   }
 
-  const transporter = getEmailTransporter();
-  const config = getEmailConfig();
   const appUrl = process.env.APP_URL || process.env.CLIENT_URL || 'http://localhost:5173';
   const resetUrl = `${appUrl.replace(/\/$/, '')}/reset-password?token=${encodeURIComponent(token)}`;
   const actorLabel = triggeredBy === 'admin' ? 'par un administrateur' : triggeredBy === 'founder' ? 'par le fondateur' : 'depuis votre compte';
@@ -76,8 +46,7 @@ export const sendPasswordResetLinkEmail = async ({
     </div>
   `;
 
-  await transporter.sendMail({
-    from: config.from,
+  await sendEmail({
     to: String(email).toLowerCase().trim(),
     subject: 'Réinitialisation de mot de passe - HDMarket',
     html

@@ -1,6 +1,6 @@
 import asyncHandler from 'express-async-handler';
 import mongoose from 'mongoose';
-import nodemailer from 'nodemailer';
+import { sendEmail } from '../utils/emailDelivery.js';
 import User from '../models/userModel.js';
 import AuditLog from '../models/auditLogModel.js';
 import Product from '../models/productModel.js';
@@ -43,26 +43,10 @@ const toManagedUser = (user) => ({
   updatedAt: user.updatedAt
 });
 
-const emailTransport = () => {
-  if (!isEmailConfigured()) return null;
-  const service = process.env.EMAIL_SERVICE || 'gmail';
-  const user = process.env.EMAIL_USER;
-  const pass = process.env.EMAIL_PASSWORD;
-  if (!user || !pass) return null;
-  return nodemailer.createTransport({
-    service,
-    auth: { user, pass }
-  });
-};
-
 const sendRoleChangeEmail = async ({ email, name, role }) => {
   if (!email || !isEmailConfigured()) return false;
-  const transporter = emailTransport();
-  if (!transporter) return false;
-  const from = process.env.EMAIL_FROM || process.env.EMAIL_USER;
   const roleLabel = role === 'admin' ? 'Administrateur' : role === 'founder' ? 'Fondateur' : 'Utilisateur';
-  await transporter.sendMail({
-    from,
+  await sendEmail({
     to: String(email).toLowerCase().trim(),
     subject: 'Mise à jour de votre rôle HDMarket',
     html: `
