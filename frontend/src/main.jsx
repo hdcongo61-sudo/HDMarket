@@ -15,47 +15,51 @@ import { queryClient } from './lib/queryClient';
 import { registerServiceWorker, unregisterServiceWorker } from './utils/serviceWorker';
 import { initErrorTracking } from './utils/errorTracking';
 import GlobalErrorBoundary from './components/GlobalErrorBoundary';
+import { refreshLaunchConfig } from './utils/launchConfig';
+import { subscribeToSettingsRefresh } from './utils/settingsRefresh';
 
 initErrorTracking();
 
 // The HTML launch screen is already visible while the app bundle loads.
+// Hand off once per document. Returning from the background is not a new launch.
 function LaunchHandoff() {
+  React.useEffect(() => {
+    void refreshLaunchConfig();
+    return subscribeToSettingsRefresh(refreshLaunchConfig);
+  }, []);
+
   React.useEffect(() => {
     const splash = document.getElementById('launch-screen');
     const app = document.getElementById('root');
-    if (!splash) return;
-    const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-    let frame;
-    let timer;
-    const cancel = () => {
-      cancelAnimationFrame(frame);
-      clearTimeout(timer);
-    };
+    if (!splash || splash.hidden || !app) return;
+    const skip = document.getElementById('launch-skip');
+    let frame, timer, revealed = false;
     const revealApp = () => {
+      if (revealed) return;
+      revealed = true;
+      clearTimeout(timer);
       splash.hidden = true;
       app.inert = false;
       splash.querySelector('.hd-boot-recovery').hidden = true;
     };
-    const afterPaint = () => {
-      cancel();
-      frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(() => { timer = setTimeout(revealApp, 800); });
-      });
-    };
-    const onVisibility = () => {
-      if (document.hidden && standalone) {
-        cancel();
-        splash.hidden = false;
-        app.inert = true;
-      } else if (!document.hidden && !splash.hidden) {
-        afterPaint();
+    const ready = () => {
+      // A chosen custom artwork may have an admin-configured duration, but
+      // that duration runs from the start of the one HTML launch, not from
+      // React mount. The bundled loader never adds an artificial wait.
+      const remaining = Math.max(0, Number(splash.dataset.until || 0) - Date.now());
+      if (remaining > 0 && skip) {
+        skip.hidden = false;
+        skip.addEventListener('click', revealApp);
+        timer = setTimeout(revealApp, remaining);
+      } else {
+        revealApp();
       }
     };
-    afterPaint();
-    document.addEventListener('visibilitychange', onVisibility);
+    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(ready); });
     return () => {
-      cancel();
-      document.removeEventListener('visibilitychange', onVisibility);
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      skip?.removeEventListener('click', revealApp);
     };
   }, []);
   return null;

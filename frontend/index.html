@@ -55,6 +55,21 @@
     <style>
         #launch-screen { position: fixed; inset: 0; z-index: 2147483647; overflow: auto; background: white; }
         #launch-screen:not([hidden]) + #root { visibility: hidden; }
+        #launch-custom {
+          position: absolute; inset: 0; width: 100%; height: 100%;
+          object-fit: contain; background: white;
+        }
+        #launch-screen[data-variant="pending-custom"] .hd-boot-art,
+        #launch-screen[data-variant="custom"] .hd-boot-art,
+        #launch-screen[data-variant="custom"] .hd-boot-logo,
+        #launch-screen[data-variant="custom"] .hd-boot-title { visibility: hidden; }
+        .hd-boot-recovery:not([hidden]) { position: relative; z-index: 2; background: white; padding: 12px; border-radius: 12px; }
+        #launch-skip {
+          position: absolute; z-index: 3; right: max(16px, env(safe-area-inset-right));
+          top: max(16px, env(safe-area-inset-top)); border: 1px solid #ded8d1;
+          border-radius: 999px; min-height: 44px; padding: 0 16px;
+          background: rgba(255,255,255,.95); color: #241f1a; font-weight: 700;
+        }
         .hd-boot-shell {
           box-sizing: border-box;
           min-height: 100vh;
@@ -111,7 +126,9 @@
       </style>
   </head>
   <body>
-    <div id="launch-screen">
+    <div id="launch-screen" data-variant="default">
+      <img id="launch-custom" alt="" hidden />
+      <button id="launch-skip" type="button" hidden>Passer</button>
       <div class="hd-boot-shell" aria-label="HDMarket">
         <div class="hd-boot-art" aria-hidden="true">
           <img fetchpriority="high" src="/images/market-launch.webp" width="640" height="800" alt="" />
@@ -139,6 +156,40 @@
       </div>
     </div>
     <div id="root" inert></div>
+    <script>
+      // Choose at most one artwork at startup. Never insert a
+      // second full-screen view after the app has become usable. The public
+      // settings are refreshed by React for the next genuine launch.
+      (function () {
+        try {
+          if (location.pathname !== '/') return;
+          var config = JSON.parse(localStorage.getItem('hdmarket:launch-config:v1') || 'null');
+          if (!config || !Number.isFinite(config.savedAt) || Date.now() < config.savedAt ||
+              Date.now() - config.savedAt > 24 * 60 * 60 * 1000 ||
+              typeof config.image !== 'string' || !/^(https:\/\/|\/(?![\/\\]))/.test(config.image)) return;
+          var url = new URL(config.image, location.href);
+          if (url.username || url.password) return;
+          var duration = Math.min(30, Math.max(1, Number(config.seconds) || 3));
+          var launch = document.getElementById('launch-screen');
+          var artwork = document.getElementById('launch-custom');
+          var startedAt = Date.now();
+          launch.dataset.variant = "pending-custom";
+          function choose() {
+            if (launch.hidden || !artwork.complete || !artwork.naturalWidth) return;
+            launch.dataset.variant = 'custom';
+            launch.dataset.until = String(startedAt + duration * 1000);
+            artwork.hidden = false;
+          }
+          artwork.addEventListener('load', choose, { once: true });
+          artwork.addEventListener('error', function () {
+            if (!launch.hidden) launch.dataset.variant = 'default';
+          }, { once: true });
+          artwork.src = url.href;
+          choose();
+
+        } catch (e) { /* The local, bundled artwork remains available. */ }
+      })();
+    </script>
     <noscript>HDMarket nécessite JavaScript pour fonctionner.</noscript>
     <script type="module" src="/src/main.jsx"></script>
   </body>

@@ -1585,7 +1585,7 @@ export default function AdminAppSettings() {
               <div>
                 <h2 className="text-lg font-black tracking-tight text-gray-900">Écran de démarrage</h2>
                 <p className="text-sm text-gray-500">
-                  PhotoIcon plein écran affichée à l’ouverture de l’app avant la page d’accueil. Durée en secondes (1–30) et bouton « Passer ».
+                  Visuel personnalisé du lancement, utilisé à la place du visuel standard lorsqu’il est déjà disponible. Durée totale (1–30 secondes) et bouton « Passer ». Les modifications s’appliquent au prochain lancement.
                 </p>
               </div>
             </div>
@@ -1658,7 +1658,7 @@ export default function AdminAppSettings() {
               <div>
                 <h2 className="text-base font-black text-gray-900">Splash animé (lancement)</h2>
                 <p className="text-sm font-medium text-gray-500">
-                  Animation de marque HD Market affichée au démarrage de l’app. Indépendante de l’écran de démarrage ci-dessus.
+                  Le visuel standard protège le chargement initial. Il ne s’ajoute pas à un second écran personnalisé et ne se réaffiche pas au retour dans l’application.
                 </p>
               </div>
             </div>

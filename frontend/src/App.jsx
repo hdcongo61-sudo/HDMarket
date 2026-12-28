@@ -1,9 +1,8 @@
 import ProductMonitoring from './components/ProductMonitoring';
 import React, { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, matchPath, useLocation, useNavigate, useParams } from 'react-router-dom';
-import api, { abortPendingRequests } from './services/api';
+import { abortPendingRequests } from './services/api';
 import Navbar from './components/Navbar';
-import SplashScreen from './components/SplashScreen';
 import RoutePageSkeleton from './components/RoutePageSkeleton';
 import NetworkStatusBanner from './components/NetworkStatusBanner';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -24,7 +23,6 @@ import { applyAppBranding } from './utils/appIcon';
 import { fetchAppLogo } from './utils/appLogoStore';
 import { queryClient } from './lib/queryClient';
 import pwaInstallService from './services/pwaInstallService';
-import { subscribeToSettingsRefresh } from './utils/settingsRefresh';
 import { useToast } from './context/ToastContext';
 import { getRouteHierarchy } from './utils/routeHierarchy';
 
@@ -398,8 +396,6 @@ function AppContent() {
     loading: appSettingsLoading
   } = useAppSettings();
   const shopLoad = useShopProfileLoad();
-  const [splashConfig, setSplashConfig] = useState(null);
-  const [splashDismissed, setSplashDismissed] = useState(false);
   const isShopRoute = isShopProfileRoute(pathname);
 
   useEffect(() => {
@@ -424,19 +420,6 @@ function AppContent() {
     navigate,
     showToast
   ]);
-
-  useEffect(() => {
-    // Promotional splash settings apply only to the home page.
-    const loadSplashSettings = () => api
-      .get('/settings/splash', { skipCache: true, headers: { 'x-skip-cache': '1' } })
-      .then((res) => {
-        const data = res.data || null;
-        setSplashConfig(data);
-      })
-      .catch(() => setSplashConfig(null));
-    loadSplashSettings();
-    return subscribeToSettingsRefresh(loadSplashSettings);
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -476,12 +459,6 @@ function AppContent() {
       window.removeEventListener('hdmarket:app-logo-updated', onLogoUpdate);
     };
   }, []);
-
-  const showSplash =
-    pathname === '/' &&
-    splashConfig?.splashEnabled !== false &&
-    splashConfig?.splashImage &&
-    !splashDismissed;
 
   // Only actual pending work may block browsing; never wait for a brand animation.
   const chatEnabled = isFeatureEnabled('enable_chat', { defaultValue: true });
@@ -623,16 +600,6 @@ function AppContent() {
     }
   }, [pathname, isShopRoute, shopLoad]);
 
-
-  if (showSplash) {
-    return (
-      <SplashScreen
-        splashImage={splashConfig.splashImage}
-        splashDurationSeconds={splashConfig.splashDurationSeconds}
-        onDismiss={() => setSplashDismissed(true)}
-      />
-    );
-  }
 
   // Only redirect to courier dashboard when user has courier access but is on a normal route
   // and has not explicitly chosen "Compte normal" (view as normal account).
