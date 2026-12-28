@@ -1,3 +1,4 @@
+import { normalizeSearchText } from '../utils/searchText';
 import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AuthContext from '../context/AuthContext';
@@ -334,12 +335,12 @@ export default function VerifiedShops() {
   const allShopsForModal = useMemo(() => {
     const all = [...shops, ...pendingShops];
     if (!allShopsSearch.trim()) return all;
-    const query = allShopsSearch.toLowerCase().trim();
+    const query = normalizeSearchText(allShopsSearch);
     return all.filter(
       (shop) =>
-        shop.shopName?.toLowerCase().includes(query) ||
-        shop.shopAddress?.toLowerCase().includes(query) ||
-        shop.name?.toLowerCase().includes(query)
+        normalizeSearchText(shop.shopName).includes(query) ||
+        normalizeSearchText(shop.shopAddress).includes(query) ||
+        normalizeSearchText(shop.name).includes(query)
     );
   }, [shops, pendingShops, allShopsSearch]);
 

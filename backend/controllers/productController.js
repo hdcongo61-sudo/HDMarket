@@ -1,3 +1,4 @@
+import { buildSearchRegex, MAX_SEARCH_LENGTH } from '../utils/searchText.js';
 import { photoRatioIndex } from '../utils/productPhotoRatios.js';
 import asyncHandler from 'express-async-handler';
 import crypto from 'crypto';
@@ -1450,10 +1451,11 @@ export const getPublicProducts = asyncHandler(async (req, res) => {
     }
   }
 
-  // Search query
-  if (q) {
-    const matcher = new RegExp(q.trim(), 'i');
-    const matchingTagIds = await resolveTagFilter(q);
+  // Literal accent-insensitive search over existing catalog data.
+  const matcher = buildSearchRegex(q);
+  if (q && q.trim() && !matcher) return res.status(400).json({ message: 'Recherche invalide.' });
+  if (matcher) {
+    const matchingTagIds = await resolveTagFilter(q, { accentInsensitive: true });
     filter.$or = [{ title: matcher }, { description: matcher }, { brand: matcher }];
     if (matchingTagIds.length) filter.$or.push({ tags: { $in: matchingTagIds } });
   }
@@ -1468,7 +1470,9 @@ export const getPublicProducts = asyncHandler(async (req, res) => {
 
   // Category filter
   if (category) {
-    filter.category = new RegExp(`^${category.trim()}$`, 'i');
+    const categoryMatcher = buildSearchRegex(category, { exact: true });
+    if (category.trim() && !categoryMatcher) return res.status(400).json({ message: 'Recherche invalide.' });
+    if (categoryMatcher) filter.category = categoryMatcher;
   }
 
   // City filter
@@ -1670,7 +1674,8 @@ export const getPublicProducts = asyncHandler(async (req, res) => {
       {
         $sort: {
           locationPriorityRank: 1,
-          ...locationSortBy
+          ...locationSortBy,
+          _id: -1
         }
       },
       {
@@ -2382,14 +2387,14 @@ export const getPublicWholesaleProducts = asyncHandler(async (req, res) => {
     filter.city = userCityParam;
   }
 
-  if (q) {
-    const matcher = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    filter.$or = [{ title: matcher }, { description: matcher }];
-  }
+  if (q.length > MAX_SEARCH_LENGTH || category.length > MAX_SEARCH_LENGTH) return res.status(400).json({ message: 'Recherche invalide.' });
+  const matcher = buildSearchRegex(q);
+  if (q && !matcher) return res.status(400).json({ message: 'Recherche invalide.' });
+  if (matcher) filter.$or = [{ title: matcher }, { description: matcher }];
 
-  if (category) {
-    filter.category = new RegExp(`^${category.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
-  }
+  const categoryMatcher = buildSearchRegex(category, { exact: true });
+  if (category && !categoryMatcher) return res.status(400).json({ message: 'Recherche invalide.' });
+  if (categoryMatcher) filter.category = categoryMatcher;
 
   const baseFilter = applyBlockedUsersToFilter(filter, blockedSellerIds);
   const visibleFilter = await withVerifiedPublicProductFilter(baseFilter);

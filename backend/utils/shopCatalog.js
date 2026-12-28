@@ -1,3 +1,4 @@
+import { buildSearchRegex } from './searchText.js';
 const newest = { createdAt: -1, _id: -1 };
 const sorts = new Map([
   ['asc', { price: 1, ...newest }],
@@ -34,8 +35,12 @@ export function shopCatalogQuery(base, query, promos) {
   const promoIds = promos.filter(p => p.appliesTo === 'product' && p.productId).map(p => p.productId);
   const allPromo = promos.some(p => p.appliesTo === 'boutique');
   const term = typeof query.q === 'string' ? query.q.trim().slice(0, 100) : '';
-  if (term) filters.push({ title: new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') });
-  if (typeof query.category === 'string' && query.category) filters.push({ category: query.category });
+  const matcher = buildSearchRegex(term);
+  if (matcher) filters.push({ title: matcher });
+  else if (term) filters.push({ _id: { $exists: false } });
+  const categoryMatcher = buildSearchRegex(query.category, { exact: true });
+  if (categoryMatcher) filters.push({ category: categoryMatcher });
+  else if (typeof query.category === 'string' && query.category.trim()) filters.push({ _id: { $exists: false } });
   // The public Promos tab includes seller codes, actual markdowns and online
   // exclusives. Keep the summary and filter predicates in sync.
   const promotedFilter = { $or: [{ _id: { $in: promoIds } }, { discount: { $gt: 0 } }, { onlineExclusive: true }] };

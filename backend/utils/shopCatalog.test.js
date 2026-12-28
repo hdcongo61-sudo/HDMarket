@@ -34,3 +34,12 @@ it('distinguishes shop-wide offers from product-only offers', () => {
   expect(noCoupons.filter.$and[1].$or).toContainEqual({ onlineExclusive: true });
   expect(result.sort.salesCount).toBe(-1);
 });
+
+it('finds the same shop listings for accented and unaccented search text', () => {
+  const a=shopCatalogQuery(base,{q:'étagère'},[]).filter.$and[1].title;
+  const b=shopCatalogQuery(base,{q:'etagere'},[]).filter.$and[1].title;
+  expect(a.source).toBe(b.source);
+  expect(a.test('ETAGERE MURALE')).toBe(true);
+  expect(b.test('Étagère en bois')).toBe(true);
+  expect(b.test('Canapé')).toBe(false);
+});

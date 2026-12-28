@@ -767,8 +767,8 @@ export const schemas = {
     rejectionReason: Joi.string().max(500).allow('', null)
   }),
   publicQuery: Joi.object({
-    q: Joi.string().allow(''),
-    category: Joi.string().allow(''),
+    q: Joi.string().max(200).allow(''),
+    category: Joi.string().max(200).allow(''),
     city: Joi.string().trim().min(2).max(80),
     userCity: Joi.string().trim().min(2).max(80),
     locationPriority: Joi.boolean().truthy('true').falsy('false'),

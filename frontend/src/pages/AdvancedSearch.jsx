@@ -1,3 +1,4 @@
+import { searchSnapshotTerm } from '../utils/searchText';
 import CatalogRefreshControl from '../components/ui/CatalogRefreshControl';
 import useCatalogCacheScope from '../hooks/useCatalogCacheScope';
 import { readCatalogPage } from '../utils/catalogPage';
@@ -137,7 +138,7 @@ export default function AdvancedSearch() {
         'advanced-search',
         cacheScope,
         pageSize,
-        searchQuery || 'none',
+        searchSnapshotTerm(searchQuery),
         category || 'all',
         city || 'all',
         condition || 'all',

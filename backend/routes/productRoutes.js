@@ -1,3 +1,4 @@
+import { normalizeSearchCacheQuery } from '../utils/searchText.js';
 import express from 'express';
 import { writeProduct } from '../controllers/productWritingController.js';
 import { optionalProtect } from '../middlewares/authMiddleware.js';
@@ -97,12 +98,12 @@ router.get(
 // Public (validation query) - with caching
 router.get('/public/highlights', cacheMiddleware({ ttl: 300000 }), getPublicHighlights);
 router.get('/public/installments', cacheMiddleware({ ttl: 300000 }), getPublicInstallmentProducts);
-router.get('/public/wholesale', cacheMiddleware({ ttl: 300000 }), getPublicWholesaleProducts);
-router.get('/wholesale', cacheMiddleware({ ttl: 300000 }), getPublicWholesaleProducts);
+router.get('/public/wholesale', cacheMiddleware({ ttl: 300000, queryTransform: normalizeSearchCacheQuery }), getPublicWholesaleProducts);
+router.get('/wholesale', cacheMiddleware({ ttl: 300000, queryTransform: normalizeSearchCacheQuery }), getPublicWholesaleProducts);
 router.get('/public/pickup-only', cacheMiddleware({ ttl: 300000 }), getPublicPickupOnlyProducts);
 router.get('/public/top-sales', cacheMiddleware({ ttl: 300000 }), getTopSales);
 router.get('/public/top-sales/today', cacheMiddleware({ ttl: 120000 }), getTopSalesTodayByCity);
-router.get('/public', cacheMiddleware({ ttl: 180000 }), validate(schemas.publicQuery, 'query'), getPublicProducts);
+router.get('/public', cacheMiddleware({ ttl: 180000, queryTransform: normalizeSearchCacheQuery }), validate(schemas.publicQuery, 'query'), getPublicProducts);
 router.get('/public/:id/comments', cacheMiddleware({ ttl: 120000 }), getCommentsForProduct);
 router.get('/public/:id/ratings', cacheMiddleware({ ttl: 120000 }), getRatingSummary);
 // Bundle suggestions — frequently bought together (Proposal 7)

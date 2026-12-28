@@ -1,3 +1,4 @@
+import { searchSnapshotTerm } from '../utils/searchText';
 import CatalogRefreshControl from '../components/ui/CatalogRefreshControl';
 import useCatalogCacheScope from '../hooks/useCatalogCacheScope';
 import ShoppingAssistant from '../components/commerce-ai/ShoppingAssistant';
@@ -94,7 +95,7 @@ const [showBackToTop, setShowBackToTop] = useState(false);
         pageSize,
         categoryFilter || 'all',
         sort || 'new',
-        searchTerm || 'none',
+        searchSnapshotTerm(searchTerm),
         shopVerified ? 'verified' : 'all',
         installmentOnly ? 'installment' : 'standard',
         wholesaleOnly ? 'wholesale' : 'retail',

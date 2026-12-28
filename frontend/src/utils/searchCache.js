@@ -1,4 +1,5 @@
 import storage from './storage.js';
+import { normalizeSearchText } from './searchText.js';
 
 /**
  * Search Cache Utility
@@ -14,9 +15,9 @@ const MAX_CACHE_AGE = 24 * 60 * 60 * 1000; // 24 hours
  * Build cache key from search query and filters
  */
 const buildCacheKey = (query, filters = {}) => {
-  const normalizedQuery = (query || '').trim().toLowerCase();
+  const normalizedQuery = normalizeSearchText(query);
   const filterString = JSON.stringify(filters);
-  return `${CACHE_PREFIX}${normalizedQuery}:${filterString}`;
+  return `${CACHE_PREFIX}latin-v1:${normalizedQuery}:${filterString}`;
 };
 
 /**

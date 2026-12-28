@@ -1,3 +1,4 @@
+import { buildSearchRegex, normalizeSearchText } from '../utils/searchText.js';
 import mongoose from 'mongoose';
 import Product from '../models/productModel.js';
 import Tag from '../models/tagModel.js';
@@ -253,16 +254,20 @@ export const getEntityTags = async ({ entityType, entityId, publicOnly = false }
     .map(({ tag, source, confidence }) => ({ ...tag, assignmentSource: source, confidence }));
 };
 
-export const resolveTagFilter = async (value) => {
-  const terms = parseTagIds(value).map((item) => item.toLocaleLowerCase('fr'));
+export const resolveTagFilter = async (value, { accentInsensitive = false } = {}) => {
+  const terms = parseTagIds(accentInsensitive ? normalizeSearchText(value) : value).map((item) => item.toLocaleLowerCase('fr'));
   if (!terms.length) return [];
   const objectIds = terms.filter(mongoose.Types.ObjectId.isValid);
   const slugs = terms.filter((item) => !mongoose.Types.ObjectId.isValid(item));
+  // Free-text search can match an accented name or alias; explicitly selected
+  // tag IDs/slugs keep their existing exact identity semantics.
+  const searchMatchers = accentInsensitive ? slugs.map(term => buildSearchRegex(term, { exact: true })).filter(Boolean) : slugs;
   const tags = await Tag.find({
     status: 'active',
     visibility: 'public',
     deletedAt: null,
-    $or: [{ _id: { $in: objectIds } }, { slug: { $in: slugs } }, { normalizedName: { $in: slugs } }]
+    $or: [{ _id: { $in: objectIds } }, { slug: { $in: searchMatchers } }, { normalizedName: { $in: searchMatchers } },
+      ...(accentInsensitive ? [{ aliases: { $in: searchMatchers } }] : [])]
   })
     .select('_id')
     .lean();

@@ -1,3 +1,5 @@
+import { normalizeSearchText, splitSearchHighlights } from '../utils/searchText';
+import useCatalogCacheScope from '../hooks/useCatalogCacheScope';
 import { createPortal } from 'react-dom';
 import { searchIntentPath } from '../utils/aiSearchIntent';
 import SearchMediaControls from './search/SearchMediaControls';
@@ -71,17 +73,9 @@ const formatRelativeTime = (value, tFn = null) => {
 
 const highlightText = (text, query) => {
   if (!query || !text) return text;
-  const regex = new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
-  const parts = text.split(regex);
-  return parts.map((part, index) =>
-    regex.test(part) ? (
-      <mark key={index} className="bg-neutral-200 text-gray-900 rounded px-0.5">
-        {part}
-      </mark>
-    ) : (
-      part
-    )
-  );
+  return splitSearchHighlights(text, query).map((part, index) => part.match ? (
+    <mark key={index} className="bg-neutral-200 text-gray-900 rounded px-0.5">{part.text}</mark>
+  ) : part.text);
 };
 
 const formatCurrency = (value) => formatPriceWithStoredSettings(value);
@@ -111,6 +105,8 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
   const isProductVideosRoute = location.pathname.startsWith('/videos');
   const { user, logout } = useContext(AuthContext);
   const { country: navigationCountry } = useCountry();
+  const searchCacheScope = useCatalogCacheScope();
+  const previousSearchScope = useRef(searchCacheScope);
   const nativeTabNavigation = useNativeTabNavigation([user?._id || user?.id || 'guest', navigationCountry?.id || navigationCountry?._id || navigationCountry?.code || 'unknown'].join(':'));
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
@@ -1119,24 +1115,34 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
 
   // Recherche avec gestion d'erreur améliorée et cache
   useEffect(() => {
-    if (!searchQuery.trim()) {
+    if (previousSearchScope.current !== searchCacheScope) {
+      previousSearchScope.current = searchCacheScope;
+      const empty = { products: [], shops: [], categories: [], totals: { products: 0, shops: 0, categories: 0, total: 0 } };
+      setSearchResults(empty);
+      setDisplayedResults(empty);
+      setRelatedSearches([]);
+    }
+    if (!searchQuery.trim() || !searchCacheScope) {
       setSearchResults({ products: [], shops: [], categories: [], totals: { products: 0, shops: 0, categories: 0, total: 0 } });
       setDisplayedResults({ products: [], shops: [], categories: [], totals: { products: 0, shops: 0, categories: 0, total: 0 } });
       setResultsLimit({ products: 5, shops: 3, categories: 3 }); // Reset limits
       setSearchError("");
+      setSearching(false);
       return;
     }
 
     setIsHistoryPanelOpen(false);
 
     const controller = new AbortController();
+    const cacheFilters = { ...filters, cacheScope: searchCacheScope };
     const timeout = setTimeout(async () => {
       setSearching(true);
       setSearchError("");
 
       try {
         // Check cache first
-        const cachedResult = await getCachedSearch(searchQuery.trim(), filters);
+        const cachedResult = await getCachedSearch(searchQuery.trim(), cacheFilters);
+        if (controller.signal.aborted) return;
         if (cachedResult) {
           setSearchResults(cachedResult);
           // Update displayed results from cache
@@ -1155,16 +1161,16 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
           const categories = Array.isArray(cachedResult?.categories) ? cachedResult.categories : [];
 
           categories.slice(0, 3).forEach(cat => {
-            if (cat.title && cat.title.toLowerCase() !== searchQuery.trim().toLowerCase()) {
+            if (cat.title && normalizeSearchText(cat.title) !== normalizeSearchText(searchQuery)) {
               relatedTerms.add(cat.title);
             }
           });
 
           products.slice(0, 5).forEach(product => {
-            if (product.category && product.category.toLowerCase() !== searchQuery.trim().toLowerCase()) {
+            if (product.category && normalizeSearchText(product.category) !== normalizeSearchText(searchQuery)) {
               relatedTerms.add(product.category);
             }
-            if (product.brand && product.brand.toLowerCase() !== searchQuery.trim().toLowerCase()) {
+            if (product.brand && normalizeSearchText(product.brand) !== normalizeSearchText(searchQuery)) {
               relatedTerms.add(product.brand);
             }
           });
@@ -1187,8 +1193,10 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
         if (filters.condition) params.append('condition', filters.condition);
 
         const { data } = await api.get(`/search?${params.toString()}`, {
-          signal: controller.signal
+          signal: controller.signal, skipCache: true, silentGlobalError: true,
+          headers: { 'x-skip-cache': '1' }
         });
+        if (controller.signal.aborted) return;
 
         const results = {
           products: Array.isArray(data?.products) ? data.products : [],
@@ -1209,7 +1217,8 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
         setShowResults(true);
 
         // Cache the results
-        await setCachedSearch(searchQuery.trim(), filters, results);
+        await setCachedSearch(searchQuery.trim(), cacheFilters, results);
+        if (controller.signal.aborted) return;
 
         // Generate related searches based on results
         const relatedTerms = new Set();
@@ -1218,17 +1227,17 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
 
         // Add category names as related searches
         categories.slice(0, 3).forEach(cat => {
-          if (cat.title && cat.title.toLowerCase() !== searchQuery.trim().toLowerCase()) {
+          if (cat.title && normalizeSearchText(cat.title) !== normalizeSearchText(searchQuery)) {
             relatedTerms.add(cat.title);
           }
         });
 
         // Add product categories and brand names
         products.slice(0, 5).forEach(product => {
-          if (product.category && product.category.toLowerCase() !== searchQuery.trim().toLowerCase()) {
+          if (product.category && normalizeSearchText(product.category) !== normalizeSearchText(searchQuery)) {
             relatedTerms.add(product.category);
           }
-          if (product.brand && product.brand.toLowerCase() !== searchQuery.trim().toLowerCase()) {
+          if (product.brand && normalizeSearchText(product.brand) !== normalizeSearchText(searchQuery)) {
             relatedTerms.add(product.brand);
           }
         });
@@ -1238,10 +1247,11 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
           setRelatedSearches(Array.from(relatedTerms).slice(0, 5));
         }
       } catch (error) {
-        if (error.name !== "CanceledError" && error.name !== "AbortError") {
+        if (!controller.signal.aborted && error.name !== "CanceledError" && error.name !== "AbortError") {
           console.error("MagnifyingGlassIcon error:", error);
           // Try to use cached result on error
-          const cachedResult = await getCachedSearch(searchQuery.trim(), filters);
+          const cachedResult = await getCachedSearch(searchQuery.trim(), cacheFilters);
+          if (controller.signal.aborted) return;
           if (cachedResult) {
             setSearchResults(cachedResult);
             setDisplayedResults({
@@ -1258,7 +1268,7 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
           }
         }
       } finally {
-        setSearching(false);
+        if (!controller.signal.aborted) setSearching(false);
       }
     }, 300);
 
@@ -1266,7 +1276,7 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [searchQuery, filters]);
+  }, [searchQuery, filters, searchCacheScope]);
 
   const fetchSearchHistory = useCallback(async () => {
     if (!user) {

@@ -9,6 +9,7 @@ import TagAssignment from '../models/tagAssignmentModel.js';
 import { ensureModelSlugsForItems } from '../utils/slugUtils.js';
 import { withVerifiedPublicProductFilter } from '../utils/publicProductVisibility.js';
 import { buildCountryDataFilter } from '../services/countryService.js';
+import { buildSearchRegex, MAX_SEARCH_LENGTH } from '../utils/searchText.js';
 
 export const globalSearch = asyncHandler(async (req, res) => {
   if (req.countryContextError) throw req.countryContextError;
@@ -37,8 +38,9 @@ export const globalSearch = asyncHandler(async (req, res) => {
     });
   }
 
-  if (typeof q !== 'string' || q.length > 200) return res.status(400).json({ message: 'Recherche invalide.' });
-  const regex = new RegExp(q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  if (typeof q !== 'string' || q.length > MAX_SEARCH_LENGTH || (categoryFilter && (typeof categoryFilter !== 'string' || categoryFilter.length > MAX_SEARCH_LENGTH))) return res.status(400).json({ message: 'Recherche invalide.' });
+  const regex = buildSearchRegex(q);
+  if (!regex) return res.status(400).json({ message: 'Recherche invalide.' });
   const query = q.trim();
   const matchingTags = await Tag.find({
     status: 'active',
@@ -47,7 +49,7 @@ export const globalSearch = asyncHandler(async (req, res) => {
     $or: [{ name: regex }, { slug: regex }, { aliases: regex }]
   })
     .select('_id name slug color icon type')
-    .sort({ popularityScore: -1 })
+    .sort({ popularityScore: -1, _id: -1 })
     .limit(50)
     .lean();
   const matchingTagIds = matchingTags.map((tag) => tag._id);
@@ -68,7 +70,9 @@ export const globalSearch = asyncHandler(async (req, res) => {
 
   // Apply category filter
   if (categoryFilter && categoryFilter.trim()) {
-    baseProductFilter.category = new RegExp(`^${categoryFilter.trim()}$`, 'i');
+    const categoryMatcher = buildSearchRegex(categoryFilter, { exact: true });
+    if (!categoryMatcher) return res.status(400).json({ message: 'Recherche invalide.' });
+    baseProductFilter.category = categoryMatcher;
   }
 
   // Apply city filter
@@ -115,6 +119,7 @@ export const globalSearch = asyncHandler(async (req, res) => {
 
   const shopUsers = await User.find(shopFilter)
     .select('_id name shopName shopLogo shopAddress shopVerified slug')
+    .sort({ shopName: 1, _id: 1 })
     .lean();
 
   const shopUserIds = shopUsers.map((user) => user._id);
@@ -150,7 +155,7 @@ export const globalSearch = asyncHandler(async (req, res) => {
     Product.find(productFilter)
       .populate('user', 'name shopName accountType shopVerified shopLogo shopAddress slug')
       .populate('tags', 'name slug color icon type visibility status')
-      .sort('-createdAt')
+      .sort({ createdAt: -1, _id: -1 })
       .limit(10)
       .lean(),
     Product.countDocuments(productFilter)

@@ -148,6 +148,8 @@ export const buildRequestCacheKey = (req, options = {}) => {
 
   const id = scopeId || explicitId || resolved.id || getResourceIdFromReq(req, 'list');
 
+  const query = options.includeQuery === false ? {} : req?.query || {};
+  const cacheQuery = typeof options.queryTransform === 'function' ? options.queryTransform(query) : query;
   const paramsPayload = {
     _params: req?.params || {},
     _country:
@@ -157,7 +159,7 @@ export const buildRequestCacheKey = (req, options = {}) => {
       req?.user?.selectedCountryId ||
       req?.user?.countryId ||
       'default',
-    ...(options.includeQuery === false ? {} : req?.query || {}),
+    ...cacheQuery,
     _route: getRouteSignature(req)
   };
 

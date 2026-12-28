@@ -1,3 +1,4 @@
+import { normalizeSearchText } from '../utils/searchText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { formatPriceWithStoredSettings } from "../utils/priceFormatter";
@@ -480,11 +481,11 @@ export default function UserDashboard() {
 
     // MagnifyingGlassIcon by title and description
     if (searchQuery) {
-      const query = searchQuery.toLowerCase();
+      const query = normalizeSearchText(searchQuery);
       filtered = filtered.filter(
         (p) =>
-          p.title?.toLowerCase().includes(query) ||
-          p.description?.toLowerCase().includes(query)
+          normalizeSearchText(p.title).includes(query) ||
+          normalizeSearchText(p.description).includes(query)
       );
     }
 
