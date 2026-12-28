@@ -850,6 +850,26 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
     setIsMenuOpen(false);
     setBottomBarExpanded(false);
   };
+  const handleHomeLogoClick = (event) => {
+    // ScrollToTop intentionally prevents same-route Home navigation. Still
+    // dismiss overlays for a normal logo activation; modified clicks remain
+    // regular links (e.g. open Home in a new tab).
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    closeNavigation();
+    setShowQuickActions(null);
+    setNotificationsOpen(false);
+    setCartOpen(false);
+
+    if (location.pathname === '/' && (notificationsOpen || cartOpen)) {
+      // The current page is scroll-locked until the overlay closes. Ensure
+      // the Home position is reset after React releases the lock.
+      window.requestAnimationFrame(() => {
+        if (window.location.pathname === '/') {
+          window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+        }
+      });
+    }
+  };
   const toggleCart = (event) => {
     if (event?.metaKey || event?.ctrlKey || event?.shiftKey || event?.altKey) return;
     event?.preventDefault();
@@ -3285,7 +3305,7 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
           <div className="hd-native-top-row flex items-center justify-between h-16 gap-4 lg:gap-6">
 
             {/* === LOGO HDMarket === */}
-            <Link to="/" className="flex items-center space-x-2 sm:space-x-3 group active:scale-95 transition-transform">
+            <Link to="/" onClick={handleHomeLogoClick} className="flex items-center space-x-2 sm:space-x-3 group active:scale-95 transition-transform">
               {desktopLogo || mobileLogo ? (
                 <>
                   <span
