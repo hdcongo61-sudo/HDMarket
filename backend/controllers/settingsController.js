@@ -26,6 +26,7 @@ import {
   invalidateSettingsResolverCache,
   resolvePublicSettings
 } from '../utils/settingsResolver.js';
+import { getPublicPlanPricing, getShopConversionPrice } from '../services/publicPlanPricingService.js';
 import { createAuditLogEntry } from '../services/auditLogService.js';
 import { buildCountryDataFilter, resolveCountryContext, serializePublicCountry } from '../services/countryService.js';
 
@@ -190,6 +191,18 @@ export const getPublicManifest = asyncHandler(async (req, res) => {
   });
 });
 
+// Public, market-scoped, live fee quote for the Plans & tarifs page.
+export const getPlanPricing = asyncHandler(async (req, res) => {
+  const context = req.countryContext;
+  const fees = await getPublicPlanPricing(context.countryId);
+  res.set('Cache-Control', 'no-store, private');
+  res.json({
+    fees,
+    country: { id: String(context.countryId), name: context.country.name, code: context.code },
+    currency: { ...toPlainObject(context.country.currency), exchangeRateToDefault: 1 }
+  });
+});
+
 export const getPublicSettings = asyncHandler(async (req, res) => {
   try {
     const decodeTargetingHeader = (value) => {
@@ -243,7 +256,7 @@ export const getPublicSettings = asyncHandler(async (req, res) => {
         ...payload.app,
         commissionRate: runtimePayload?.values?.commission_rate ?? payload.app?.commissionRate,
         shopConversionAmount:
-          runtimePayload?.values?.shopConversionAmount ?? payload.app?.shopConversionAmount
+          await getShopConversionPrice(countryContext.countryId, { fresh: false })
       },
       country: serializePublicCountry(countryContext.country),
       defaultLanguage: countryContext.country.defaultLanguage,

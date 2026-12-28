@@ -7,7 +7,7 @@ import {
   createNotification,
   resolveValidationTaskNotifications
 } from '../utils/notificationService.js';
-import { SETTING_KEYS } from '../utils/settingsResolver.js';
+import { getShopConversionPrice } from '../services/publicPlanPricingService.js';
 import {
   buildShopNameExactRegex,
   findShopNameConflict,
@@ -224,11 +224,7 @@ export const createShopConversionRequest = asyncHandler(async (req, res) => {
     }
   }
 
-  const configuredAmount = Number(await getRuntimeConfig(SETTING_KEYS.SHOP_CONVERSION_AMOUNT, {
-    countryId,
-    fallback: 50000
-  }));
-  const requiredAmount = Number.isFinite(configuredAmount) && configuredAmount > 0 ? configuredAmount : 50000;
+  const requiredAmount = await getShopConversionPrice(countryId);
 
   // Validate payment amount based on admin setting
   const amount = Number(paymentAmount) || 0;

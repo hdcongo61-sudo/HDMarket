@@ -4,6 +4,7 @@ import { getActiveNetworks } from '../controllers/networkSettingController.js';
 import { cacheMiddleware } from '../utils/cache.js';
 import {
   getPublicSettings,
+  getPlanPricing,
   getPublicCities,
   getPublicCurrencies,
   getPublicCommunes,
@@ -11,7 +12,7 @@ import {
 } from '../controllers/settingsController.js';
 import { getRuntimePublicConfig } from '../controllers/configController.js';
 import { optionalProtect } from '../middlewares/authMiddleware.js';
-import { attachCountryContext } from '../middlewares/countryMiddleware.js';
+import { attachCountryContext, requireCountryContext } from '../middlewares/countryMiddleware.js';
 
 const router = express.Router();
 const skipCacheByHeader = (req) =>
@@ -23,6 +24,7 @@ const skipCacheByHeader = (req) =>
   Boolean(req.headers['x-app-platform']) ||
   Boolean(req.headers['x-app-version']);
 
+router.get('/plan-pricing', optionalProtect, requireCountryContext, getPlanPricing);
 router.get('/public', optionalProtect, attachCountryContext, cacheMiddleware({ ttl: 120000, skipCache: skipCacheByHeader }), getPublicSettings);
 router.get('/runtime', optionalProtect, attachCountryContext, cacheMiddleware({ ttl: 30000, skipCache: skipCacheByHeader }), getRuntimePublicConfig);
 router.get('/cities', optionalProtect, attachCountryContext, cacheMiddleware({ ttl: 1800000, skipCache: skipCacheByHeader }), getPublicCities);

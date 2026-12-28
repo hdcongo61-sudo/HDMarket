@@ -1,6 +1,6 @@
 import express from 'express';
 import { optionalProtect, protect } from '../middlewares/authMiddleware.js';
-import { attachCountryContext } from '../middlewares/countryMiddleware.js';
+import { requireCountryContext } from '../middlewares/countryMiddleware.js';
 import { validate, schemas } from '../middlewares/validate.js';
 import { upload } from '../utils/upload.js';
 import {
@@ -14,7 +14,7 @@ import {
 
 const router = express.Router();
 
-router.get('/pricing', optionalProtect, attachCountryContext, listBoostPricingPublic);
+router.get('/pricing', optionalProtect, requireCountryContext, listBoostPricingPublic);
 router.get(
   '/pricing/preview',
   protect,

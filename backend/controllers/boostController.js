@@ -301,8 +301,8 @@ export const getBoostPricePreview = asyncHandler(async (req, res) => {
 
 export const listBoostPricingPublic = asyncHandler(async (req, res) => {
   // Users only see boost pricing for the country they are registered in.
-  const countryFilter = req.countryContext ? buildCountryDataFilter(req.countryContext) : null;
-  const pricingItems = await BoostPricing.find({ isActive: true, ...(countryFilter || {}) })
+  const countryFilter = buildCountryDataFilter(req.countryContext);
+  const pricingItems = await BoostPricing.find({ isActive: true, ...countryFilter })
     .select('type city basePrice priceType multiplier updatedAt')
     .sort({ type: 1, city: 1, updatedAt: -1 })
     .lean();
@@ -316,6 +316,7 @@ export const listBoostPricingPublic = asyncHandler(async (req, res) => {
   );
   const campaignByType = new Map(campaignEntries);
 
+  res.set('Cache-Control', 'no-store, private');
   return res.json({
     items: pricingItems.map((item) => {
       const campaign = campaignByType.get(item.type) || null;
@@ -327,10 +328,10 @@ export const listBoostPricingPublic = asyncHandler(async (req, res) => {
         type: item.type,
         city: item.city || null,
         basePrice,
-        priceType: item.priceType,
+        priceType: item.type === BOOST_TYPES.HOMEPAGE_FEATURED ? 'fixed' : item.priceType,
         multiplier,
         seasonalMultiplier,
-        effectiveUnitPrice: Number((basePrice * multiplier * seasonalMultiplier).toFixed(2)),
+        effectiveUnitPrice: calculateBoostPrice({ boostType: item.type, duration: 1, productCount: 1, pricing: item, seasonalMultiplier }).totalPrice,
         campaign: campaign
           ? {
               name: campaign.name,

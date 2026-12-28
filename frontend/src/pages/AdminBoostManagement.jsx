@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatPriceWithStoredSettings } from "../utils/priceFormatter";
 import { ArrowPathIcon, ArrowTrendingUpIcon, CalendarDaysIcon, ChartBarIcon, CheckCircleIcon, SparklesIcon, XCircleIcon } from '@heroicons/react/24/outline';
 import api from '../services/api';
+import { emitSettingsRefresh } from '../utils/settingsRefresh';
 import { useToast } from '../context/ToastContext';
 
 const BOOST_TYPES = [
@@ -100,6 +101,7 @@ export default function AdminBoostManagement() {
         basePrice: Number(pricingForm.basePrice || 0),
         multiplier: Number(pricingForm.multiplier || 1)
       });
+      emitSettingsRefresh();
       showToast('Tarification boost enregistrée.', { variant: 'success' });
       setPricingForm((prev) => ({ ...prev, basePrice: '' }));
       await loadAll();
@@ -116,6 +118,7 @@ export default function AdminBoostManagement() {
         multiplier: Number(seasonalForm.multiplier || 1),
         appliesTo: seasonalForm.appliesTo
       });
+      emitSettingsRefresh();
       showToast('Campagne saisonnière créée.', { variant: 'success' });
       setSeasonalForm({
         name: '',

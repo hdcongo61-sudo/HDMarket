@@ -486,7 +486,7 @@ const handleSearchHistoryRequest = async (request) => {
 const handleApiRequest = async (request, event, url) => {
   // Catalog pages and search suggestions manage their own country-scoped fallback. An unlabelled
   // cached 200 here would make stale prices appear fresh after a disconnect.
-  if (request.method === 'GET' && ['/api/products/public', '/api/search'].includes(url.pathname) &&
+  if (request.method === 'GET' && ['/api/products/public', '/api/search', '/api/settings/plan-pricing', '/api/boosts/pricing'].includes(url.pathname) &&
       request.headers.get('x-skip-cache') === '1') {
     try {
       return await fetchWithTimeout(request, { cache: 'no-store' });

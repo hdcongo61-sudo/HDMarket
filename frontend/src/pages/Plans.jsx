@@ -1,348 +1,180 @@
-import React, { useContext, useEffect, useMemo, useState } from 'react';
+import React, { useContext, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRightIcon, BuildingStorefrontIcon, CheckIcon, ClockIcon, CubeIcon, DocumentPlusIcon, GlobeAltIcon, InformationCircleIcon, MapPinIcon, ReceiptPercentIcon, RocketLaunchIcon, ShieldCheckIcon, SparklesIcon, TrophyIcon, TruckIcon } from '@heroicons/react/24/outline';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowPathIcon, ArrowRightIcon, BuildingStorefrontIcon, CheckIcon, ChevronDownIcon, CubeIcon, DocumentPlusIcon, GlobeAltIcon, MapPinIcon, ReceiptPercentIcon, RocketLaunchIcon, ShieldCheckIcon, TrophyIcon, TruckIcon } from '@heroicons/react/24/outline';
 import api from '../services/api';
 import AuthContext from '../context/AuthContext';
 import { useAppSettings } from '../context/AppSettingsContext';
-import useCommissionRate from '../hooks/useCommissionRate';
+import { useCountry } from '../context/CountryContext';
+import { subscribeToSettingsRefresh } from '../utils/settingsRefresh';
+import { formatPriceWithCurrency } from '../utils/priceFormatter';
+import { getBoostPriceGroups, parsePlanPricing } from '../utils/planPricing';
 
 const BOOST_META = {
-  PRODUCT_BOOST: {
-    title: 'Boost produit',
-    description: 'Placez une annonce plus haut dans les résultats et augmentez sa visibilité.',
-    icon: RocketLaunchIcon
-  },
-  LOCAL_PRODUCT_BOOST: {
-    title: 'Boost produit local',
-    description: 'Mettez votre annonce en avant auprès des acheteurs d’une ville précise.',
-    icon: MapPinIcon
-  },
-  SHOP_BOOST: {
-    title: 'Boost boutique',
-    description: 'Donnez plus de visibilité à toute votre boutique et à votre catalogue.',
-    icon: BuildingStorefrontIcon
-  },
-  HOMEPAGE_FEATURED: {
-    title: 'À la une',
-    description: 'Présentez un produit dans les emplacements mis en avant de la page d’accueil.',
-    icon: TrophyIcon
-  }
+  PRODUCT_BOOST: { title: 'Boost produit', description: 'Plus de visibilité pour vos annonces.', icon: RocketLaunchIcon },
+  LOCAL_PRODUCT_BOOST: { title: 'Boost local', description: 'Touchez les acheteurs dans votre ville.', icon: MapPinIcon },
+  SHOP_BOOST: { title: 'Boost boutique', description: 'Mettez en avant votre catalogue.', icon: BuildingStorefrontIcon },
+  HOMEPAGE_FEATURED: { title: 'À la une', description: 'Des emplacements privilégiés sur l’accueil.', icon: TrophyIcon }
 };
+const PERIOD_LABELS = { per_day: '/ jour', per_week: '/ semaine', fixed: 'paiement unique' };
+const cardClass = 'flex min-w-0 flex-col rounded-[24px] border border-stone-200 bg-white p-4 sm:p-6 dark:border-neutral-800 dark:bg-neutral-900';
+const freshConfig = (countryId, signal) => ({
+  signal, skipCache: true, silentGlobalError: true,
+  headers: { 'x-skip-cache': '1', ...(countryId ? { 'x-country-id': countryId } : {}) }
+});
 
-const PERIOD_LABELS = {
-  per_day: '/ jour',
-  per_week: '/ semaine',
-  fixed: 'paiement unique'
-};
+function Price({ value, suffix, loading }) {
+  if (loading) return <div aria-label="Chargement du tarif" className="my-2 h-9 w-36 max-w-full animate-pulse rounded-lg bg-stone-100 dark:bg-neutral-800" />;
+  return <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+    <span className={`font-black tracking-tight ${value === null ? 'text-base text-stone-500' : 'text-2xl sm:text-3xl text-stone-950 dark:text-white'}`}>{value ?? 'Tarif indisponible'}</span>
+    {value !== null && suffix && <span className="text-xs font-semibold text-stone-500 dark:text-neutral-400">{suffix}</span>}
+  </div>;
+}
 
-const toPositiveNumber = (value, fallback = 0) => {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
-};
+function Action({ action, primary = false }) {
+  if (!action) return null;
+  return <Link to={action.to} state={action.state} className={`mt-auto flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-2 text-center text-sm font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-600 active:scale-[0.98] ${primary ? 'bg-[#e85d00] text-white' : 'bg-stone-100 text-stone-800 dark:bg-neutral-800 dark:text-white'}`}>
+    {action.label}<ArrowRightIcon className="h-4 w-4 shrink-0" />
+  </Link>;
+}
 
-function PlanCard({ icon: Icon, eyebrow, title, price, suffix, description, features, action, featured }) {
-  return (
-    <article
-      className={`relative flex h-full flex-col overflow-hidden rounded-2xl border bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-sm dark:bg-neutral-900 ${
-        featured
-          ? 'border-orange-300 ring-1 ring-orange-100 dark:border-orange-700 dark:ring-orange-900/40'
-          : 'border-gray-200 dark:border-neutral-800'
-      }`}
-    >
-      {featured && (
-        <span className="absolute right-4 top-4 rounded-full bg-orange-100 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-orange-700 dark:bg-orange-950 dark:text-orange-300">
-          Essentiel
-        </span>
-      )}
-      <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-orange-50 text-[#e85d00] dark:bg-orange-950/50">
-        <Icon className="h-[21px] w-[21px]" />
-      </div>
-      <p className="mt-4 text-[11px] font-black uppercase tracking-[0.14em] text-[#e85d00]">{eyebrow}</p>
-      <h2 className="mt-1 text-xl font-black text-gray-950 dark:text-white">{title}</h2>
-      <div className="mt-4 flex flex-wrap items-end gap-x-2 gap-y-1">
-        <span className="text-3xl font-black tracking-tight text-gray-950 dark:text-white">{price}</span>
-        {suffix && <span className="pb-1 text-xs font-bold text-gray-500 dark:text-neutral-400">{suffix}</span>}
-      </div>
-      <p className="mt-3 text-sm leading-6 text-gray-600 dark:text-neutral-300">{description}</p>
-      <ul className="mt-4 flex-1 space-y-2.5">
-        {features.map((feature) => (
-          <li key={feature} className="flex items-start gap-2 text-sm text-gray-700 dark:text-neutral-300">
-            <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-              <CheckIcon strokeWidth={3} className="h-[11px] w-[11px]" />
-            </span>
-            {feature}
-          </li>
-        ))}
-      </ul>
-      <Link
-        to={action.to}
-        state={action.state}
-        className={`mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl px-4 text-sm font-black transition active:scale-[0.98] ${
-          featured
-            ? 'bg-[#e85d00] text-white hover:bg-[#ef6200]'
-            : 'bg-gray-950 text-white hover:bg-gray-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200'
-        }`}
-      >
-        {action.label}
-        <ArrowRightIcon className="h-4 w-4" />
-      </Link>
-    </article>
-  );
+function PlanCard({ id, icon: Icon, title, category, price, suffix, loading, description, features, action, primary }) {
+  return <article data-testid={id} className={`${cardClass} ${primary ? 'border-orange-300 dark:border-orange-800' : ''}`}>
+    <div className="flex items-start gap-3">
+      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-orange-50 text-[#d34d00] dark:bg-orange-950/50 dark:text-orange-300"><Icon className="h-5 w-5" /></span>
+      <div><p className="text-xs font-bold text-stone-500 dark:text-neutral-400">{category}</p><h3 className="text-lg font-black leading-snug">{title}</h3></div>
+    </div>
+    <div className="mt-4"><Price value={price} suffix={suffix} loading={loading} /></div>
+    <p className="mt-2 text-sm leading-relaxed text-stone-600 dark:text-neutral-300">{description}</p>
+    <ul className="my-4 space-y-2">
+      {features.map(feature => <li key={feature} className="flex items-start gap-2 text-sm text-stone-700 dark:text-neutral-300"><CheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" strokeWidth={2.5} />{feature}</li>)}
+    </ul>
+    <Action action={action} primary={primary} />
+  </article>;
 }
 
 export default function Plans() {
   const { user } = useContext(AuthContext);
-  const { app, communes, formatPrice, isFeatureEnabled } = useAppSettings();
-  const [boostPricing, setBoostPricing] = useState([]);
-  const [boostLoading, setBoostLoading] = useState(true);
-
-  useEffect(() => {
-    let active = true;
-    api
-      .get('/boosts/pricing', { skipCache: true })
-      .then(({ data }) => {
-        if (active) setBoostPricing(Array.isArray(data?.items) ? data.items : []);
-      })
-      .catch(() => {
-        if (active) setBoostPricing([]);
-      })
-      .finally(() => {
-        if (active) setBoostLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const { commissionRatePercent: commissionRate } = useCommissionRate();
-  const configuredConversionAmount = Number(app?.shopConversionAmount);
-  const conversionAmount =
-    Number.isFinite(configuredConversionAmount) && configuredConversionAmount > 0
-      ? configuredConversionAmount
-      : 50000;
-  const installmentMinPercent = toPositiveNumber(app?.installmentMinPercent, 25);
-  const installmentMaxDuration = toPositiveNumber(app?.installmentMaxDuration, 90);
+  const { country, loading: countryLoading } = useCountry();
+  const { isFeatureEnabled, getRuntimeValue } = useAppSettings();
+  const countryId = String(country?.id || country?._id || '');
+  const viewer = String(user?._id || user?.id || 'guest');
   const boostEnabled = isFeatureEnabled('enable_boost', { defaultValue: true });
+  const sellingEnabled = ![false, 0, 'false', '0'].includes(getRuntimeValue('enable_selling', true));
+  const conversionEnabled = ![false, 0, 'false', '0'].includes(getRuntimeValue('enable_shop_conversion', true));
+  const queryOptions = {
+    enabled: !countryLoading, staleTime: 0, refetchInterval: 30000, refetchOnWindowFocus: 'always',
+    refetchOnMount: 'always', refetchOnReconnect: 'always', retry: false, meta: { silentGlobalError: true }
+  };
+  const pricing = useQuery({
+    ...queryOptions, queryKey: ['public-plan-pricing', countryId, viewer],
+    queryFn: async ({ signal }) => parsePlanPricing((await api.get('/settings/plan-pricing', freshConfig(countryId, signal))).data)
+  });
+  const boost = useQuery({
+    ...queryOptions, enabled: !countryLoading && boostEnabled,
+    queryKey: ['public-plan-boosts', countryId, viewer],
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get('/boosts/pricing', freshConfig(countryId, signal));
+      if (!Array.isArray(data?.items)) throw new Error('Tarifs boost invalides');
+      return data.items;
+    }
+  });
+  const refetchPricing = pricing.refetch;
+  const refetchBoost = boost.refetch;
+  useEffect(() => subscribeToSettingsRefresh(() => {
+    if (!countryLoading) { void refetchPricing(); if (boostEnabled) void refetchBoost(); }
+  }), [refetchPricing, refetchBoost, countryLoading, boostEnabled]);
 
-  const pricingByType = useMemo(() => {
-    return boostPricing.reduce((map, item) => {
-      if (!BOOST_META[item?.type]) return map;
-      if (!map[item.type]) map[item.type] = [];
-      map[item.type].push(item);
-      return map;
-    }, {});
-  }, [boostPricing]);
-
-  const fixedDeliveryFees = useMemo(
-    () =>
-      (communes || [])
-        .filter((item) => item?.deliveryPolicy === 'FIXED_FEE' && Number(item?.fixedFee) >= 0)
-        .map((item) => Number(item.fixedFee)),
-    [communes]
-  );
-  const lowestDeliveryFee = fixedDeliveryFees.length ? Math.min(...fixedDeliveryFees) : null;
-
-  const protectedAction = (path, label) =>
-    user
-      ? { to: path, label }
-      : { to: '/login', state: { from: path }, label: 'Se connecter pour continuer' };
-
+  const fee = pricing.isError ? null : pricing.data;
+  const currency = fee?.currency || country?.currency;
+  const formatMoney = amount => currency?.code ? formatPriceWithCurrency(amount, { ...currency, exchangeRateToDefault: 1 }) : null;
+  const busy = pricing.isFetching || (boostEnabled && boost.isFetching);
+  const failed = pricing.isError || (boostEnabled && boost.isError);
+  const loading = countryLoading || pricing.isPending;
+  const feeLabel = fee ? `${fee.fees.commissionRate.toLocaleString('fr-FR', { maximumFractionDigits: 4 })} %` : null;
+  const conversionLabel = fee ? formatMoney(fee.fees.shopConversionAmount) : null;
+  const protectedAction = (path, label) => user ? { to: path, label } : { to: '/login', state: { from: path }, label: 'Se connecter' };
   const conversionAction = user?.accountType === 'shop'
-    ? { to: '/profile', label: 'Gérer ma boutique' }
-    : user
-      ? { to: '/shop-conversion-request', label: 'Devenir une boutique' }
-      : { to: '/register', label: 'Créer un compte' };
+    ? { to: '/seller/more', label: 'Gérer ma boutique' }
+    : user ? { to: '/shop-conversion-request', label: 'Devenir une boutique' } : { to: '/register', label: 'Créer un compte' };
+  const refresh = () => { void refetchPricing(); if (boostEnabled) void refetchBoost(); };
 
-  return (
-    <div className="min-h-screen bg-[#f6f7f9] pb-20 text-gray-950 dark:bg-neutral-950 dark:text-white">
-      <section className="relative overflow-hidden bg-gray-950 text-white">
-        <div className="relative mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
-          <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-bold text-orange-200">
-            Plans et tarifs HDMarket
-          </span>
-          <h1 className="mt-5 max-w-3xl text-4xl font-black tracking-tight sm:text-5xl">
-            Tous les services payants, expliqués clairement.
-          </h1>
-          <p className="mt-4 max-w-2xl text-base leading-7 text-gray-300 sm:text-lg">
-            Consultez le prix d’une annonce, d’une conversion en boutique, des boosts et des autres frais avant de payer.
-          </p>
-          <div className="mt-7 flex flex-wrap gap-3 text-xs font-bold text-gray-200">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-2"><ShieldCheckIcon className="h-3.5 w-3.5" /> Prix issus des paramètres de l’application</span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-2"><GlobeAltIcon className="h-3.5 w-3.5" /> Tarifs affichés dans votre devise</span>
+  return <div className="min-h-screen bg-[#f7f5f2] pb-20 text-stone-950 dark:bg-neutral-950 dark:text-white">
+    <div className="mx-auto max-w-7xl space-y-7 px-4 py-5 sm:space-y-10 sm:px-6 sm:py-8 lg:px-8">
+      <header className="rounded-[26px] bg-[#231d18] p-5 text-white sm:p-8">
+        <p className="flex items-center gap-2 text-xs font-bold text-orange-200"><ReceiptPercentIcon className="h-4 w-4" /> TARIFS OFFICIELS HDMARKET</p>
+        <h1 className="mt-2 text-3xl font-black leading-tight tracking-tight sm:text-4xl">Plans & tarifs</h1>
+        <p className="mt-2 max-w-xl text-sm leading-relaxed text-stone-300 sm:text-base">Vendez, développez votre boutique et gagnez en visibilité. Retrouvez les frais applicables avant de vous engager.</p>
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/15 pt-4">
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 text-sm font-bold"><GlobeAltIcon className="h-4 w-4 shrink-0" />{fee?.country?.name || country?.name || 'Marché sélectionné'}{currency?.code ? ` · ${currency.code}` : ''}</p>
+            <p role="status" className="mt-1 text-xs text-stone-300">{failed ? 'Actualisation indisponible' : busy || loading ? 'Vérification des tarifs…' : 'Tarifs actualisés depuis le serveur'}</p>
           </div>
+          <button type="button" onClick={refresh} disabled={busy || countryLoading} className="flex min-h-11 items-center gap-2 rounded-xl border border-white/25 px-3 text-sm font-bold disabled:opacity-50">
+            <ArrowPathIcon className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />Actualiser
+          </button>
+        </div>
+      </header>
+      {failed && <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">Certains tarifs n’ont pas pu être vérifiés. Aucun montant non confirmé n’est affiché. Réessayez avec Actualiser.</div>}
+
+      <section aria-labelledby="main-plans-title">
+        <p className="text-xs font-bold uppercase tracking-wider text-[#c54c00] dark:text-orange-300">Commencer à vendre</p>
+        <h2 id="main-plans-title" className="mt-1 text-2xl font-black">Services essentiels</h2>
+        <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <PlanCard id="listing-plan" icon={DocumentPlusIcon} category="Publication" title="Publier un produit" price={feeLabel} suffix="du prix de l’annonce" loading={loading} primary
+            description="Les frais sont calculés selon le prix de votre produit lors de sa validation."
+            features={['Montant affiché avant confirmation', 'Pas de forfait mensuel pour cette publication']}
+            action={sellingEnabled && fee ? protectedAction('/seller/products?create=1', 'Créer une annonce') : null} />
+          <PlanCard id="shop-plan" icon={BuildingStorefrontIcon} category="Compte professionnel" title="Devenir une boutique" price={conversionLabel} suffix="paiement unique" loading={loading}
+            description="Créez votre espace professionnel et votre catalogue public."
+            features={['Page boutique personnalisable', 'Outils et statistiques vendeur']}
+            action={(conversionEnabled || user?.accountType === 'shop') && fee ? conversionAction : null} />
+          {isFeatureEnabled('enable_installments', { defaultValue: true }) && <PlanCard id="installments-plan" icon={ReceiptPercentIcon} category="Paiement flexible" title="Vente par tranches" price="Selon le produit"
+            description="Le premier versement et la durée sont propres à chaque annonce éligible."
+            features={['Échéancier visible avant la commande', 'Suivi des versements dans l’application']}
+            action={{ to: '/products', label: 'Voir les produits' }} />}
         </div>
       </section>
 
-      <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-        <div className="mb-5">
-          <p className="text-xs font-black uppercase tracking-[0.16em] text-[#e85d00]">Commencer à vendre</p>
-          <h2 className="mt-1 text-2xl font-black tracking-tight sm:text-3xl">Plans principaux</h2>
+      <section aria-labelledby="boost-plans-title">
+        <p className="text-xs font-bold uppercase tracking-wider text-[#c54c00] dark:text-orange-300">Gagner en visibilité</p>
+        <h2 id="boost-plans-title" className="mt-1 text-2xl font-black">Boosts à la carte</h2>
+        <p className="mt-1 text-sm text-stone-600 dark:text-neutral-400">Les prix varient selon la ville, la durée et les campagnes actives.</p>
+        {!boostEnabled ? <p className="mt-3 rounded-2xl bg-white p-4 text-sm dark:bg-neutral-900">Les boosts sont temporairement indisponibles.</p> :
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {Object.entries(BOOST_META).map(([type, meta]) => {
+              const Icon = meta.icon;
+              const rows = boost.isError ? [] : (boost.data || []).filter(item => item.type === type);
+              const groups = getBoostPriceGroups(rows);
+              const hasPrice = groups.length > 0 && Boolean(currency?.code);
+              return <article key={type} data-testid={`boost-${type}`} className={cardClass}>
+                <div className="flex items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-stone-100 text-stone-800 dark:bg-neutral-800 dark:text-white"><Icon className="h-5 w-5" /></span><h3 className="text-lg font-black">{meta.title}</h3></div>
+                <p className="mt-2 text-sm text-stone-600 dark:text-neutral-300">{meta.description}</p>
+                <div className="my-4 space-y-2">
+                  {boost.isPending || countryLoading ? <Price loading /> : hasPrice ? groups.map(group => <div key={group.period}>
+                    <p className="text-xs font-semibold text-stone-500 dark:text-neutral-400">{group.rows.length > 1 ? 'À partir de' : group.rows[0].city || 'Tarif général'}</p>
+                    <Price value={formatMoney(group.rows[0].amount)} suffix={PERIOD_LABELS[group.period]} />
+                  </div>) : <p className="text-sm font-semibold text-stone-500">{boost.isError ? 'Tarif indisponible' : 'Aucun tarif actif'}</p>}
+                  {hasPrice && groups.some(g => g.rows.some(row => row.campaign)) && <p className="text-xs font-bold text-orange-700 dark:text-orange-300">Campagne saisonnière incluse</p>}
+                  {hasPrice && groups.reduce((n, g) => n + g.rows.length, 0) > 1 && <details className="rounded-xl bg-stone-50 p-3 text-sm dark:bg-neutral-800">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-bold">Détail des tarifs <ChevronDownIcon className="h-4 w-4" /></summary>
+                    <ul className="mt-2 space-y-2">{groups.flatMap(group => group.rows.map(row => <li key={`${group.period}:${row.city || 'general'}`} className="flex flex-wrap justify-between gap-1 border-t border-stone-200 pt-2 dark:border-neutral-700"><span>{row.city || 'Général'}</span><span className="font-bold">{formatMoney(row.amount)} <small>{PERIOD_LABELS[group.period]}</small></span></li>))}</ul>
+                  </details>}
+                </div>
+                <Action action={hasPrice ? type === 'SHOP_BOOST' && user?.accountType !== 'shop' ? conversionEnabled ? conversionAction : null : protectedAction('/seller/boosts', 'Découvrir les boosts') : null} />
+              </article>;
+            })}
+          </div>}
+      </section>
+
+      <section className={cardClass} aria-labelledby="variable-fees-title">
+        <h2 id="variable-fees-title" className="text-xl font-black">Frais variables</h2>
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          {[{icon:TruckIcon, title:'Livraison', description:'Le montant dépend de l’adresse, de la boutique et du mode de livraison. Il est calculé avant de confirmer la commande.'},
+            {icon:CubeIcon, title:'Achat d’un produit', description:'Le vendeur fixe le prix. Les remises et frais applicables sont affichés lors du checkout.'}].map(({icon:Icon,title,description}) => <div key={title} className="flex gap-3 rounded-xl bg-stone-50 p-4 dark:bg-neutral-800"><Icon className="h-5 w-5 shrink-0 text-[#e85d00]" /><div><h3 className="font-bold">{title}</h3><p className="mt-1 text-sm leading-relaxed text-stone-600 dark:text-neutral-300">{description}</p></div></div>)}
         </div>
-
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          <PlanCard
-            icon={DocumentPlusIcon}
-            eyebrow="Annonce"
-            title="Publier un produit"
-            price={`${commissionRate.toLocaleString('fr-FR')} %`}
-            suffix="du prix de l’annonce"
-            description="Les frais de validation sont calculés à partir du prix du produit que vous publiez."
-            features={[
-              'Calcul automatique avant le paiement',
-              'Validation de l’annonce après confirmation',
-              'Le montant exact est visible dans le formulaire'
-            ]}
-            action={protectedAction('/my', 'Créer une annonce')}
-            featured
-          />
-          <PlanCard
-            icon={BuildingStorefrontIcon}
-            eyebrow="Compte professionnel"
-            title="Devenir une boutique"
-            price={formatPrice(conversionAmount)}
-            suffix="paiement unique"
-            description="Transformez votre compte en boutique avec une page publique, un logo et des outils professionnels."
-            features={[
-              'Page boutique personnalisable',
-              'Catalogue et statistiques vendeur',
-              'Accès aux boosts boutique'
-            ]}
-            action={conversionAction}
-          />
-          {isFeatureEnabled('enable_installments', { defaultValue: true }) && <PlanCard
-            icon={ReceiptPercentIcon}
-            eyebrow="Paiement flexible"
-            title="Vente par tranches"
-            price={`${installmentMinPercent.toLocaleString('fr-FR')} %`}
-            suffix="minimum au départ"
-            description="Proposez ou achetez un produit éligible avec un échéancier clair."
-            features={[
-              `Durée maximale configurée : ${installmentMaxDuration} jours`,
-              'Échéances suivies dans l’application',
-              'Disponible uniquement sur les produits éligibles'
-            ]}
-            action={{ to: '/products', label: 'Voir les produits' }}
-          />}
-        </div>
-
-        <section className="mt-14">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-[#e85d00]">Gagner en visibilité</p>
-              <h2 className="mt-1 text-2xl font-black tracking-tight sm:text-3xl">Plans Boost</h2>
-            </div>
-            <p className="max-w-xl text-sm text-gray-500 dark:text-neutral-400">
-              Le prix final dépend de la durée, du nombre de produits, de la ville et des campagnes saisonnières actives.
-            </p>
-          </div>
-
-          {!boostEnabled ? (
-            <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-              Les boosts sont temporairement indisponibles.
-            </div>
-          ) : (
-            <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {Object.entries(BOOST_META).map(([type, meta]) => {
-                const rows = pricingByType[type] || [];
-                const prices = rows
-                  .map((item) => Number(item.effectiveUnitPrice))
-                  .filter((price) => Number.isFinite(price) && price > 0);
-                const lowestPrice = prices.length ? Math.min(...prices) : null;
-                const primaryPricing = rows.find((item) => !item.city) || rows[0] || null;
-                const cityNames = rows.map((item) => item.city).filter(Boolean);
-                const Icon = meta.icon;
-                const boostAction =
-                  type === 'SHOP_BOOST' && user?.accountType !== 'shop'
-                    ? conversionAction
-                    : user
-                      ? { to: '/seller/boosts', label: 'Choisir ce boost' }
-                      : {
-                          to: '/login',
-                          state: { from: '/seller/boosts' },
-                          label: 'Se connecter pour continuer'
-                        };
-                return (
-                  <article key={type} className="flex flex-col rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gray-950 text-white dark:bg-white dark:text-neutral-950">
-                        <Icon className="h-5 w-5" />
-                      </div>
-                      {primaryPricing?.campaign && (
-                        <span className="rounded-full bg-rose-50 px-2 py-1 text-[10px] font-black text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
-                          Tarif saisonnier
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="mt-4 text-lg font-black">{meta.title}</h3>
-                    <p className="mt-2 min-h-16 text-sm leading-6 text-gray-600 dark:text-neutral-300">{meta.description}</p>
-                    <div className="mt-4">
-                      {boostLoading ? (
-                        <div className="h-9 w-32 animate-pulse rounded-xl bg-gray-100 dark:bg-neutral-800" />
-                      ) : lowestPrice !== null ? (
-                        <>
-                          <span className="text-xs font-bold text-gray-500">À partir de </span>
-                          <span className="text-2xl font-black">{formatPrice(lowestPrice)}</span>
-                          <span className="ml-1 text-xs font-bold text-gray-500">{PERIOD_LABELS[primaryPricing?.priceType] || ''}</span>
-                        </>
-                      ) : (
-                        <span className="text-lg font-black text-gray-700 dark:text-neutral-200">Tarif sur demande</span>
-                      )}
-                    </div>
-                    {cityNames.length > 0 && (
-                      <p className="mt-2 text-xs text-gray-500">Tarifs locaux : {cityNames.join(', ')}</p>
-                    )}
-                    <Link
-                      to={boostAction.to}
-                      state={boostAction.state}
-                      className="mt-5 inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-orange-50 px-3 text-xs font-black text-[#e85d00] transition hover:bg-orange-100 dark:bg-orange-950/40"
-                    >
-                      {boostAction.label} <ArrowRightIcon className="h-3.5 w-3.5" />
-                    </Link>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        <section className="mt-14 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-7 dark:border-neutral-800 dark:bg-neutral-900">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300">
-              <InformationCircleIcon className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-xs font-black uppercase tracking-[0.14em] text-sky-700 dark:text-sky-300">Autres paiements</p>
-              <h2 className="text-xl font-black">Frais variables à connaître</h2>
-            </div>
-          </div>
-          <div className="mt-6 grid gap-3 md:grid-cols-2">
-            <div className="flex gap-3 rounded-2xl bg-gray-50 p-4 dark:bg-neutral-950">
-              <TruckIcon className="mt-0.5 shrink-0 text-[#e85d00] h-5 w-5" />
-              <div>
-                <p className="font-black">Livraison</p>
-                <p className="mt-1 text-sm leading-6 text-gray-600 dark:text-neutral-300">
-                  {lowestDeliveryFee !== null
-                    ? `À partir de ${formatPrice(lowestDeliveryFee)} selon la commune, la distance et le mode de livraison.`
-                    : 'Le prix dépend de la commune, de la distance et du mode de livraison. Certaines zones peuvent être gratuites.'}
-                </p>
-              </div>
-            </div>
-            <div className="flex gap-3 rounded-2xl bg-gray-50 p-4 dark:bg-neutral-950">
-              <CubeIcon className="mt-0.5 shrink-0 text-[#e85d00] h-5 w-5" />
-              <div>
-                <p className="font-black">Achat d’un produit</p>
-                <p className="mt-1 text-sm leading-6 text-gray-600 dark:text-neutral-300">
-                  Le prix est fixé par le vendeur. Les frais de livraison et les réductions sont affichés avant la confirmation de commande.
-                </p>
-              </div>
-            </div>
-          </div>
-          <div className="mt-5 flex items-start gap-2 rounded-2xl border border-gray-200 px-4 py-3 text-xs leading-5 text-gray-500 dark:border-neutral-800 dark:text-neutral-400">
-            <ClockIcon className="mt-0.5 shrink-0 h-[15px] w-[15px]" />
-            Les montants peuvent évoluer lorsque l’administration met à jour les tarifs. Le montant affiché sur l’écran de confirmation au moment du paiement fait foi.
-          </div>
-        </section>
-      </div>
+        <div className="mt-4 flex gap-2 border-t border-stone-200 pt-4 text-xs leading-relaxed text-stone-600 dark:border-neutral-800 dark:text-neutral-400"><ShieldCheckIcon className="h-5 w-5 shrink-0 text-emerald-600" /><span>Les tarifs sont réactualisés automatiquement. Le montant calculé par le serveur lors de la confirmation du paiement fait foi.</span></div>
+      </section>
     </div>
-  );
+  </div>;
 }
