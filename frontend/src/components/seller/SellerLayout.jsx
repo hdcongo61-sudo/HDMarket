@@ -9,6 +9,7 @@ import { sellerOrdersListOptions } from '../../hooks/useSellerOrdersListQuery';
 import { orderQueryKeys } from '../../hooks/useOrderQueryKeys';
 import { buildShopPath } from '../../utils/links';
 import { normalizeOrderSummaryStats } from '../../utils/orderStatusEngine';
+import { getSellerWorkspaceMemory } from '../../utils/sellerSessionMemory';
 import { sellerSummaryCount, sellerTabForPath } from '../../utils/sellerWorkspace';
 import useSellerResource, { useSellerScope, sellerResourceOptions, sellerResourceKey } from './useSellerResource';
 
@@ -28,8 +29,7 @@ export default function SellerLayout() {
   const scope = useSellerScope();
   const scopeKey = scope.key;
   const client = useQueryClient();
-  const tabMemory = useMemo(() => new Map(), [scopeKey]);
-  const lastTabs = useMemo(() => new Map(), [scopeKey]);
+  const { tabMemory, lastTabs } = useMemo(() => getSellerWorkspaceMemory(scope), [scopeKey, scope.token]);
   const active = sellerTabForPath(pathname);
   const listingDetail = /^\/seller\/products\/[^/]+\/?$/.test(pathname);
   const orderDetail = /^\/seller\/orders?\/detail\/[^/]+\/?$/.test(pathname);

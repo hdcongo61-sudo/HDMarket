@@ -3,6 +3,7 @@ import api from '../services/api';
 import { orderQueryKeys } from './useOrderQueryKeys';
 import { useSellerScope, sellerReadConfig } from '../components/seller/useSellerResource';
 import useNetworkProfile from './useNetworkProfile';
+import { SELLER_CACHE_RETENTION_MS } from '../utils/sellerSessionMemory';
 import { isOrderGroupKey } from '../utils/orderStatusEngine';
 
 const ACTIVE_ORDER_STATUSES = new Set([
@@ -66,7 +67,7 @@ export function sellerOrdersListOptions(scope, { limit = SELLER_ORDERS_PAGE_SIZE
       return normalizeOrdersListPayload(data, 1);
     },
     staleTime: rapid3GActive ? 45_000 : 20_000,
-    gcTime: 5 * 60_000,
+    gcTime: SELLER_CACHE_RETENTION_MS,
     meta: { silentGlobalError: true },
     getNextPageParam: (lastPage) => {
       return lastPage?.nextCursor || undefined;

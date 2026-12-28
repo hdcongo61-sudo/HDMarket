@@ -21,6 +21,7 @@ import { readSellerListingStatus } from '../utils/sellerWorkspace';
 import { useAppSettings } from '../context/AppSettingsContext';
 import useSellerResource from '../components/seller/useSellerResource';
 import useSellerTabState from '../components/seller/useSellerTabState';
+import useSellerListingPreview from '../components/seller/useSellerListingPreview';
 
 const ITEMS_PER_PAGE = 12;
 const MOBILE_ITEMS_BATCH = 12;
@@ -103,6 +104,7 @@ export default function UserDashboard() {
   const socialCommerceEnabled = isFeatureEnabled('social_commerce', { defaultValue: false });
   const [shareProduct, setShareProduct] = useState(null);
   const listingsRequest = useSellerResource('/products');
+  const lastPreview = useSellerListingPreview(listingsRequest);
   const items = listingsRequest.data ?? EMPTY_LISTINGS;
   const setItems = listingsRequest.setData;
   const mobileLoadMoreRef = useRef(null);
@@ -899,6 +901,29 @@ export default function UserDashboard() {
     (boostedFilter !== 'all' ? 1 : 0) +
     (installmentFilter !== 'all' ? 1 : 0);
 
+  if (lastPreview) {
+    return (
+      <section aria-label="Dernier aperçu des annonces" className="min-h-screen bg-[#f7f5f2] px-4 pb-8 pt-4 dark:bg-neutral-950">
+        <div className="mx-auto max-w-6xl">
+          <div className="flex items-center justify-between gap-3">
+            <div><h1 className="text-[27px] font-black">Annonces</h1><p className="text-sm text-[#77716b] dark:text-neutral-400">{lastPreview.total} annonces lors du dernier chargement</p></div>
+            <button type="button" disabled={refreshing} onClick={load} aria-label="Actualiser" className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-[#e2dcd2] bg-white dark:bg-neutral-800 dark:border-neutral-700"><ArrowPathIcon className={`h-5 w-5 ${refreshing ? 'animate-spin' : ''}`} /></button>
+          </div>
+          <p role="status" className="my-3 rounded-xl bg-orange-50 px-3 py-2 text-xs font-semibold text-orange-900 dark:bg-orange-950 dark:text-orange-200">
+            {listingsRequest.error ? 'Connexion indisponible · dernier aperçu en lecture seule. Réessayez pour gérer vos annonces.' : 'Actualisation en cours · vos dernières annonces restent visibles.'}
+          </p>
+          <div className="divide-y divide-gray-100 overflow-hidden rounded-2xl border border-gray-100 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-900">
+            {lastPreview.rows.map((row, index) => <article key={index} className="flex min-h-24 items-center gap-3 p-3">
+              {row.image ? <img src={row.image} alt="" className="h-20 w-20 shrink-0 rounded-xl object-cover" /> : <span className="grid h-20 w-20 shrink-0 place-items-center rounded-xl bg-gray-100 dark:bg-neutral-800"><PhotoIcon className="h-6 w-6 text-gray-400" /></span>}
+              <div className="min-w-0"><p className="text-xs font-semibold text-[#77716b] dark:text-neutral-400">{STATUS_LABELS[row.status] || 'Statut à actualiser'}</p><h3 className="line-clamp-2 text-sm font-bold">{row.title}</h3>{row.price != null && <p className="text-sm font-black">{formatCurrency(row.price)}</p>}<p className="text-xs text-[#77716b] dark:text-neutral-400">{row.category}</p></div>
+            </article>)}
+            {lastPreview.total === 0 && <p className="p-4 text-sm">Aucune annonce lors du dernier chargement.</p>}
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   if (loading && items.length === 0) {
     return (
       <div aria-label="Chargement initial des annonces" className="min-h-screen bg-[#f5f2ee] dark:bg-neutral-950">
@@ -1279,7 +1304,7 @@ export default function UserDashboard() {
                 const isActive = statusFilter === key && selectedStatuses.length === 0;
                 const count = key === 'all' ? stats.total : stats[key] || 0;
                 return (
-                  <button key={key} type="button"
+                  <button key={key} type="button" aria-pressed={isActive}
                     onClick={() => { setStatusFilter(key); setSelectedStatuses([]); }}
                     className={`flex min-h-11 flex-shrink-0 items-center gap-1.5 rounded-full px-4 text-xs font-bold transition-all active:scale-95 ${
                       isActive ? 'bg-black text-white' : 'bg-[#f5f2ee] text-[#6b6459]'

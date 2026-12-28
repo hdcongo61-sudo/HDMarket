@@ -9,12 +9,15 @@ const dailySales = Array.from({ length: 14 }, (_, index) => {
   const date = new Date(); date.setUTCHours(0,0,0,0); date.setUTCDate(date.getUTCDate() - 13 + index);
   return { date: date.toISOString().slice(0,10), revenue: index === 13 ? 243000 : 1000, orders: index === 13 ? 3 : 1 };
 });
-async function setup(page, { failed = false, individual = false, videos = false } = {}) {
-  await page.addInitScript(user => {
+async function setup(page, { failed = false, individual = false, videos = false, country = false } = {}) {
+  const user = individual ? { ...fixture, accountType:'individual', shopName: undefined, shopVerified: false } : { ...fixture };
+  if (country) user.selectedCountryId = 'c'.repeat(24);
+  const token = ['e30', Buffer.from(JSON.stringify({ ...user, exp: Math.floor(Date.now()/1000) + 3600 })).toString('base64'), 'fixture'].join('.');
+  await page.addInitScript(({user,token}) => {
     localStorage.setItem('qm_user', JSON.stringify(user));
     localStorage.setItem('hdmarket:privacy-preference:v2', JSON.stringify({version:'2026-09-20',savedAt:Date.now(),analytics:false,diagnostics:false}));
-    localStorage.setItem('qm_token', ['e30', btoa(JSON.stringify({ ...user, exp: Date.now()/1000 + 3600 })), 'fixture'].join('.'));
-  }, individual ? { ...fixture, accountType:'individual', shopName: undefined, shopVerified: false } : fixture);
+    localStorage.setItem('qm_token', token);
+  }, {user,token});
   const orderRequests = [];
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url()), path = url.pathname;
@@ -304,4 +307,72 @@ test('video shortcut respects feature availability and shop publishing eligibili
   await expect(conversion).toBeVisible();
   await conversion.click();
   await expect(page.getByRole('heading',{name:'Réservé aux boutiques'})).toBeVisible();
+});
+
+test('reentering the seller workspace after six minutes keeps the catalog visible during its refresh', async ({ page }) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.clock.install();
+  await setup(page);
+  let hold, release, reads = 0;
+  await page.route(/\/api\/products(?:\?.*)?$/, async route => {
+    reads++;
+    if (hold) await hold;
+    return route.fulfill({json:listings});
+  });
+  try {
+    await page.goto('/seller/products',{waitUntil:'domcontentloaded'});
+    await expect(page.getByRole('heading',{name:'Fixture pending 2'})).toBeVisible();
+    await page.getByRole('button',{name:'En attente 3',exact:true}).click();
+    await page.getByRole('link',{name:'Notifications',exact:true}).click();
+    await expect(page).toHaveURL(/\/notifications$/);
+    await page.clock.fastForward(6 * 60_000);
+    const previousReads = reads;
+    hold = new Promise(resolve => { release = resolve; });
+    await page.goBack({waitUntil:'domcontentloaded'});
+    await expect(page).toHaveURL(/\/seller\/products$/);
+    await expect(page.getByRole('heading',{name:'Fixture pending 2'})).toBeVisible({timeout:2500});
+    await expect(page.getByLabel('Chargement initial des annonces')).toHaveCount(0);
+    await expect(page.getByRole('button',{name:'En attente 3',exact:true})).toHaveAttribute('aria-pressed','true');
+    await expect.poll(()=>reads).toBeGreaterThan(previousReads);
+  } finally { release?.(); }
+});
+
+test('a real reload displays a safe, read-only catalog preview until the fresh response arrives', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await setup(page,{country:true});
+  let hold, release, deny = false;
+  let products = listings.map(p => ({...p,payment:{transactionCode:'PRIVATE-TRANSACTION-FIXTURE'}}));
+  await page.route(/\/api\/products(?:\?.*)?$/, async route => {
+    if (hold) await hold;
+    return deny ? route.fulfill({status:403,json:{message:'Accès refusé'}}) : route.fulfill({json:products});
+  });
+  try {
+    await page.goto('/seller/products',{waitUntil:'domcontentloaded'});
+    await expect(page.getByRole('heading',{name:'Fixture pending 2'})).toBeVisible();
+    await expect.poll(() => page.evaluate(() => {
+      const value = sessionStorage.getItem('hdmarket:seller-listing-preview:v1');
+      return value && JSON.parse(value).view.total;
+    })).toBe(listings.length);
+    const disk = await page.evaluate(() => sessionStorage.getItem('hdmarket:seller-listing-preview:v1'));
+    expect(disk).not.toContain('PRIVATE-TRANSACTION-FIXTURE');
+    expect(disk).not.toContain('fixture.'); // no bearer token
+    hold = new Promise(resolve => { release = resolve; });
+    await page.reload({waitUntil:'domcontentloaded'});
+    const preview = page.getByRole('region',{name:'Dernier aperçu des annonces'});
+    await expect(preview).toBeVisible();
+    await expect(preview.getByRole('heading',{name:'Fixture pending 2'})).toBeVisible();
+    await expect(page.getByLabel('Chargement initial des annonces')).toHaveCount(0);
+    await expect(page.getByRole('button',{name:'Publier une annonce'})).toHaveCount(0);
+    products = products.map(p=>({...p,title:p.title==='Fixture pending 2'?'Annonce actualisée':p.title}));
+    release(); hold = null;
+    await expect(page.getByRole('heading',{name:'Annonce actualisée'})).toBeVisible();
+    await expect(preview).toHaveCount(0);
+    await expect(page.getByRole('button',{name:'Publier une annonce'})).toBeVisible();
+    // An explicit denial must discard both the disk preview and query data.
+    deny = true;
+    await page.getByRole('button',{name:'Actualiser',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'Annonce actualisée'})).toHaveCount(0);
+    await expect.poll(()=>page.evaluate(()=>sessionStorage.getItem('hdmarket:seller-listing-preview:v1'))).toBeNull();
+    await expect(preview).toHaveCount(0);
+  } finally {release?.();}
 });

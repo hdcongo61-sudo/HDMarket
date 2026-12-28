@@ -54,4 +54,16 @@ describe('seller request cache', () => {
       expect(client.getQueryData(options.queryKey)).toEqual([]);
     } finally { client.clear(); }
   });
+  it('clears cached records on explicit authorization denial, while keeping ordinary refresh errors non-destructive', async () => {
+    const client = new QueryClient();
+    const options = sellerResourceOptions(scope,'/products');
+    try {
+      api.get.mockResolvedValueOnce({data:[{_id:'a'}]});
+      await client.fetchQuery(options);
+      api.get.mockRejectedValueOnce({response:{status:403}});
+      await expect(client.fetchQuery({...options,staleTime:0})).rejects.toMatchObject({response:{status:403}});
+      expect(client.getQueryData(options.queryKey)).toBeNull();
+    } finally {client.clear();}
+  });
+
 });

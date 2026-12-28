@@ -9,6 +9,7 @@ import indexedDB, { STORES } from '../utils/indexedDB';
 import { clearSearchCache } from '../utils/searchCache';
 import { clearUserDataOnLogout } from '../utils/clearUserDataOnLogout';
 import { queryClient } from '../lib/queryClient';
+import { clearSellerSessionMemory } from '../utils/sellerSessionMemory';
 import { normalizeUser } from '../utils/normalizeUser';
 import { appAlert } from '../utils/appDialog';
 import { setErrorTrackingUser } from '../utils/errorTracking';
@@ -34,10 +35,11 @@ const readPersistedUser = async () => {
   try {
     await storage.restoreTabSession();
     const token = await storage.get('qm_token');
-    if (!token) return null;
+    if (!token) { clearSellerSessionMemory(); return null; }
 
     const payload = jwtDecode(token);
     if (!payload.id || isJwtExpired(payload)) {
+      clearSellerSessionMemory();
       void disconnectPush().catch(() => {});
       await storage.remove('qm_token');
       await storage.remove('qm_user');
@@ -48,6 +50,7 @@ const readPersistedUser = async () => {
       (!stored.id || stored.id === payload.id) && (!stored._id || stored._id === payload.id);
     return normalizeUser({ ...(matches ? stored : {}), id: payload.id, _id: payload.id, role: payload.role, token });
   } catch {
+    clearSellerSessionMemory();
     void disconnectPush().catch(() => {});
     await storage.remove('qm_token');
     await storage.remove('qm_user');
@@ -109,6 +112,7 @@ export const AuthProvider = ({ children }) => {
         code: 'SESSION_STORAGE_UNAVAILABLE'
       });
     }
+    clearSellerSessionMemory();
     queryClient.clear();
     if (user?.token) abortPendingRequests('USER_LOGIN');
     const userData = normalizeUser(data);
@@ -128,6 +132,7 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
 
     // 2. Clear client caches synchronously
+    clearSellerSessionMemory();
     queryClient.clear();
     abortPendingRequests('USER_LOGOUT');
 
@@ -172,6 +177,7 @@ export const AuthProvider = ({ children }) => {
         if (signingOut.current) return;
         setLoginPreview(null);
         setUser(null);
+        clearSellerSessionMemory();
         queryClient.clear();
         abortPendingRequests('USER_CHANGED');
         window.location.replace('/');

@@ -3,6 +3,7 @@ import api, { abortPendingRequests, clearCache } from '../services/api';
 import storage from '../utils/storage';
 import AuthContext from './AuthContext';
 import { queryClient } from '../lib/queryClient';
+import { clearSellerSessionMemory } from '../utils/sellerSessionMemory';
 
 const CountryContext = createContext(null);
 const COUNTRY_ID_KEY = 'hd_selected_country_id';
@@ -60,6 +61,7 @@ export const CountryProvider = ({ children }) => {
       : countries.find((item) => String(item.id || item._id) === String(nextCountryOrId) || item.code === nextCountryOrId);
     if (!next || String(next.id || next._id) === String(country?.id || country?._id)) return country;
     abortPendingRequests('COUNTRY_CHANGED');
+    clearSellerSessionMemory();
     await Promise.all([
       storage.set(COUNTRY_ID_KEY, next.id || next._id),
       storage.set(COUNTRY_CODE_KEY, next.code),
