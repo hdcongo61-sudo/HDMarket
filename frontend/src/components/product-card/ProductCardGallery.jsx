@@ -1,7 +1,7 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeftIcon, ChevronRightIcon, PhotoIcon } from '@heroicons/react/24/outline';
 import { getProductCardImageUrl, getProductCardSrcSet } from '../../utils/productImageUrl';
-import { PLACEHOLDER_IMAGE } from '../../utils/placeholderImage';
+import CardPhoto from './CardPhoto';
 
 const SWIPE_HINT_STORAGE_KEY = 'hd_product_card_swipe_hint_completed_v1';
 let swipeHintClaimed = false;
@@ -71,7 +71,6 @@ function ProductCardGallery({
   const [nearViewport, setNearViewport] = useState(false);
   const [visible, setVisible] = useState(false);
   const [loadableIndexes, setLoadableIndexes] = useState(() => new Set());
-  const [imageStatus, setImageStatus] = useState({});
   const [dragOffset, setDragOffset] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [hovering, setHovering] = useState(false);
@@ -164,7 +163,6 @@ function ProductCardGallery({
     exposureTrackedRef.current = false;
     autoPreviewDoneRef.current = false;
     interactedRef.current = false;
-    setImageStatus({});
     setLoadableIndexes(new Set());
   }, [firstImage]);
 
@@ -396,30 +394,21 @@ function ProductCardGallery({
 
   const renderImage = (image, index, imageClassName = '') => {
     const canLoad = (priority && index === currentIndex) || loadableIndexes.has(index);
-    const failed = imageStatus[index] === 'error';
-    const loaded = imageStatus[index] === 'loaded';
     return (
       <div className={`relative h-full w-full overflow-hidden ${photoFirst ? 'bg-[#f1ece4]' : 'bg-neutral-200 dark:bg-neutral-800'}`}>
         {canLoad ? (
-          <img
-            src={failed ? PLACEHOLDER_IMAGE : image.src}
-            srcSet={failed ? undefined : image.srcSet}
+          <CardPhoto
+            key={image.src}
+            src={image.src}
+            srcSet={image.srcSet}
             alt={`${title} — photo ${index + 1} sur ${imageCount}`}
-            className={`h-full w-full select-none object-contain bg-white motion-safe:transition-[opacity,transform] duration-200  ${loaded || failed ? 'blur-0 opacity-100' : 'opacity-0'} ${imageClassName}`}
-            onLoad={event => {
-              if (index === 0 && !failed) onCoverLoad?.(event.currentTarget);
-              setImageStatus(previous => ({ ...previous, [index]: 'loaded' }));
-            }}
-            onError={() => setImageStatus((previous) => ({ ...previous, [index]: 'error' }))}
+            className={`h-full w-full select-none object-contain bg-white motion-safe:transition-[opacity,transform] duration-200 ${imageClassName}`}
+            onReady={index === 0 ? onCoverLoad : undefined}
             loading={index === currentIndex ? 'eager' : 'lazy'}
-            decoding="async"
             fetchpriority={index === currentIndex ? (priority ? 'high' : 'auto') : 'low'}
             draggable="false"
             sizes={sizes}
           />
-        ) : null}
-        {!loaded && !failed ? (
-          <div className="absolute inset-0 animate-pulse bg-gradient-to-br from-neutral-200 via-neutral-100 to-neutral-300 dark:from-neutral-800 dark:via-neutral-900 dark:to-neutral-800" />
         ) : null}
       </div>
     );

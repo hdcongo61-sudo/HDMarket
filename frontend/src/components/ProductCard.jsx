@@ -21,6 +21,7 @@ import useNetworkProfile from '../hooks/useNetworkProfile';
 import { trackEvent } from '../services/analytics';
 import { getProductCardImageUrl, getProductCardSrcSet } from '../utils/productImageUrl';
 import { getProductCardPricing } from '../utils/productPricing';
+import CardPhoto from './product-card/CardPhoto';
 import ProductCardGallery from './product-card/ProductCardGallery';
 import { resolveProductCardGalleryConfig } from '../utils/productCardGalleryConfig';
 
@@ -721,24 +722,17 @@ function ProductCard({
                 photoFirst={useHomeFeed}
               />
             ) : (
-              <>
-                <img
-                  src={imageError ? PLACEHOLDER_IMAGE : primaryImage}
-                  srcSet={imageError ? undefined : primaryImageSrcSet}
-                  alt={p.title}
-                  className="h-full w-full object-contain bg-white"
-                  onLoad={event => {
-                    if (!imageError) measureCover(event.currentTarget);
-                    setImageLoaded(true);
-                  }}
-                  onError={() => setImageError(true)}
-                  loading={priority ? "eager" : "lazy"}
-                  decoding="async"
-                  fetchpriority={priority ? "high" : "auto"}
-                  sizes={imageSizes}
-                />
-                {!imageLoaded && <div className="absolute inset-0 animate-pulse bg-neutral-200 dark:bg-neutral-800" />}
-              </>
+              <CardPhoto
+                key={primaryImage}
+                src={primaryImage}
+                srcSet={primaryImageSrcSet}
+                alt={p.title}
+                className="h-full w-full object-contain bg-white"
+                onReady={measureCover}
+                loading={priority ? 'eager' : 'lazy'}
+                fetchpriority={priority ? 'high' : 'auto'}
+                sizes={imageSizes}
+              />
             )}
 
             {primaryBadge ? (

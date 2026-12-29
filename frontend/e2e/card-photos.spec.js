@@ -77,3 +77,30 @@ test('starting price and currency fit together in a narrow catalog card', async 
     })).toBe(true);
   }
 });
+
+test('first two priority gallery covers stay visible when photos are already cached', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const images = ['orange', 'green', 'blue'].map(color => 'data:image/svg+xml,' +
+    encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400"><rect width="300" height="400" fill="${color}"/></svg>`));
+  const items = [0, 1, 2, 3].map(i => ({
+    _id: String(i + 1).repeat(24), slug: 'cached-' + i, title: 'Cached ' + i,
+    price: 12000, images: [images[i % 2], images[2]], user: { _id: 'a'.repeat(24), name: 'Boutique' }
+  }));
+  await page.addInitScript(urls => {
+    window.covers = urls.map(src => Object.assign(new Image(), { src }));
+  }, images);
+  await page.route('https://**', route => route.abort());
+  await page.route('**/api/**', route => route.fulfill({
+    json: new URL(route.request().url()).pathname.endsWith('/products/public') ? { items } : {}
+  }));
+  await page.goto('/products', { waitUntil: 'domcontentloaded' });
+  const cards = page.locator('.hd-home-product-card');
+  await expect(cards).toHaveCount(4, { timeout: 20000 });
+  const covers = cards.locator('img[fetchpriority="high"]');
+  await expect(covers).toHaveCount(2);
+  for (const cover of await covers.all()) {
+    await expect.poll(() => cover.evaluate(img => img.naturalWidth)).toBe(300);
+    await expect(cover).toHaveCSS('opacity', '1');
+    await expect(cover.locator('..').locator('.animate-pulse')).toHaveCount(0);
+  }
+});
