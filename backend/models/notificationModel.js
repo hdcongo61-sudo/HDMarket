@@ -240,6 +240,8 @@ const notificationSchema = new mongoose.Schema(
       lastAttemptAt: { type: Date, default: null },
       deliveredAt: { type: Date, default: null },
       socketDelivered: { type: Boolean, default: false },
+      emailDelivered: { type: Boolean, default: false },
+      emailError: { type: String, default: '' },
       pushDelivered: { type: Boolean, default: false },
       pushFallbackWebOnline: { type: Boolean, default: false },
       pushFallbackReason: { type: String, default: '' },

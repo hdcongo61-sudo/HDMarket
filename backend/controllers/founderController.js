@@ -1,3 +1,4 @@
+import { roleEmail } from '../utils/emailTemplates.js';
 import asyncHandler from 'express-async-handler';
 import mongoose from 'mongoose';
 import { sendEmail } from '../utils/emailDelivery.js';
@@ -48,15 +49,7 @@ const sendRoleChangeEmail = async ({ email, name, role }) => {
   const roleLabel = role === 'admin' ? 'Administrateur' : role === 'founder' ? 'Fondateur' : 'Utilisateur';
   await sendEmail({
     to: String(email).toLowerCase().trim(),
-    subject: 'Mise à jour de votre rôle HDMarket',
-    html: `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-        <h2 style="color: #111827;">Mise à jour des accès</h2>
-        <p>Bonjour ${String(name || 'Utilisateur')},</p>
-        <p>Votre rôle sur HDMarket a été mis à jour: <strong>${roleLabel}</strong>.</p>
-        <p style="color: #6B7280; font-size: 14px;">Si vous pensez qu'il s'agit d'une erreur, contactez le support.</p>
-      </div>
-    `
+    ...roleEmail(name, roleLabel)
   });
   return true;
 };

@@ -1,3 +1,4 @@
+import { verificationEmail } from './emailTemplates.js';
 import crypto from 'crypto';
 import VerificationCode from '../models/verificationCodeModel.js';
 import { isEmailConfigured, sendEmail } from './emailDelivery.js';
@@ -16,72 +17,8 @@ const sendVerificationEmail = async (email, code, type) => {
     throw new Error('Email n\'est pas configuré. Veuillez réessayer plus tard.');
   }
 
-
-  let subject = '';
-  let html = '';
-
-  switch (type) {
-    case 'registration':
-      subject = 'Code de vérification - Création de compte HDMarket';
-      html = `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-          <h2 style="color: #4F46E5;">Bienvenue sur HDMarket !</h2>
-          <p>Votre code de vérification pour créer votre compte est :</p>
-          <div style="background: #F3F4F6; padding: 20px; text-align: center; margin: 20px 0; border-radius: 8px;">
-            <h1 style="color: #4F46E5; font-size: 32px; margin: 0; letter-spacing: 4px;">${code}</h1>
-          </div>
-          <p style="color: #6B7280; font-size: 14px;">Ce code est valide pendant 10 minutes.</p>
-          <p style="color: #6B7280; font-size: 14px;">Si vous n'avez pas demandé ce code, ignorez cet email.</p>
-        </div>
-      `;
-      break;
-    case 'password_reset':
-      subject = 'Code de vérification - Réinitialisation de mot de passe HDMarket';
-      html = `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-          <h2 style="color: #4F46E5;">Réinitialisation de mot de passe</h2>
-          <p>Votre code de vérification pour réinitialiser votre mot de passe est :</p>
-          <div style="background: #F3F4F6; padding: 20px; text-align: center; margin: 20px 0; border-radius: 8px;">
-            <h1 style="color: #4F46E5; font-size: 32px; margin: 0; letter-spacing: 4px;">${code}</h1>
-          </div>
-          <p style="color: #6B7280; font-size: 14px;">Ce code est valide pendant 10 minutes.</p>
-          <p style="color: #6B7280; font-size: 14px;">Si vous n'avez pas demandé ce code, ignorez cet email.</p>
-        </div>
-      `;
-      break;
-    case 'password_change':
-      subject = 'Code de vérification - Changement de mot de passe HDMarket';
-      html = `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-          <h2 style="color: #4F46E5;">Changement de mot de passe</h2>
-          <p>Votre code de vérification pour changer votre mot de passe est :</p>
-          <div style="background: #F3F4F6; padding: 20px; text-align: center; margin: 20px 0; border-radius: 8px;">
-            <h1 style="color: #4F46E5; font-size: 32px; margin: 0; letter-spacing: 4px;">${code}</h1>
-          </div>
-          <p style="color: #6B7280; font-size: 14px;">Ce code est valide pendant 10 minutes.</p>
-          <p style="color: #6B7280; font-size: 14px;">Si vous n'avez pas demandé ce code, ignorez cet email.</p>
-        </div>
-      `;
-      break;
-    default:
-      subject = 'Code de vérification HDMarket';
-      html = `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-          <p>Votre code de vérification est :</p>
-          <div style="background: #F3F4F6; padding: 20px; text-align: center; margin: 20px 0; border-radius: 8px;">
-            <h1 style="color: #4F46E5; font-size: 32px; margin: 0; letter-spacing: 4px;">${code}</h1>
-          </div>
-          <p style="color: #6B7280; font-size: 14px;">Ce code est valide pendant 10 minutes.</p>
-        </div>
-      `;
-  }
-
   try {
-    await sendEmail({
-      to: email,
-      subject,
-      html
-    });
+    await sendEmail({ to: email, ...verificationEmail(type, code) });
     return true;
   } catch (error) {
     console.error('Email sending error:', error);

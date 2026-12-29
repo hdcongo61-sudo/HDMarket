@@ -1,3 +1,5 @@
+import { sendEmail, isEmailConfigured } from './emailDelivery.js';
+import { notificationEmail } from './emailTemplates.js';
 import Notification from '../models/notificationModel.js';
 import { randomUUID } from 'node:crypto';
 import { shouldRespectUserPreference, userAllowsNotificationType } from './notificationPreferences.js';
@@ -93,7 +95,7 @@ export const dispatchNotificationPayload = async ({
     ...(deliveryId ? { 'delivery.id': deliveryId } : { 'delivery.id': { $in: ['', null] } })
   };
   const recipientUser = await User.findById(targetUserId)
-    .select('notificationPreferences')
+    .select('notificationPreferences email emailVerified')
     .lean()
     .catch(() => null);
   if (
@@ -188,24 +190,41 @@ export const dispatchNotificationPayload = async ({
       pushError = error?.message || 'push_failed';
     }
   }
+  let emailDelivered = Boolean(claimed.delivery?.emailDelivered);
+  let emailError = '';
+  if (!emailDelivered) {
+    try {
+      const mail = notificationEmail(notification, recipientUser);
+      if (mail && isEmailConfigured()) {
+        await sendEmail({ ...mail, idempotencyKey: 'notification/' + notificationId + '/' + deliveryId });
+        emailDelivered = true;
+      } else if (mail) emailError = 'email_not_configured';
+    } catch {
+      emailError = 'email_failed';
+    }
+  }
+  const failed = Boolean(pushError || (emailError && !inAppEnabled && !pushSent));
   const webOnlineFallbackUsed = Boolean(allowPushWhenOnlineFallback && channels.viaPush);
 
   await Notification.updateOne(ownedFilter, {
     $set: {
       'delivery.queueJobId': queueJobId || claimed.delivery?.queueJobId || '',
       'delivery.lastAttemptAt': new Date(),
-      'delivery.deliveredAt': pushError ? null : new Date(),
+      'delivery.deliveredAt': failed ? null : new Date(),
+      'delivery.emailDelivered': emailDelivered,
+      'delivery.emailError': emailError,
       'delivery.pushDelivered': pushSent,
       'delivery.pushFallbackWebOnline': webOnlineFallbackUsed,
       'delivery.pushFallbackReason': webOnlineFallbackUsed ? 'web_online_without_mobile_session' : '',
       'delivery.pushError': pushError,
-      'delivery.status': pushError ? 'failed' : 'delivered'
+      'delivery.status': failed ? 'failed' : 'delivered'
     },
     $inc: { 'delivery.queueAttempts': 1 }
   });
 
   return {
-    delivered: !pushError,
+    delivered: !failed,
+    emailError,
     online,
     presence,
     channels,

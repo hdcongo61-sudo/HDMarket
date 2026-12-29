@@ -1,3 +1,4 @@
+import { resetEmail } from './emailTemplates.js';
 import crypto from 'crypto';
 import { isEmailConfigured, sendEmail } from './emailDelivery.js';
 
@@ -28,27 +29,12 @@ export const sendPasswordResetLinkEmail = async ({
     throw err;
   }
 
-  const appUrl = process.env.APP_URL || process.env.CLIENT_URL || 'http://localhost:5173';
+  const appUrl = process.env.APP_URL || process.env.CLIENT_URL || 'https://hdmarket.store';
   const resetUrl = `${appUrl.replace(/\/$/, '')}/reset-password?token=${encodeURIComponent(token)}`;
   const actorLabel = triggeredBy === 'admin' ? 'par un administrateur' : triggeredBy === 'founder' ? 'par le fondateur' : 'depuis votre compte';
 
-  const html = `
-    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-      <h2 style="color: #111827;">Réinitialisation de mot de passe</h2>
-      <p>Une demande de réinitialisation a été effectuée ${actorLabel}.</p>
-      <p style="margin: 20px 0;">
-        <a href="${resetUrl}" style="display: inline-block; padding: 12px 18px; background: #111827; color: #ffffff; text-decoration: none; border-radius: 8px;">
-          Réinitialiser mon mot de passe
-        </a>
-      </p>
-      <p style="color: #6B7280; font-size: 14px;">Ce lien est valide pendant ${expiresMinutes} minutes et ne peut être utilisé qu'une seule fois.</p>
-      <p style="color: #6B7280; font-size: 14px;">Si vous n'êtes pas à l'origine de cette demande, ignorez cet email.</p>
-    </div>
-  `;
-
   await sendEmail({
     to: String(email).toLowerCase().trim(),
-    subject: 'Réinitialisation de mot de passe - HDMarket',
-    html
+    ...resetEmail(resetUrl, expiresMinutes, actorLabel)
   });
 };
