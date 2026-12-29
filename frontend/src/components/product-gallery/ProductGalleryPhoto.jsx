@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { HeartIcon } from '@heroicons/react/24/solid';
-import { HeartIcon as HeartOutlineIcon } from '@heroicons/react/24/outline';
+import React, { useEffect, useRef, useState, useId } from 'react';
+import { prefersLessMotion, swipeTilt } from '../../utils/microMotion';
+import '../motion/micro-interactions.css';
 
 // A single activation opens the viewer; two quick, nearby taps toggle the
 // product favorite instead. A drag/pinch never becomes a tap. Keyboard activation is
@@ -16,6 +16,10 @@ function distance(a, b) {
 export default function ProductGalleryPhoto({ active, fullscreen = false,
   imageProps, label, onOpen, onFavorite }) {
   const pending = useRef(null);
+  const tiltTarget=useRef(null);
+  const lastMotion=useRef(null);
+  const motionAllowed=useRef(false);
+  const resetTilt=()=>{tiltTarget.current?.style.removeProperty('--hd-swipe-tilt');lastMotion.current=null;};
   const tapTimer = useRef(null);
   const pointers = useRef(new Map());
   const pinchLock = useRef(null);
@@ -45,6 +49,7 @@ export default function ProductGalleryPhoto({ active, fullscreen = false,
     }
     return () => {
       cancelTap();
+      resetTilt();
       pointers.current.clear();
       releasePinch();
       clearTimeout(pulseTimer.current);
@@ -54,11 +59,16 @@ export default function ProductGalleryPhoto({ active, fullscreen = false,
   const start = (event) => {
     if (event.button !== 0) return;
     if (pointers.current.size === 0) {
+      resetTilt();
+      tiltTarget.current=event.currentTarget;
+      motionAllowed.current=!prefersLessMotion();
+      lastMotion.current={x:event.clientX,y:event.clientY,time:event.timeStamp};
       releasePinch();
       suppressClick.current = false;
     }
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pointers.current.size > 1) {
+      resetTilt();
       suppressClick.current = true;
       cancelTap();
       // Swiper's Zoom module tracks multiple pointers independently of its
@@ -74,6 +84,13 @@ export default function ProductGalleryPhoto({ active, fullscreen = false,
   const move = (event) => {
     const initial = pointers.current.get(event.pointerId);
     if (!initial) return;
+    const point={x:event.clientX,y:event.clientY,time:event.timeStamp};
+    const swiper=event.currentTarget.closest('.swiper')?.swiper;
+    if(active && !fullscreen && motionAllowed.current && pointers.current.size===1 && (swiper?.zoom?.scale || 1)===1 &&
+      Math.abs(point.x-initial.x)>MOVE_TOLERANCE && Math.abs(point.x-initial.x)>Math.abs(point.y-initial.y)*1.2) {
+      event.currentTarget.style.setProperty('--hd-swipe-tilt',`${swipeTilt(lastMotion.current,point)}deg`);
+    } else event.currentTarget.style.removeProperty('--hd-swipe-tilt');
+    lastMotion.current=point;
     if (distance(initial, { x: event.clientX, y: event.clientY }) > MOVE_TOLERANCE) {
       suppressClick.current = true;
       cancelTap();
@@ -81,6 +98,7 @@ export default function ProductGalleryPhoto({ active, fullscreen = false,
   };
   const end = (event) => {
     pointers.current.delete(event.pointerId);
+    resetTilt();
     if (pinchLock.current && pointers.current.size === 0) {
       // Let Swiper process pointerup/touchend before admitting a new slide swipe.
       pinchReleaseTimer.current = setTimeout(releasePinch, 0);
@@ -144,16 +162,29 @@ export default function ProductGalleryPhoto({ active, fullscreen = false,
         <div className="swiper-zoom-container select-none" data-gallery-viewer-photo=""
           {...gestureProps}>{image}</div>
       ) : (
-        <button type="button" className="swiper-zoom-container product-photo-preview block w-full cursor-zoom-in select-none"
+        <button type="button" className="swiper-zoom-container hd-swipe-tilt product-photo-preview block w-full cursor-zoom-in select-none"
           aria-label={label} aria-description="Deux appuis pour ajouter ou retirer des favoris."
           tabIndex={active ? 0 : -1} {...gestureProps}>{image}</button>
       )}
       {pulse && (
         <span className="product-photo-favorite-heart" key={pulse.id} aria-hidden="true"
           data-gallery-favorite-pulse="" data-favorite-action={pulse.action}>
-          {pulse.action === 'remove' ? <HeartOutlineIcon /> : <HeartIcon />}
+          <LiquidHeart />
         </span>
       )}
     </div>
   );
+}
+
+// Original animated fill constrained to the heart silhouette. Each mounted
+// pulse gets its own SVG clipping ID, so multiple slides cannot interfere.
+function LiquidHeart(){
+  const clipId=`hd-heart-${useId().replace(/[^a-z0-9_-]/gi,'')}`;
+  const path='M12 21C10.9 20.1 3.1 14.8 2.5 8.9 1.9 3.7 8 1.2 12 6c4-4.8 10.1-2.3 9.5 2.9C20.9 14.8 13.1 20.1 12 21Z';
+  return <svg viewBox="0 0 24 24" className="hd-liquid-heart-svg" aria-hidden="true">
+    <defs><clipPath id={clipId}><path d={path}/></clipPath></defs>
+    <g clipPath={`url(#${clipId})`}><path className="hd-liquid-wave" d="M-4 3Q0 -1 5 3T14 3T24 3T29 3V29H-4Z"/></g>
+    <path className="hd-liquid-outline" d={path}/>
+    <g data-liquid-drops=""><circle className="hd-liquid-droplet" cx="3" cy="5" r=".7"/><circle className="hd-liquid-droplet" cx="21" cy="5" r=".7"/><circle className="hd-liquid-droplet" cx="12" cy="1" r=".6"/></g>
+  </svg>;
 }

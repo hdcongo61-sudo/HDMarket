@@ -87,7 +87,10 @@ test.use({ viewport: { width: 390, height: 850 }, hasTouch: true, isMobile: true
 test('successive double taps add, remove and re-add the favorite without opening the viewer', async ({ page }) => {
   const { requests, photo, gallery } = await setup(page, { signedIn: true });
   await doubleTap(page, photo);
+  await expect(page.locator('.product-detail-page')).toHaveAttribute('data-hd-load-relay','true');
   const heart = gallery.locator('[data-gallery-favorite-pulse]');
+  await expect(heart.locator('.hd-liquid-wave')).toBeVisible();
+  await expect(heart.locator('.hd-liquid-wave')).toHaveCSS('animation-name','hd-liquid-rise');
   await expect(heart).toHaveAttribute('data-favorite-action', 'add');
   await expect.poll(() => requests.adds).toBe(1);
   const favorite = page.locator('[data-favorite-toggle]');
@@ -217,4 +220,19 @@ test('a one-photo viewer can open from the keyboard and favorite without animati
   await expect(dialog).toHaveCount(0);
   await expect(open).toBeFocused();
   expect(requests.removes).toBe(0);
+});
+
+test('horizontal gallery drag has bounded velocity tilt and resets on release',async({page})=>{
+  const {gallery,photo,requests}=await setup(page,{signedIn:true});
+  const control=gallery.locator('.swiper-slide-active .product-photo-preview');
+  const r=await photo.boundingBox();
+  await page.mouse.move(r.x+r.width*.65,r.y+r.height*.5);await page.mouse.down();
+  await page.mouse.move(r.x+r.width*.65-18,r.y+r.height*.5,{steps:2});
+  await page.mouse.move(r.x+r.width*.65-38,r.y+r.height*.5,{steps:2});
+  const tilt=await control.evaluate(el=>parseFloat(el.style.getPropertyValue('--hd-swipe-tilt')));
+  expect(tilt).toBeLessThan(0);
+  expect(tilt).toBeGreaterThanOrEqual(-2.5);
+  await page.mouse.up();
+  await expect.poll(()=>gallery.locator('.product-photo-preview').evaluateAll(els=>els.every(el=>!el.style.getPropertyValue('--hd-swipe-tilt')))).toBe(true);
+  expect(requests.adds).toBe(0);
 });

@@ -4169,7 +4169,7 @@ export default function ProductForm(props) {
         )}
 
         <ProductFormActions activeStep={activeStep} onStep={goToStep} onContinue={continueStep}
-          loading={loading} processing={mediaOptimization.active || isCompressingVideo} isEditing={isEditing}
+          loading={loading} processing={mediaOptimization.active || isCompressingVideo} uploadProgress={uploadProgress} isEditing={isEditing}
           submitLabel={submitLabel} onCancel={onCancel ? closeComposer : undefined} />
       </form>
       <ProductFormSummary form={form} image={orderedStudioImages[0]?.url} photoCount={existingImages.length + files.length}

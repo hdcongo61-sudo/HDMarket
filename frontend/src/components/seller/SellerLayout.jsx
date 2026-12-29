@@ -1,5 +1,6 @@
 import RoutePageSkeleton from '../RoutePageSkeleton';
-import React, { useContext, useEffect, useLayoutEffect, useMemo } from 'react';
+import SlidingIndicator from '../motion/SlidingIndicator';
+import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeftIcon, BellIcon, BuildingStorefrontIcon, ChartBarIcon, CubeIcon, EllipsisHorizontalIcon, HomeIcon, ShoppingBagIcon } from '@heroicons/react/24/outline';
 import AuthContext from '../../context/AuthContext';
@@ -22,6 +23,7 @@ const tabs = [
 ];
 
 export default function SellerLayout() {
+  const mobileTabRef=useRef(null);
   const location = useLocation();
   const { pathname } = location;
   const navigate = useNavigate();
@@ -119,7 +121,7 @@ export default function SellerLayout() {
       className={mobile
         ? `relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1 text-[10px] font-bold leading-tight ${selected ? 'text-[#e85d00] dark:text-orange-400' : 'text-[#706b63] dark:text-neutral-400'}`
         : `relative flex min-h-12 items-center gap-3 rounded-xl px-3 text-sm font-bold transition ${selected ? 'bg-[#231f1b] text-white dark:bg-white dark:text-neutral-950' : 'text-[#6b6459] hover:bg-[#f5f2ee] dark:text-neutral-300 dark:hover:bg-neutral-800'}`}>
-      <span className={mobile ? `relative grid h-8 w-12 place-items-center rounded-xl ${selected ? 'bg-[#fff0e4] dark:bg-orange-950' : ''}` : 'relative'}>
+      <span data-hd-tab-anchor={mobile || undefined} className={mobile ? `relative grid h-8 w-12 place-items-center rounded-xl ${selected ? 'bg-[#fff0e4] dark:bg-orange-950' : ''}` : 'relative'}>
         <Icon className={mobile ? 'h-[22px] w-[22px]' : 'h-5 w-5'} strokeWidth={selected ? 2.2 : 1.8} />
         {key === 'orders' && newOrders > 0 && mobile && <span aria-label={`${newOrders} nouvelles commandes`} className="absolute -right-1 -top-1 grid min-h-[17px] min-w-[17px] place-items-center rounded-full border border-white bg-[#e85d00] px-1 text-[9px] font-black text-white">{newOrders > 99 ? '99+' : newOrders}</span>}
       </span>
@@ -149,7 +151,8 @@ export default function SellerLayout() {
         </header>}
         <React.Suspense fallback={<RoutePageSkeleton />}><Outlet key={scopeKey} context={{ summary, summaryRequest, publicShop, tabMemory }} /></React.Suspense>
       </div>
-      {showMobileNavigation && <nav aria-label="Navigation vendeur mobile" className="fixed inset-x-0 bottom-0 z-40 flex min-h-16 items-center border-t border-[#eae6e1] bg-white/95 px-2 pb-[max(0.375rem,env(safe-area-inset-bottom,0px))] pt-1.5 backdrop-blur dark:border-neutral-800 dark:bg-neutral-950/95 lg:hidden">
+      {showMobileNavigation && <nav ref={mobileTabRef} aria-label="Navigation vendeur mobile" className="hd-slide-tabs fixed inset-x-0 bottom-0 z-40 flex min-h-16 items-center border-t border-[#eae6e1] bg-white/95 px-2 pb-[max(0.375rem,env(safe-area-inset-bottom,0px))] pt-1.5 backdrop-blur dark:border-neutral-800 dark:bg-neutral-950/95 lg:hidden">
+        <SlidingIndicator containerRef={mobileTabRef} selection={active} />
         {tabs.map(item => renderTab(item, true))}
       </nav>}
     </div>

@@ -1,4 +1,5 @@
 import CatalogRefreshControl from '../components/ui/CatalogRefreshControl';
+import { motionRect } from '../utils/microMotion';
 import useCatalogCacheScope from '../hooks/useCatalogCacheScope';
 import { getProductCardPricing } from '../utils/productPricing';
 import ProductMasonryGrid from '../components/ProductMasonryGrid';
@@ -1663,7 +1664,7 @@ const loadDiscountProducts = async () => {
               </button>
               <button
                 type="button"
-                onClick={() => window.dispatchEvent(new Event('hdmarket:open-search'))}
+                onClick={(event) => window.dispatchEvent(new CustomEvent('hdmarket:open-search',{detail:{rect:motionRect(event.currentTarget)}}))}
                 className="flex min-h-[42px] min-w-0 flex-1 items-center gap-2 rounded-full text-left text-[14px] font-semibold text-gray-600"
                 aria-label={t('nav.search', 'Rechercher')}
               >

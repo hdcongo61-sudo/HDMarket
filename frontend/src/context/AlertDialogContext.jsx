@@ -10,6 +10,7 @@ import {
   AlertDialogTitle
 } from '../components/ui/alert-dialog';
 import { bindAppDialogBridge } from '../utils/appDialog';
+import HoldConfirmButton from '../components/motion/HoldConfirmButton';
 
 const AlertDialogContext = createContext({
   alert: async () => {},
@@ -33,6 +34,7 @@ const normalizePayload = (input, fallback = {}) => {
 export function AlertDialogProvider({ children }) {
   const queueRef = useRef([]);
   const resolverRef = useRef(null);
+  const sequenceRef = useRef(0);
   const [dialogState, setDialogState] = useState(null);
 
   const closeCurrent = useCallback((result) => {
@@ -51,6 +53,7 @@ export function AlertDialogProvider({ children }) {
   const enqueueDialog = useCallback(
     (state) =>
       new Promise((resolve) => {
+        state={...state,id:++sequenceRef.current};
         if (!dialogState && !resolverRef.current) {
           setDialogState(state);
           resolverRef.current = resolve;
@@ -85,6 +88,7 @@ export function AlertDialogProvider({ children }) {
         description: payload.description || '',
         confirmText: payload.confirmText || 'Confirmer',
         cancelText: payload.cancelText || 'Annuler',
+        holdToConfirm: payload.holdToConfirm === true,
         tone: payload.tone || 'default'
       });
       return Boolean(result);
@@ -137,7 +141,9 @@ export function AlertDialogProvider({ children }) {
                 {dialogState?.cancelText || 'Annuler'}
               </AlertDialogCancel>
             ) : null}
-            <AlertDialogAction
+            {dialogState?.holdToConfirm && dialogState.mode === 'confirm' ? (
+              <HoldConfirmButton key={dialogState.id} label={dialogState.confirmText} destructive={isDestructive} onConfirm={() => closeCurrent(true)} />
+            ) : <AlertDialogAction
               className={
                 isDestructive
                   ? 'bg-red-600 text-white hover:bg-red-700'
@@ -146,7 +152,7 @@ export function AlertDialogProvider({ children }) {
               onClick={() => closeCurrent(true)}
             >
               {dialogState?.confirmText || 'OK'}
-            </AlertDialogAction>
+            </AlertDialogAction>}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

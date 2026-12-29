@@ -33,6 +33,8 @@ import ImageSearchModal from './search/ImageSearchModal';
 import { useCountry } from '../context/CountryContext';
 import useNativeTabNavigation, { isNativeTab, isOrdinaryLinkActivation } from '../hooks/useNativeTabNavigation';
 import './nativeNavigation.css';
+import SlidingIndicator from './motion/SlidingIndicator';
+import { motionRect, originVariables, prefersLessMotion } from '../utils/microMotion';
 import { lightTap, mediumTap, heavyTap, successNotification, errorNotification, selectionChanged } from '../utils/haptic';
 
 /**
@@ -243,6 +245,20 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
 
   // États
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [menuOrigin,setMenuOrigin]=useState(null);
+  const [menuClosing,setMenuClosing]=useState(false);
+  const menuCloseTimer=useRef(null);
+  const dismissMenu=()=>{
+    if(prefersLessMotion()){setIsMenuOpen(false);return;}
+    if(menuCloseTimer.current)return;
+    setMenuClosing(true);
+    menuCloseTimer.current=window.setTimeout(()=>{menuCloseTimer.current=null;setIsMenuOpen(false);},150);
+  };
+  useEffect(()=>{if(!isMenuOpen){clearTimeout(menuCloseTimer.current);menuCloseTimer.current=null;setMenuClosing(false);}},[isMenuOpen]);
+  useEffect(()=>()=>clearTimeout(menuCloseTimer.current),[]);
+  const [searchOrigin,setSearchOrigin]=useState(null);
+  const mobileTabRef=useRef(null);
+  const originFor=rect=>originVariables(rect,{width:window.innerWidth,height:window.innerHeight});
   const menuDialogRef = useRef(null);
   useEffect(() => {
     const dialog = menuDialogRef.current;
@@ -705,6 +721,7 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
         if (searchInputRef.current) {
           searchInputRef.current.focus();
           if (isMobileLayout) {
+            setSearchOrigin(null);
             setIsSearchFullScreen(true);
           }
         }
@@ -3101,7 +3118,8 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
   };
 
   useEffect(() => {
-    const openSearch = () => {
+    const openSearch = (event) => {
+      setSearchOrigin(originVariables(event.detail?.rect,{width:window.innerWidth,height:window.innerHeight}));
       setIsSearchFullScreen(true);
       setShowResults(true);
     };
@@ -3115,8 +3133,8 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
       {isSearchFullScreen && isMobileLayout && (
         <div
           ref={searchOverlayRef}
-          className="hd-search-flow hd-commerce-shell fixed inset-0 z-[100]"
-          style={{ paddingTop: 'env(safe-area-inset-top)' }}
+          className="hd-search-flow hd-origin-search hd-commerce-shell fixed inset-0 z-[100]"
+          style={{ ...searchOrigin, paddingTop: 'env(safe-area-inset-top)' }}
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
@@ -3817,7 +3835,8 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
                 </button>
               )}
               <button
-                onClick={() => {
+                onClick={(event) => {
+                  if(!isMenuOpen)setMenuOrigin(originFor(motionRect(event.currentTarget)));
                   setIsMenuOpen((open) => !open);
                   setBottomBarExpanded(false);
                   setShowQuickActions(null);
@@ -3838,7 +3857,8 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
           <div className={`hd-native-search-row ${pageSearch ? 'hidden' : isShopProfileRoute ? 'hidden items-center gap-1 pb-3 sm:flex lg:hidden' : home ? 'hidden items-center gap-1 pb-3 md:flex lg:hidden' : 'flex items-center gap-1 pb-3 lg:hidden'}`}>
             <button
               type="button"
-              onClick={() => {
+              onClick={(event) => {
+                setSearchOrigin(originFor(motionRect(event.currentTarget)));
                 setIsSearchFullScreen(true);
                 setShowResults(true);
                 setTimeout(() => searchInputRef.current?.focus?.(), 60);
@@ -4208,14 +4228,14 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
         <dialog
           ref={menuDialogRef}
           aria-label={t('nav.menu', 'Menu')}
-          onCancel={() => setIsMenuOpen(false)}
-          onClick={(event) => { if (event.target === event.currentTarget) setIsMenuOpen(false); }}
+          onCancel={(event) => {event.preventDefault();dismissMenu();}}
+          onClick={(event) => { if (event.target === event.currentTarget) dismissMenu(); }}
           className="fixed inset-0 m-0 h-[100dvh] max-h-none w-full max-w-none border-0 bg-transparent p-0 backdrop:bg-stone-950/50"
         >
-          <div className="hd-mobile-menu-sheet flex h-full w-[min(92vw,390px)] flex-col overflow-hidden bg-stone-50 shadow-xl dark:bg-neutral-950">
+          <div style={menuOrigin || undefined} data-hd-menu-closing={menuClosing || undefined} className="hd-mobile-menu-sheet hd-origin-menu flex h-full w-[min(92vw,390px)] flex-col overflow-hidden bg-stone-50 shadow-xl dark:bg-neutral-950">
             <div className="flex shrink-0 items-center justify-between border-b border-stone-200 px-4 pb-2 pt-[max(8px,env(safe-area-inset-top))] dark:border-neutral-800">
               <h2 className="text-lg font-black text-stone-900 dark:text-white">Menu</h2>
-              <button type="button" aria-label="Fermer le menu" onClick={() => setIsMenuOpen(false)} className="grid h-11 w-11 place-items-center rounded-full text-stone-700 dark:text-white">
+              <button type="button" aria-label="Fermer le menu" onClick={dismissMenu} className="grid h-11 w-11 place-items-center rounded-full text-stone-700 dark:text-white">
                 <XMarkIcon className="h-6 w-6" />
               </button>
             </div>
@@ -4951,7 +4971,8 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
 
         <div className="hd-native-tab-inner mx-auto max-w-3xl px-2 py-2">
           {/* Primary Navigation Items */}
-          <div className="hd-native-primary-tabs flex items-center justify-around">
+          <div ref={mobileTabRef} className="hd-native-primary-tabs hd-slide-tabs flex items-center justify-around">
+            <SlidingIndicator containerRef={mobileTabRef} selection={`${location.pathname}:${nativeTabNavigation.active}:${isMenuOpen}:${cartOpen}:${notificationsOpen}`} />
             {primaryItems.map((item) => {
               const Icon = item.icon;
               const badge = item.badge || 0;
@@ -4973,8 +4994,9 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                   <button
                     key={item.id}
                     type="button"
-                    data-item-id={item.id}
-                    onClick={() => {
+                    data-item-id={item.id} data-hd-current={isMenuOpen ? "true" : undefined} data-no-click-spinner="true"
+                    onClick={(event) => {
+                      if(!isMenuOpen)setMenuOrigin(originFor(motionRect(event.currentTarget)));
                       setIsMenuOpen((open) => !open);
                       setBottomBarExpanded(false);
                       setShowQuickActions(null);
@@ -4986,7 +5008,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                       isMenuOpen ? 'text-[#e85d00]' : ''
                     }`}
                   >
-                    <div className={`relative flex h-8 min-w-10 items-center justify-center rounded-full px-2 transition ${isMenuOpen ? 'bg-[#fff2e6]' : ''}`}>
+                    <div data-hd-tab-anchor="" className={`relative flex h-8 min-w-10 items-center justify-center rounded-full px-2 transition ${isMenuOpen ? 'bg-[#fff2e6]' : ''}`}>
                       {isMenuOpen ? (
                         <XMarkIcon className="text-[#e85d00] h-[22px] w-[22px]" strokeWidth={2.5} />
                       ) : (
@@ -5034,7 +5056,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                 <Link
                   key={item.id}
                   to={item.path}
-                  data-item-id={item.id} data-native-tab-link={isNativeTab(item) || undefined} aria-current={isActive ? 'page' : undefined} aria-expanded={item.id === 'cart' ? cartActive : undefined}
+                  data-item-id={item.id} data-native-tab-link={isNativeTab(item) || undefined} data-hd-current={!isMenuOpen && (cartOpen ? item.id==='cart' : notificationsOpen ? item.id==='notifications' : isActive) ? 'true' : undefined} aria-current={isActive ? 'page' : undefined} aria-expanded={item.id === 'cart' ? cartActive : undefined}
                   onTouchStart={handleBottomBarTouchStart}
                   onTouchEnd={handleBottomBarTouchEnd}
                   className={`relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition ${
@@ -5062,7 +5084,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                   }}
                 >
                   <>
-                      <div className={`relative flex h-8 min-w-10 items-center justify-center rounded-full px-2 transition ${isActive ? 'bg-orange-100 ring-1 ring-inset ring-orange-200' : ''}`}>
+                      <div data-hd-tab-anchor="" className={`relative flex h-8 min-w-10 items-center justify-center rounded-full px-2 transition ${isActive ? 'bg-orange-100 ring-1 ring-inset ring-orange-200' : ''}`}>
                         <Icon
                           className={`hd-tab-icon h-[22px] w-[22px] ${isActive ? 'text-orange-800' : ''}`}
                           strokeWidth={isActive ? 2.5 : 2}
@@ -5142,7 +5164,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                       <Link
                         key={item.id}
                         to={item.path}
-                        data-item-id={item.id} data-native-tab-link={isNativeTab(item) || undefined} aria-current={isActive ? 'page' : undefined} aria-expanded={item.id === 'cart' ? cartActive : undefined}
+                        data-item-id={item.id} data-native-tab-link={isNativeTab(item) || undefined} data-hd-current={!isMenuOpen && (cartOpen ? item.id==='cart' : notificationsOpen ? item.id==='notifications' : isActive) ? 'true' : undefined} aria-current={isActive ? 'page' : undefined} aria-expanded={item.id === 'cart' ? cartActive : undefined}
                         onTouchStart={handleBottomBarTouchStart}
                         onTouchEnd={handleBottomBarTouchEnd}
                         className={`relative flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl transition-all duration-300 ${

@@ -63,6 +63,10 @@ for (const pendingCount of [3, 0]) {
     });
     await page.goto('/seller/products', { waitUntil: 'domcontentloaded' });
 
+    const sellerTabs = page.getByRole('navigation',{name:'Navigation vendeur mobile'});
+    await expect(sellerTabs).toHaveCSS('position','fixed');
+    await expect(sellerTabs).toHaveAttribute('data-hd-slide-ready','true');
+    await expect(sellerTabs.locator('[data-hd-slide-indicator]')).toBeVisible();
     const summary = page.getByRole('button', { name: /^\d+\s+À traiter$/ });
     await expect(summary).toHaveText(new RegExp(`^${pendingCount}\\s*À traiter$`));
     await summary.click();

@@ -13,6 +13,7 @@ import AnalyticsTracker from './components/AnalyticsTracker';
 import PrivacyPreferencesBanner from './components/PrivacyPreferencesBanner';
 import PendingActionHandler from './components/PendingActionHandler';
 import AppButtonFeedback from './components/AppButtonFeedback';
+import MicroInteractionRuntime from './components/motion/MicroInteractionRuntime';
 import OfflineOverlay from './components/OfflineOverlay';
 import FeatureFeedbackWidget from './components/FeatureFeedbackWidget';
 import { useAppSettings } from './context/AppSettingsContext';
@@ -1480,6 +1481,7 @@ export default function App() {
     >
       <ShopProfileLoadProvider>
         <AppButtonFeedback />
+        <MicroInteractionRuntime />
         <OfflineOverlay />
         <AppContent key={`lang-${language || 'fr'}`} />
       </ShopProfileLoadProvider>

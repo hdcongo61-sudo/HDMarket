@@ -1,4 +1,5 @@
-import React from 'react';
+import React, {useRef} from 'react';
+import SlidingIndicator from '../motion/SlidingIndicator';
 import { ArrowLeftIcon, ArrowRightIcon, CameraIcon, CheckIcon, CheckCircleIcon, EyeIcon, PaperAirplaneIcon, PencilSquareIcon, ShieldCheckIcon } from '@heroicons/react/24/outline';
 import { formatPriceWithStoredSettings } from '../../utils/priceFormatter';
 import './product-form.css';
@@ -11,6 +12,7 @@ export const PRODUCT_FORM_STEPS = [
 ];
 
 export function ProductFormNavigation({ activeStep, onStep, isEditing, disabled, onPreview, onCancel, draftStatus }) {
+  const tabsRef=useRef(null);
   return <header className="pf-header">
     <div className="pf-bar">
       {onCancel && <button type="button" className="no-ui-btn pf-icon-button" aria-label="Fermer le formulaire" disabled={disabled} onClick={onCancel}><ArrowLeftIcon /></button>}
@@ -22,10 +24,11 @@ export function ProductFormNavigation({ activeStep, onStep, isEditing, disabled,
       </div>
       <button type="button" className="no-ui-btn pf-preview-button" onClick={onPreview} disabled={disabled}><EyeIcon /> Aperçu</button>
     </div>
-    <nav className="pf-progress" aria-label="Étapes de l’annonce">
+    <nav ref={tabsRef} className="pf-progress hd-slide-tabs" aria-label="Étapes de l’annonce">
+      <SlidingIndicator containerRef={tabsRef} selection={activeStep} variant="progress" />
       {PRODUCT_FORM_STEPS.map((item, index) => (
         <button type="button" key={item.short} disabled={disabled || index===activeStep} className={`no-ui-btn pf-progress-step ${index===activeStep ? 'is-active' : index<activeStep ? 'is-past' : ''}`}
-          aria-label={index===3 ? 'Vérification' : item.short} aria-current={index===activeStep ? 'step' : undefined} onClick={()=>onStep(index)}>
+          data-no-click-spinner="true" aria-label={index===3 ? 'Vérification' : item.short} aria-current={index===activeStep ? 'step' : undefined} onClick={()=>onStep(index)}>
           <span aria-hidden="true" className="pf-progress-line" /><span>{item.short}</span>
         </button>
       ))}
@@ -65,17 +68,26 @@ export function ProductFormSummary({ form, image, photoCount, requiredFields, fe
   </aside>;
 }
 
-export function ProductFormActions({ activeStep, onStep, onContinue, loading, processing, isEditing, submitLabel, onCancel }) {
+export function ProductFormActions({ activeStep, onStep, onContinue, loading, processing, uploadProgress=0, isEditing, submitLabel, onCancel }) {
   const last = activeStep === PRODUCT_FORM_STEPS.length - 1;
   return <footer className="pf-actions">
     <div className="pf-action-status"><CheckCircleIcon /><span>{last ? 'Une dernière vérification' : `Étape ${activeStep + 1} sur ${PRODUCT_FORM_STEPS.length}`}</span></div>
     <div className="pf-action-buttons">
       {activeStep > 0 ? <button type="button" className="no-ui-btn pf-secondary" disabled={loading || processing} onClick={() => onStep(activeStep - 1)}><ArrowLeftIcon /> Retour</button>
         : onCancel && <button type="button" className="no-ui-btn pf-secondary" disabled={loading || processing} onClick={onCancel}>Fermer</button>}
-      {last ? <button key="publish" type="submit" disabled={loading || processing} className="no-ui-btn pf-primary">
-        {loading ? <span className="pf-spinner" /> : <PaperAirplaneIcon />}
-        {loading ? (isEditing ? 'Enregistrement…' : 'Publication…') : processing ? 'Préparation des médias…' : submitLabel || (isEditing ? 'Enregistrer les modifications' : 'Publier mon annonce')}
-      </button> : <button key="continue" type="button" disabled={loading || processing} onClick={onContinue} className="no-ui-btn pf-primary">{processing ? 'Préparation des médias…' : 'Continuer'}<ArrowRightIcon /></button>}
+      {last ? <button key="publish" type="submit" disabled={loading || processing} aria-busy={loading || processing}
+        data-no-click-spinner="true" data-hd-magnetic="" className="no-ui-btn pf-primary hd-progress-button">
+        {loading && <span className="hd-progress-track" aria-hidden="true" data-hd-upload-progress=""
+          data-indeterminate={uploadProgress <= 0 || uploadProgress >= 100 || undefined}
+          style={{'--hd-progress': Math.max(0, Math.min(100,Number(uploadProgress)||0))/100}}>
+          <span className="hd-progress-fill" /></span>}
+        <span className="hd-magnetic-content">
+          {loading ? <span className="pf-spinner" /> : <PaperAirplaneIcon />}
+          {loading ? (uploadProgress > 0 && uploadProgress < 100 ? `Envoi… ${uploadProgress}%` : uploadProgress >= 100 ? 'Finalisation…' : isEditing ? 'Enregistrement…' : 'Publication…') : processing ? 'Préparation des médias…' : submitLabel || (isEditing ? 'Enregistrer les modifications' : 'Publier mon annonce')}
+        </span>
+      </button> : <button key="continue" type="button" disabled={loading || processing} data-no-click-spinner="true" data-hd-magnetic="" onClick={onContinue} className="no-ui-btn pf-primary">
+        <span className="hd-magnetic-content">{processing ? 'Préparation des médias…' : 'Continuer'}<ArrowRightIcon /></span></button>}
+
     </div>
   </footer>;
 }

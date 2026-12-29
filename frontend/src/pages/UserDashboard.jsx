@@ -785,7 +785,7 @@ export default function UserDashboard() {
 
   const handleBulkDelete = async () => {
     if (selectedProducts.size === 0) return;
-    if (!(await appConfirm(`Supprimer définitivement ${selectedProducts.size} produit(s) ? Cette action est irréversible.`))) return;
+    if (!(await appConfirm(`Supprimer définitivement ${selectedProducts.size} produit(s) ? Cette action est irréversible.`, { tone: "destructive", holdToConfirm: true, confirmText: "Supprimer définitivement" }))) return;
 
     setBulkActionLoading(true);
     try {

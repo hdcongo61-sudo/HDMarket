@@ -102,6 +102,9 @@ export default function ProductDetails() {
   const [product, setProduct] = useState(null);
   const [offlineSnapshotActive, setOfflineSnapshotActive] = useState(false);
   const [loading, setLoading] = useState(true);
+  const sawProductSkeleton=useRef(loading);
+  useEffect(()=>{if(loading)sawProductSkeleton.current=true;},[loading]);
+  const relayFromSkeleton=!loading && sawProductSkeleton.current;
   const [error, setError] = useState("");
   const [addingToCart, setAddingToCart] = useState(false);
   const [cartFeedback, setCartFeedback] = useState("");
@@ -2576,11 +2579,10 @@ export default function ProductDetails() {
 
   const renderMobileProductDetails = () => (
     <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.28, ease: "easeOut" }}
+      initial={false}
+      data-hd-load-relay={relayFromSkeleton || undefined}
       data-mobile-platform={mobilePlatform}
-      className="product-detail-page min-h-screen bg-[#F6F6F6] dark:bg-neutral-950"
+      className={`product-detail-page min-h-screen bg-[#F6F6F6] dark:bg-neutral-950 ${relayFromSkeleton && !reduceMotion ? "hd-load-relay" : ""}`}
     >
       {/* ── STICKY HEADER ── */}
       <header className="sticky top-0 z-40 bg-white border-b border-gray-100 dark:border-neutral-800 dark:bg-neutral-950">
@@ -3562,10 +3564,9 @@ export default function ProductDetails() {
   // === DESKTOP PRODUCT DETAILS (unchanged) ===
   const renderDesktopProductDetails = () => (
     <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.28, ease: "easeOut" }}
-      className="product-detail-page product-detail-commerce min-h-screen bg-gray-50 dark:bg-black"
+      initial={false}
+      data-hd-load-relay={relayFromSkeleton || undefined}
+      className={`product-detail-page product-detail-commerce min-h-screen bg-gray-50 dark:bg-black ${relayFromSkeleton && !reduceMotion ? "hd-load-relay" : ""}`}
     >
       {/* 🎯 NAVIGATION ENHANCED */}
       <nav className="product-detail-subnav border-b border-neutral-200/80 bg-white/80 dark:border-neutral-800 dark:bg-neutral-950/80">
@@ -3905,7 +3906,7 @@ className="text-white drop-shadow-md h-5 w-5"
                 <div className="space-y-4">
                   {productOptionsPanel}
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" data-product-purchase-actions="">
-                    <button
+                    <button data-hd-magnetic=""
                       onClick={isOptionSelectionBlocked ? promptProductOptionSelection : handleAddToCart}
                       disabled={addingToCart || inCart || isPurchaseOutOfStock}
                       className={`group inline-flex min-h-[54px] items-center justify-center gap-2.5 rounded-2xl px-5 py-3.5 text-sm font-bold transition-all duration-200 active:scale-[0.98] ${inCart || isPurchaseOutOfStock
@@ -3913,14 +3914,16 @@ className="text-white drop-shadow-md h-5 w-5"
                         : 'border border-[#FF5000] bg-[#FFEDE3] text-[#FF5000] hover:bg-[#ffe4cf]'
                         }`}
                     >
+                      <span className="hd-magnetic-content">
                       <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-white text-[#FF5000]">
                         <ShoppingCartIcon className="h-4 w-4" />
                       </span>
                       <span className="truncate leading-tight">
                         {isOptionSelectionBlocked ? 'Choisir les options' : primaryCartButtonLabel}
                       </span>
+                      </span>
                     </button>
-                    <button
+                    <button data-hd-magnetic=""
                       type="button"
                       onClick={isOptionSelectionBlocked ? promptProductOptionSelection : handleBuyNow}
                       disabled={addingToCart || isPurchaseOutOfStock}
@@ -3931,12 +3934,14 @@ className="text-white drop-shadow-md h-5 w-5"
                           : 'bg-[#FF5000] text-white shadow-sm hover:bg-[#f45f00]'
                         }`}
                     >
+                      <span className="hd-magnetic-content">
                       <span className={`inline-flex h-7 w-7 items-center justify-center rounded-full ${isPurchaseOutOfStock ? 'bg-slate-300' : 'bg-white/15 text-white'
                         }`}>
                         <BoltIcon fill="currentColor" className="h-4 w-4" />
                       </span>
                       <span className="truncate leading-tight">
                         {isOptionSelectionBlocked ? 'Choisir les options' : buyNowButtonLabel}
+                      </span>
                       </span>
                     </button>
 

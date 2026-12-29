@@ -1,0 +1,83 @@
+/* Motion is progressive enhancement: every control remains usable when
+   animations or hover are unavailable. Stable hit regions, no layout shifts. */
+.hd-slide-tabs {isolation:isolate;}
+.hd-slide-tabs:not(.fixed) {position:relative;}
+.hd-slide-tabs.fixed {position:fixed;}
+.hd-slide-tabs > :is(a,button) {position:relative;z-index:1;}
+.hd-slide-indicator {position:absolute;pointer-events:none;z-index:0;left:0;top:0;
+  width:var(--hd-slide-w,0px);height:var(--hd-slide-h,0px);
+  transform:translate3d(var(--hd-slide-x,0px),var(--hd-slide-y,0px),0);
+  border-radius:12px;background:#fff0e4;opacity:0;}
+.hd-slide-tabs[data-hd-slide-ready] .hd-slide-indicator {transition:transform 250ms cubic-bezier(.2,.8,.25,1),width 220ms ease,height 220ms ease,opacity 120ms ease;}
+.hd-slide-tabs[data-hd-slide-ready] [data-hd-tab-anchor] {background:transparent!important;box-shadow:none!important;}
+.hd-slide-tabs[data-hd-slide-ready] > .pf-progress-step.is-active {background:transparent!important;}
+.dark .hd-slide-indicator {background:#431b0e;}
+.hd-slide-pill {border-radius:12px;}
+.hd-slide-progress {border-radius:10px;}
+/* Squeezed switch knob, independent of Tailwind's translation of checked state. */
+@media(prefers-reduced-motion:no-preference){
+  button[role="switch"] > span:first-child {transition:transform 180ms cubic-bezier(.2,.9,.3,1.2),scale 140ms ease;}
+  button[role="switch"]:not(:disabled):active > span:first-child {scale:1.28 .78;}
+}
+.hd-hold-group {display:flex;flex-direction:column;gap:5px;min-width:0;flex:1;}
+.hd-hold-button {position:relative;isolation:isolate;overflow:hidden;min-height:48px;display:grid;place-items:center;border-radius:12px;background:#231f1b;color:white;font-size:14px;font-weight:700;padding:10px 12px;touch-action:none;user-select:none;-webkit-touch-callout:none;}
+.hd-hold-button.is-destructive {background:#a51b27;}
+.hd-hold-progress {position:absolute;inset:0;background:rgba(255,255,255,.26);transform:scaleX(0);transform-origin:left;z-index:-1;pointer-events:none;}
+.hd-hold-button[data-holding] .hd-hold-progress {animation:hd-hold-fill var(--hd-hold-ms,750ms) linear forwards;}
+.hd-hold-button[data-armed] .hd-hold-progress {transform:scaleX(1);}
+.hd-hold-label {pointer-events:none;}
+.hd-hold-alternative {font-weight:650;font-size:12px;min-height:44px;text-decoration:underline;color:#57534e;}
+.dark .hd-hold-alternative {color:#d6d3d1;}
+@keyframes hd-hold-fill {to {transform:scaleX(1);}}
+.hd-hold-button:focus-visible,.hd-hold-alternative:focus-visible {outline:2px solid #ef8c4d;outline-offset:3px;}
+[data-hd-magnetic] .hd-magnetic-content {display:inline-flex;align-items:center;justify-content:center;gap:inherit;min-width:0;translate:var(--hd-mag-x,0px) var(--hd-mag-y,0px);transition:translate 140ms ease-out;pointer-events:none;}
+/* Real progress: indeterminate while byte count is unknown or server finishes. */
+.hd-progress-button {position:relative;isolation:isolate;overflow:hidden;}
+.hd-progress-track {position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:rgba(0,0,0,.16);}
+.hd-progress-fill {position:absolute;inset:0;background:rgba(255,255,255,.28);transform:scaleX(var(--hd-progress,0));transform-origin:left;transition:transform 180ms ease;}
+.hd-progress-track[data-indeterminate]::after {content:'';position:absolute;inset:0 auto 0 0;width:38%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.3),transparent);animation:hd-submit-sweep 1100ms ease-in-out infinite;}
+@keyframes hd-submit-sweep {0%{translate:-110% 0}100%{translate:370% 0}}
+/* The trigger's position determines the entrance, without changing the actual
+   overlay size, focus behavior, backdrop or route. */
+@media(prefers-reduced-motion:no-preference){
+  .hd-origin-menu {transform-origin:var(--hd-origin-x,50%) var(--hd-origin-y,10%);animation:hd-menu-origin 220ms cubic-bezier(.2,.75,.3,1);}
+  .hd-origin-search {animation:hd-search-origin 240ms cubic-bezier(.2,.75,.3,1);}
+  @keyframes hd-menu-origin {from{opacity:.4;scale:.92;translate:0 0;}to{opacity:1;scale:1;translate:0 0;}}
+  @keyframes hd-search-origin {from{clip-path:inset(var(--hd-clip-top,5%) var(--hd-clip-right,5%) var(--hd-clip-bottom,85%) var(--hd-clip-left,5%) round 28px);opacity:.82;}to{clip-path:inset(0 0 0 0 round 0);opacity:1;}}
+  .hd-load-relay {animation:hd-content-relay 180ms ease-out;}
+  @keyframes hd-content-relay {from{opacity:.55;}to{opacity:1;}}
+  .hd-swipe-tilt > img {rotate:var(--hd-swipe-tilt,0deg);transition:rotate 110ms ease-out;}
+}
+.hd-liquid-heart-svg {width:100%;height:100%;overflow:visible;}
+.hd-liquid-wave {fill:#ff5000;}
+.hd-liquid-outline {fill:none;stroke:white;stroke-width:1.4;stroke-linejoin:round;}
+@media(prefers-reduced-motion:no-preference){
+  .hd-liquid-wave {animation:hd-liquid-rise 530ms cubic-bezier(.16,.7,.3,1) both;}
+  [data-favorite-action="remove"] .hd-liquid-wave {animation:hd-liquid-drain 480ms ease-in both;}
+  .hd-liquid-droplet {fill:#fff;opacity:0;transform-origin:12px 12px;animation:hd-liquid-drop 630ms ease-out;}
+  @keyframes hd-liquid-rise {from{transform:translateY(23px)}to{transform:translateY(-2px)}}
+  @keyframes hd-liquid-drain {from{transform:translateY(-2px)}to{transform:translateY(23px)}}
+  @keyframes hd-liquid-drop {0%,20%{opacity:0;scale:.4}40%{opacity:1}100%{opacity:0;scale:1.9}}
+}
+@media(prefers-reduced-motion:reduce){
+ .hd-slide-indicator,.hd-hold-progress,.hd-progress-fill,.hd-magnetic-content {transition:none!important;}
+ .hd-hold-button[data-armed] .hd-hold-progress {transform:scaleX(1);}
+ .hd-hold-button[data-holding] .hd-hold-progress,.hd-progress-track[data-indeterminate]::after {animation:none!important;}
+ .hd-origin-menu,.hd-origin-search,.hd-load-relay {animation:none!important;}
+ [data-favorite-action="remove"] .hd-liquid-wave,.hd-liquid-droplet {display:none;}
+ [data-hd-magnetic] .hd-magnetic-content {translate:none;}
+ .hd-swipe-tilt > img {rotate:none!important;}
+}
+@media(prefers-reduced-motion:no-preference){
+  .route-content > .product-detail-page.hd-load-relay {animation:hd-content-relay 180ms ease-out;}
+}
+/* Even with reduced animation the fill state stays immediately legible. */
+[data-favorite-action="remove"] .hd-liquid-wave {transform:translateY(23px);}
+[data-favorite-action="remove"] [data-liquid-drops] {display:none;}
+.hd-magnetic-content > svg {flex-shrink:0;}
+@media(prefers-reduced-motion:no-preference) {
+ .hd-origin-menu[data-hd-menu-closing] {animation:hd-menu-origin 150ms ease-in reverse both;pointer-events:none;}
+}
+@media (hover:none) and (prefers-reduced-motion:no-preference) {
+  [data-hd-magnetic]:not(:disabled):active .hd-magnetic-content {scale:.97;}
+}
