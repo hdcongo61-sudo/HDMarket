@@ -274,11 +274,7 @@ export default function Login() {
       setInactiveAccount(
         String(requestError?.response?.data?.code || '').toUpperCase() === 'ACCOUNT_INACTIVE'
       );
-      const message = mapLoginErrorMessage(requestError, isFrench);
-      const reference = requestError?.response?.data?.reference;
-      setError(/^[a-f0-9]{16}$/i.test(reference || '')
-        ? `${message} ${isFrench ? 'Réf.' : 'Ref.'} ${reference}`
-        : message);
+      setError(mapLoginErrorMessage(requestError, isFrench));
     } finally {
       if (slowNetworkTimerRef.current) clearTimeout(slowNetworkTimerRef.current);
       setLoading(false);
