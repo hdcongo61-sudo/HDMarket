@@ -1,6 +1,6 @@
 import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import React, { useContext, useEffect, useState } from 'react';
-import { ArrowLeftIcon, ArrowPathIcon, CubeIcon, PencilSquareIcon } from '@heroicons/react/24/outline';
+import { ArrowPathIcon, CubeIcon } from '@heroicons/react/24/outline';
 import { useNavigate, useParams } from 'react-router-dom';
 import ProductForm from '../components/ProductForm';
 import AuthContext from '../context/AuthContext';
@@ -79,26 +79,6 @@ export default function EditProduct() {
 
   return (
     <div className="min-h-screen bg-[#f5f2ee] pb-24">
-      <header className="sticky top-0 z-30 border-b border-[#e2dcd2] bg-white/95">
-        <div className="mx-auto flex min-h-16 max-w-6xl items-center gap-3 px-4">
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            className="flex h-11 w-11 items-center justify-center rounded-full text-[#231f1b] hover:bg-[#f5f2ee]"
-            aria-label="Retour"
-          >
-            <ArrowLeftIcon className="h-5 w-5" />
-          </button>
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#fff0e4]">
-            <PencilSquareIcon className="h-5 w-5 text-[#b94700]" />
-          </span>
-          <div className="min-w-0">
-            <h1 className="truncate text-base font-black text-[#231f1b]">Modifier le produit</h1>
-            <p className="truncate text-xs text-stone-500">Prix, photos, couleurs, options et disponibilité</p>
-          </div>
-        </div>
-      </header>
-
       <div className="mx-auto max-w-6xl pt-4 sm:px-4">
         <ProductForm
           key={product._id || product.id || slug}

@@ -3,7 +3,7 @@ import { useAppSettings } from '../context/AppSettingsContext';
 
 const DEFAULT_COMMISSION_RATE = 3;
 
-const resolveCommissionRateValue = (values = []) => {
+const resolveCommissionRateValue = (values = [], fallback = DEFAULT_COMMISSION_RATE) => {
   for (const candidate of values) {
     if (candidate === null || candidate === undefined || candidate === '' || typeof candidate === 'boolean') continue;
     const parsed = Number(candidate);
@@ -11,7 +11,7 @@ const resolveCommissionRateValue = (values = []) => {
       return parsed;
     }
   }
-  return DEFAULT_COMMISSION_RATE;
+  return fallback;
 };
 
 const formatCommissionRateLabel = (value) => {
@@ -22,19 +22,19 @@ const formatCommissionRateLabel = (value) => {
 export default function useCommissionRate() {
   const { runtime, app, getRuntimeValue } = useAppSettings();
 
-  const commissionRatePercent = useMemo(
+  const configuredRate = useMemo(
     () =>
       resolveCommissionRateValue([
         getRuntimeValue?.('commission_rate'),
         getRuntimeValue?.('commissionRate'),
         runtime?.commission_rate,
         runtime?.commissionRate,
-        app?.commissionRate,
-        DEFAULT_COMMISSION_RATE
-      ]),
+        app?.commissionRate
+      ], null),
     [app?.commissionRate, getRuntimeValue, runtime?.commissionRate, runtime?.commission_rate]
   );
 
+  const commissionRatePercent = configuredRate ?? DEFAULT_COMMISSION_RATE;
   const commissionRateLabel = useMemo(
     () => formatCommissionRateLabel(commissionRatePercent),
     [commissionRatePercent]
@@ -42,6 +42,7 @@ export default function useCommissionRate() {
 
   return {
     commissionRatePercent,
-    commissionRateLabel
+    commissionRateLabel,
+    hasConfiguredRate: configuredRate !== null
   };
 }

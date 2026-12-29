@@ -6,6 +6,8 @@ import { ArrowDownIcon, ArrowDownTrayIcon, ArrowLeftIcon, ArrowPathIcon, ArrowRi
 import api from '../services/api';
 import { useToast } from '../context/ToastContext';
 import AuthContext from '../context/AuthContext';
+import CountryContext from '../context/CountryContext';
+import { deleteProductDraft } from '../utils/productDraftStore';
 import PaymentForm from '../components/PaymentForm';
 import ProductForm from '../components/ProductForm';
 import ProductAnalytics from '../components/ProductAnalytics';
@@ -94,6 +96,8 @@ const normalizeCreatedProductPayload = (payload) => {
 export default function UserDashboard() {
   const { categoryGroups } = useCategories();
   const { user } = useContext(AuthContext);
+  const country = useContext(CountryContext)?.country;
+  const draftCountryScope = country?.id || country?._id || user?.selectedCountryId || '';
   const { showToast } = useToast();
   const { getRuntimeValue, isFeatureEnabled } = useAppSettings();
   const externalLinkProps = useDesktopExternalLink();
@@ -131,16 +135,17 @@ export default function UserDashboard() {
   // Reminder: ProductForm auto-saves an unpublished new-listing draft in
   // localStorage — surface it here so the user finishes what they started.
   const [pendingDraft, setPendingDraft] = useState(null);
-  const draftReminderKey = user?._id ? `hdmarket:draft:new:${user._id}` : null;
+  const legacyDraftReminderKey = user?._id ? `hdmarket:draft:new:${user._id}` : null;
+  const draftReminderKey = legacyDraftReminderKey && draftCountryScope ? `${legacyDraftReminderKey}:${draftCountryScope}` : legacyDraftReminderKey;
   const refreshDraftReminder = useCallback(() => {
     if (!draftReminderKey) { setPendingDraft(null); return; }
     try {
-      const raw = localStorage.getItem(draftReminderKey);
+      const raw = localStorage.getItem(draftReminderKey) || (legacyDraftReminderKey !== draftReminderKey && localStorage.getItem(legacyDraftReminderKey));
       if (!raw) { setPendingDraft(null); return; }
       const saved = JSON.parse(raw);
       const form = saved?.form || {};
       const hasContent = Boolean(
-        String(form.title || '').trim() || String(form.description || '').trim() || Number(form.price) > 0
+        String(form.title || '').trim() || String(form.description || '').trim() || Number(form.price) > 0 || String(form.category || '').trim() || saved?.mediaUnavailable
       );
       if (!hasContent) { setPendingDraft(null); return; }
 
@@ -152,19 +157,20 @@ export default function UserDashboard() {
       // same product. Mirrors the backend reminder sweep's stale-draft check.
       const draftSavedAt = Number(saved?.savedAt) || 0;
       const latestPendingCreatedAt = items.reduce((latest, product) => {
-        if (product?.status !== 'pending') return latest;
+        if (product?.status !== 'pending' || String(product.title || '').trim().toLowerCase() !== String(form.title || '').trim().toLowerCase() || !String(form.title || '').trim()) return latest;
         const created = new Date(product?.createdAt || product?.created_at || 0).getTime();
         return Number.isFinite(created) ? Math.max(latest, created) : latest;
       }, 0);
-      if (draftSavedAt && latestPendingCreatedAt > draftSavedAt) {
-        try { localStorage.removeItem(draftReminderKey); } catch { /* ignore */ }
+      if (draftSavedAt && latestPendingCreatedAt > draftSavedAt && !saved?.mediaUnavailable) {
+        try { localStorage.removeItem(draftReminderKey); if(legacyDraftReminderKey !== draftReminderKey) localStorage.removeItem(legacyDraftReminderKey); } catch { /* ignore */ }
+        deleteProductDraft(draftReminderKey).catch(()=>{});
         setPendingDraft(null);
         return;
       }
 
       setPendingDraft({ savedAt: saved.savedAt || null });
     } catch { setPendingDraft(null); }
-  }, [draftReminderKey, items]);
+  }, [draftReminderKey, legacyDraftReminderKey, items]);
   useEffect(() => {
     // Runs on mount, whenever the product list reloads, and every time the
     // form modal closes — publishing clears the draft, so the reminder
@@ -173,9 +179,9 @@ export default function UserDashboard() {
     if (!isProductModalOpen) refreshDraftReminder();
   }, [isProductModalOpen, refreshDraftReminder]);
   const discardDraft = useCallback(() => {
-    if (draftReminderKey) { try { localStorage.removeItem(draftReminderKey); } catch { /* ignore */ } }
+    if (draftReminderKey) { try { localStorage.removeItem(draftReminderKey); if(legacyDraftReminderKey !== draftReminderKey) localStorage.removeItem(legacyDraftReminderKey); } catch {} deleteProductDraft(draftReminderKey).catch(()=>{}); }
     setPendingDraft(null);
-  }, [draftReminderKey]);
+  }, [draftReminderKey,legacyDraftReminderKey]);
   const [updatingId, setUpdatingId] = useState('');
   const [selectedProducts, setSelectedProducts] = useState(new Set());
   const [bulkActionLoading, setBulkActionLoading] = useState(false);
@@ -1923,42 +1929,10 @@ export default function UserDashboard() {
             : 'sm:max-w-6xl sm:max-h-[92vh] sm:rounded-3xl border-gray-200 bg-[#f6f6f6]'
         }
       >
-            {/* Modal Header */}
-            <div className={`bg-[#e85d00] text-white flex-shrink-0 ${isMobile ? 'px-4 py-3 safe-area-top' : 'px-7 py-5'}`}>
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className={`rounded-xl bg-white/20 flex-shrink-0 ${isMobile ? 'p-2.5' : 'p-3'}`}>
-                    {editingProduct ? (
-                      <PencilIcon className={isMobile ? 'w-5 h-5' : 'w-6 h-6'} />
-                    ) : (
-                      <PlusIcon className={isMobile ? 'w-5 h-5' : 'w-6 h-6'} />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-medium text-white/80 uppercase tracking-wide">
-                      {editingProduct ? 'Modification' : 'Nouvelle annonce'}
-                    </p>
-                    <h3 className={`font-bold mt-0.5 truncate ${isMobile ? 'text-lg' : 'text-xl'}`}>
-                      {editingProduct ? 'Modifier une annonce' : 'Publier une annonce'}
-                    </h3>
-                    {isMobile ? (
-                      <p className="mt-1 text-[11px] text-white/80">
-                        Votre produit, prêt à rencontrer ses acheteurs.
-                      </p>
-                    ) : null}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleModalClose}
-                  className={`rounded-xl bg-white/10 border border-white/20 flex items-center justify-center text-white hover:bg-white/20 active:bg-white/30 transition-all touch-manipulation flex-shrink-0 ${isMobile ? 'min-w-[44px] min-h-[44px] w-11 h-11' : 'h-10 w-10'}`}
-                  aria-label="Fermer"
-                >
-                  <XMarkIcon className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
-
+            {!sellingEnabled && !editingProduct && <div className="flex items-center justify-between bg-white px-4 py-3 safe-area-top">
+              <h2 className="font-bold">Nouvelle annonce</h2>
+              <button type="button" className="no-ui-btn p-3" onClick={handleModalClose} aria-label="Fermer"><XMarkIcon className="h-5 w-5" /></button>
+            </div>}
             {/* Modal Content */}
             <div className={`flex-1 overflow-y-auto min-h-0 bg-[#f6f6f6] ${isMobile ? 'p-0 scroll-pb-28' : 'p-2'}`}>
               {!sellingEnabled && !editingProduct ? (
@@ -1967,10 +1941,10 @@ export default function UserDashboard() {
                 </div>
               ) : (
                 <ProductForm
+                  key={`${user?._id || ''}:${draftCountryScope}:${editingProduct?._id || 'new'}`}
                   initialValues={editingProduct}
                   productId={editingProduct?._id}
-                  embeddedInModal={isMobile}
-                  hideHeader
+                  embeddedInModal
                   onCancel={handleModalClose}
                   onCreated={(createdProduct) => {
                     revealCreatedProduct(createdProduct);

@@ -29,12 +29,12 @@ for (const mobile of [false, true]) {
     await expect(page.locator('.pf-step-intro h2')).toHaveText('Photos & médias');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.getByRole('button', { name: 'Continuer', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Livraison & garantie' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Modes de réception' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: `/tmp/hdmarket-product-form-sale-${mobile ? 'mobile' : 'desktop'}.png`, fullPage: true, animations: 'disabled' });
     await page.getByRole('button', { name: 'Continuer', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Publier mon annonce' })).toBeVisible();
-    await expect(page.locator('.pf-review-details')).toContainText('Commode en bois clair');
+    await expect(page.locator('.pf-review-preview')).toContainText('Commode en bois clair');
     await page.getByRole('navigation', { name: 'Étapes de l’annonce' }).getByRole('button', { name: 'Produit' }).click();
     await expect(page.getByLabel('Titre de l’annonce')).toHaveValue('Commode en bois clair');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -52,18 +52,24 @@ test('editing preserves a photo-specific price and only submits at the review st
   });
   await page.goto('/e2e/fixtures/product-form.html?edit', { waitUntil: 'domcontentloaded' });
   await expect(page.getByLabel('Titre de l’annonce')).toHaveValue('Commode en bois clair');
+  await page.getByRole('navigation').getByRole('button', {name:'Vente'}).click();
+  await page.getByRole('button',{name:/Promotions & exclusivité/}).click();
   await page.getByLabel('Remise (%)', { exact: true }).fill('10');
+  await page.getByRole('navigation').getByRole('button', {name:'Produit'}).click();
   await page.getByLabel('Titre de l’annonce').press('Enter');
   expect(savedBody).toBe('');
   await page.getByRole('button', { name: 'Continuer', exact: true }).click();
   await expect(page.locator('.pf-step-intro h2')).toHaveText('Photos & médias');
-  await expect(page.locator('.pf-panel:not([hidden]) input[type="number"]').first()).toHaveValue('45000');
+  await page.getByRole('button',{name:'Modifier la photo 1',exact:true}).click();
+  await expect(page.getByLabel('Prix de cette option',{exact:true})).toHaveValue('45000');
   const preview = page.locator('.pf-variant-fields strong').first();
   await expect(preview).toHaveText(/40\s*500/);
   await page.getByLabel('Remise de cette option (%)').first().fill('20');
   await expect(preview).toHaveText(/36\s*000/);
   await page.screenshot({ path: '/tmp/hdmarket-product-form-photos.png', fullPage: true, animations: 'disabled' });
+  await page.getByRole('dialog',{name:'Options de la photo'}).getByRole('button',{name:'Terminer',exact:true}).click();
   await page.getByRole('navigation').getByRole('button', { name: 'Vente' }).click();
+  await page.getByRole('button',{name:/Garantie Durée et conditions/}).click();
   await page.getByRole('switch', { name: 'Activer la garantie' }).click();
   // Repeated errors must reopen their step even if the message is unchanged.
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -103,11 +109,15 @@ test('an older draft opens all steps and a new photo retains its unnamed price',
     return canvas.toDataURL('image/png').split(',')[1];
   });
   await page.getByLabel('Ajouter des photos', { exact: true }).setInputFiles({ name: 'mirror.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await page.getByRole('button',{name:'Modifier la photo 1',exact:true}).click();
   await page.getByLabel('Prix de cette option', { exact: true }).fill('42000');
+  await page.getByRole('dialog',{name:'Options de la photo'}).getByRole('button',{name:'Terminer',exact:true}).click();
   await page.getByRole('button', { name: 'Continuer', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Options & dimensions' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Options & dimensions/ })).toBeVisible();
   await page.getByRole('button', { name: 'Retour', exact: true }).click();
+  await page.getByRole('button',{name:'Modifier la photo 1',exact:true}).click();
   await expect(page.getByLabel('Prix de cette option', { exact: true })).toHaveValue('42000');
+  await page.getByRole('dialog',{name:'Options de la photo'}).getByRole('button',{name:'Terminer',exact:true}).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('navigation').getByRole('button', { name: 'Vérification' }).click();
   await page.getByRole('button', { name: 'Publier mon annonce' }).click();
@@ -122,6 +132,8 @@ test('seller can mark an online exclusive without changing the price', async ({p
     return route.fulfill({json:{_id:'test-product'}});
   });
   await page.goto('/e2e/fixtures/product-form.html?edit',{waitUntil:'domcontentloaded'});
+  await page.getByRole('navigation').getByRole('button',{name:'Vente'}).click();
+  await page.getByRole('button',{name:/Promotions & exclusivité/}).click();
   const flag=page.getByRole('checkbox',{name:/Exclusivité HDMarket/});
   await expect(flag).not.toBeChecked();
   await flag.check();
@@ -130,4 +142,96 @@ test('seller can mark an online exclusive without changing the price', async ({p
   await expect.poll(()=>savedBody).toMatch(/name="onlineExclusive"[\s\S]{0,25}true/);
   expect(savedBody).not.toMatch(/name="price"/);
   expect(savedBody).not.toMatch(/name="discount"/);
+});
+
+test('mobile compact gallery keeps photos, price bindings and last step after reload', async ({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/e2e/fixtures/product-form.html?embedded',{waitUntil:'domcontentloaded'});
+  await page.getByLabel('Titre de l’annonce').fill('Meuble TV Prestige');
+  await page.getByLabel('Description détaillée',{exact:true}).fill('Plateau effet marbre.');
+  await page.getByLabel('Catégorie',{exact:true}).selectOption('meubles');
+  await page.getByLabel('Prix de vente',{exact:true}).fill('180000');
+  await page.getByRole('button',{name:'Continuer',exact:true}).click();
+  const makePng=async color=>Buffer.from(await page.evaluate(color=>{
+    const canvas=document.createElement('canvas');canvas.width=600;canvas.height=600;const ctx=canvas.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,600,600);return canvas.toDataURL('image/png').split(',')[1];
+  },color),'base64');
+  await page.getByLabel('Ajouter des photos',{exact:true}).setInputFiles([
+    {name:'face.png',mimeType:'image/png',buffer:await makePng('#b37f44')},
+    {name:'dos.png',mimeType:'image/png',buffer:await makePng('#47412c')}
+  ]);
+  await expect(page.locator('.pf-gallery-tile')).toHaveCount(2);
+  await expect(page.getByLabel('Prix de cette option',{exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Modifier la photo 2',exact:true}).click();
+  await page.getByLabel('Prix de cette option',{exact:true}).fill('126000');
+  await page.getByRole('button',{name:'Choisir comme couverture'}).click();
+  await page.getByRole('dialog',{name:'Options de la photo'}).getByRole('button',{name:'Terminer',exact:true}).click();
+  await expect(page.locator('.pf-gallery-tile').first()).toHaveAttribute('data-photo-index','1');
+  await page.getByRole('button',{name:'Réorganiser',exact:true}).click();
+  const grip=await page.getByRole('button',{name:'Glisser la photo 1',exact:true}).boundingBox();
+  const other=await page.locator('.pf-gallery-tile').nth(1).boundingBox();
+  await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);
+  await page.mouse.down();
+  await page.mouse.move(other.x+other.width/2,other.y+other.height/2,{steps:6});
+  await page.mouse.up();
+  await expect(page.locator('.pf-gallery-tile').first()).toHaveAttribute('data-photo-index','0');
+  await page.locator('.pf-gallery-tile').nth(1).getByRole('button',{name:'Déplacer la photo vers la gauche'}).click();
+  await expect(page.locator('.pf-gallery-tile').first()).toHaveAttribute('data-photo-index','1');
+  await page.getByRole('button',{name:'Terminer',exact:true}).click();
+  await expect(page.getByRole('status').filter({hasText:'Brouillon enregistré'})).toBeVisible();
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.getByRole('button',{name:'Reprendre',exact:true}).click();
+  await expect(page.locator('.pf-step-intro h2')).toHaveText('Photos & médias');
+  await expect(page.locator('.pf-gallery-tile')).toHaveCount(2);
+  await expect(page.locator('.pf-gallery-tile').first()).toHaveAttribute('data-photo-index','1');
+  await page.getByRole('button',{name:'Modifier la photo 1',exact:true}).click();
+  await expect(page.getByLabel('Prix de cette option',{exact:true})).toHaveValue('126000');
+  await page.getByRole('dialog',{name:'Options de la photo'}).getByRole('button',{name:'Terminer',exact:true}).click();
+  await page.getByRole('button',{name:'Aperçu',exact:true}).click();
+  await expect(page.getByRole('dialog',{name:'Aperçu de l’annonce'})).toBeVisible();
+  await page.getByRole('button',{name:'Fermer l’aperçu'}).click();
+  await expect(page.locator('.pf-step-intro h2')).toHaveText('Photos & médias');
+  await page.screenshot({path:'/tmp/hdmarket-product-form-gallery-mobile.png',animations:'disabled'});
+  await page.getByRole('navigation',{name:'Étapes de l’annonce'}).getByRole('button',{name:'Vérification'}).click();
+  await expect(page.locator('.pf-fee-total').getByText('Frais de publication estimés',{exact:true})).toBeVisible();
+  await expect(page.locator('.pf-fee-total')).toContainText('0 FCFA');
+  await page.screenshot({path:'/tmp/hdmarket-product-form-review-mobile.png',animations:'disabled'});
+  let body='';
+  await page.route('**/api/products',route=>{body=route.request().postData() || '';return route.fulfill({json:{_id:'draft-published'}});});
+  await page.getByRole('button',{name:'Publier mon annonce'}).click();
+  await expect.poll(()=>page.evaluate(()=>window.formSaved)).toBe(true);
+  expect(body).toContain('126000');
+  await page.reload({waitUntil:'domcontentloaded'});
+  await expect(page.getByRole('button',{name:'Reprendre',exact:true})).toHaveCount(0);
+});
+
+test('photo-only draft can be restored and explicitly discarded',async({page})=>{
+  await page.setViewportSize({width:360,height:800});
+  await page.goto('/e2e/fixtures/product-form.html?embedded',{waitUntil:'domcontentloaded'});
+  await page.getByRole('navigation').getByRole('button',{name:'Photos'}).click();
+  const buffer=Buffer.from(await page.evaluate(()=>{let c=document.createElement('canvas');c.width=600;c.height=600;c.getContext('2d').fillRect(0,0,600,600);return c.toDataURL().split(',')[1];}),'base64');
+  await page.getByLabel('Ajouter des photos',{exact:true}).setInputFiles({name:'photo.png',mimeType:'image/png',buffer});
+  await expect(page.locator('.pf-gallery-tile')).toHaveCount(1);
+  await expect(page.getByRole('status').filter({hasText:'Brouillon enregistré'})).toBeVisible();
+  await page.reload({waitUntil:'domcontentloaded'});
+  await expect(page.getByRole('button',{name:'Reprendre',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Ignorer',exact:true}).click();
+  await page.reload({waitUntil:'domcontentloaded'});
+  await expect(page.getByRole('button',{name:'Reprendre',exact:true})).toHaveCount(0);
+});
+
+test('drafts are isolated by seller and country; unavailable fees do not show invented prices',async({page})=>{
+  await page.setViewportSize({width:320,height:700});
+  await page.goto('/e2e/fixtures/product-form.html?embedded&country=cg&seller=first');
+  await page.getByLabel('Titre de l’annonce').fill('Brouillon privé');
+  await expect(page.getByRole('status').filter({hasText:'Brouillon enregistré'})).toBeVisible();
+  await page.goto('/e2e/fixtures/product-form.html?embedded&country=other&seller=first&unknownFee');
+  await expect(page.getByLabel('Titre de l’annonce')).toHaveValue('');
+  await page.getByRole('navigation').getByRole('button',{name:'Vérification'}).click();
+  await expect(page.getByText('Les frais seront confirmés par le serveur. Tarif momentanément indisponible.')).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.goto('/e2e/fixtures/product-form.html?embedded&country=cg&seller=second');
+  await expect(page.getByLabel('Titre de l’annonce')).toHaveValue('');
+  await page.goto('/e2e/fixtures/product-form.html?embedded&country=cg&seller=first');
+  await page.getByRole('button',{name:'Reprendre',exact:true}).click();
+  await expect(page.getByLabel('Titre de l’annonce')).toHaveValue('Brouillon privé');
 });

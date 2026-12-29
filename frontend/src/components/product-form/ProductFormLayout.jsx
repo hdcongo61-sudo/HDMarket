@@ -1,24 +1,35 @@
-import FormSteps from '../FormSteps';
 import React from 'react';
 import { ArrowLeftIcon, ArrowRightIcon, CameraIcon, CheckIcon, CheckCircleIcon, EyeIcon, PaperAirplaneIcon, PencilSquareIcon, ShieldCheckIcon } from '@heroicons/react/24/outline';
 import { formatPriceWithStoredSettings } from '../../utils/priceFormatter';
 import './product-form.css';
 
 export const PRODUCT_FORM_STEPS = [
-  { title: 'Le produit', short: 'Produit', description: 'Un titre précis, un prix clair et les détails qui comptent.' },
-  { title: 'Photos & médias', short: 'Photos', description: 'Montrez votre produit sous son meilleur angle.' },
-  { title: 'Options de vente', short: 'Vente', description: 'Adaptez votre offre aux besoins de vos acheteurs.' },
-  { title: 'Dernier regard', short: 'Vérification', description: 'Vérifiez votre annonce et les frais avant de confirmer.' }
+  { title: 'Le produit', short: 'Produit', description: 'Les informations essentielles pour vendre.' },
+  { title: 'Photos & médias', short: 'Photos', description: 'Une belle couverture, des détails visibles.' },
+  { title: 'Options de vente', short: 'Vente', description: 'Activez seulement les options utiles.' },
+  { title: 'Prêt à publier ?', short: 'Vérifier', description: 'Vérifiez les informations et le prix final.' }
 ];
 
-export function ProductFormNavigation({ activeStep, onStep, isEditing, hideHeader, disabled }) {
+export function ProductFormNavigation({ activeStep, onStep, isEditing, disabled, onPreview, onCancel, draftStatus }) {
   return <header className="pf-header">
-    {!hideHeader && <div className="pf-heading">
-      <div><p className="pf-eyebrow">ESPACE VENDEUR</p><h1>{isEditing ? 'Donnez une nouvelle vie à votre annonce.' : 'Votre prochain client commence ici.'}</h1>
-        <p>Présentez votre produit. Nous vous guidons pour la suite.</p></div>
-      <span className="pf-heading-icon"><PencilSquareIcon /></span>
-    </div>}
-    <FormSteps labels={PRODUCT_FORM_STEPS.map(item => item.short)} current={activeStep} onChange={onStep} disabled={disabled} allowForward label="Étapes de l’annonce" />
+    <div className="pf-bar">
+      {onCancel && <button type="button" className="no-ui-btn pf-icon-button" aria-label="Fermer le formulaire" disabled={disabled} onClick={onCancel}><ArrowLeftIcon /></button>}
+      <div className="pf-bar-title"><h1>{isEditing ? 'Modifier l’annonce' : 'Nouvelle annonce'}</h1>
+        <p className={`pf-draft-status ${draftStatus === 'Brouillon enregistré' ? 'is-saved' : ''}`} role="status">
+          {draftStatus === 'Brouillon enregistré' && <CheckIcon />}
+          {draftStatus || (isEditing ? 'Modifiez uniquement ce qui change' : 'Votre annonce · 4 étapes')}
+        </p>
+      </div>
+      <button type="button" className="no-ui-btn pf-preview-button" onClick={onPreview} disabled={disabled}><EyeIcon /> Aperçu</button>
+    </div>
+    <nav className="pf-progress" aria-label="Étapes de l’annonce">
+      {PRODUCT_FORM_STEPS.map((item, index) => (
+        <button type="button" key={item.short} disabled={disabled || index===activeStep} className={`no-ui-btn pf-progress-step ${index===activeStep ? 'is-active' : index<activeStep ? 'is-past' : ''}`}
+          aria-label={index===3 ? 'Vérification' : item.short} aria-current={index===activeStep ? 'step' : undefined} onClick={()=>onStep(index)}>
+          <span aria-hidden="true" className="pf-progress-line" /><span>{item.short}</span>
+        </button>
+      ))}
+    </nav>
   </header>;
 }
 
@@ -28,7 +39,7 @@ export function ProductFormSummary({ form, image, photoCount, requiredFields, fe
     { label: 'Description', done: requiredFields.description, step: 0 },
     { label: 'Catégorie', done: requiredFields.category, step: 0 },
     { label: 'Prix de vente', done: requiredFields.price, step: 0 },
-    { label: 'Photos', done: photoCount > 0, step: 1, recommended: true }
+    { label: 'Photos', done: photoCount > 0, step: 1, recommended: isEditing }
   ];
   return <aside className="pf-sidebar" aria-label="Résumé de l’annonce">
     <div className="pf-summary-card">
@@ -48,7 +59,7 @@ export function ProductFormSummary({ form, image, photoCount, requiredFields, fe
           <span>{item.label}</span>{item.recommended && <small>Conseillé</small>}
         </button>)}
       </div>
-      <div className="pf-fee"><span>{isEditing ? 'Frais supplémentaires estimés' : 'Frais de publication estimés'}</span><strong>{formatPriceWithStoredSettings(fee)}</strong></div>
+      <div className="pf-fee"><span>{isEditing ? 'Frais supplémentaires estimés' : 'Frais de publication estimés'}</span><strong>{fee == null ? "À confirmer" : formatPriceWithStoredSettings(fee)}</strong></div>
     </div>
     <p className="pf-sidebar-note"><ShieldCheckIcon />Vous pourrez tout vérifier avant de confirmer.</p>
   </aside>;

@@ -4,8 +4,10 @@ import StudioErrorBoundary from './image-studio/StudioErrorBoundary';
 import React, { useContext, useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo } from 'react';
 import api, { isApiPossiblyCommittedError } from '../services/api';
 import AuthContext from '../context/AuthContext';
+import CountryContext from '../context/CountryContext';
+import { readProductDraft, writeProductDraft, deleteProductDraft, hasProductDraftContent } from '../utils/productDraftStore';
 import { useAppSettings } from '../context/AppSettingsContext';
-import { AdjustmentsHorizontalIcon, ArrowPathIcon, ArrowRightIcon, ArrowUpTrayIcon, ArrowUturnLeftIcon, ArrowUturnRightIcon, ArrowsPointingInIcon, ArrowsPointingOutIcon, ArrowsRightLeftIcon, ArrowsUpDownIcon, BeakerIcon, CalendarIcon, CameraIcon, CheckCircleIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, ClockIcon, CreditCardIcon, CubeIcon, CurrencyDollarIcon, DocumentTextIcon, ExclamationCircleIcon, EyeIcon, LockClosedIcon, MagnifyingGlassMinusIcon, MagnifyingGlassPlusIcon, MegaphoneIcon, PaperAirplaneIcon, PencilIcon, PlusIcon, ReceiptPercentIcon, ScissorsIcon, ShieldCheckIcon, SparklesIcon, SunIcon, TagIcon, TrashIcon, UsersIcon, VideoCameraIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { AdjustmentsHorizontalIcon, ArrowPathIcon, ArrowRightIcon, ArrowUpTrayIcon, ArrowUturnLeftIcon, ArrowUturnRightIcon, ArrowsPointingInIcon, ArrowsPointingOutIcon, ArrowsRightLeftIcon, ArrowsUpDownIcon, BeakerIcon, CalendarIcon, CameraIcon, CheckCircleIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, ClockIcon, BuildingStorefrontIcon, TruckIcon, CreditCardIcon, CubeIcon, CurrencyDollarIcon, DocumentTextIcon, ExclamationCircleIcon, EyeIcon, LockClosedIcon, MagnifyingGlassMinusIcon, MagnifyingGlassPlusIcon, MegaphoneIcon, PaperAirplaneIcon, PencilIcon, PlusIcon, ReceiptPercentIcon, ScissorsIcon, ShieldCheckIcon, SparklesIcon, SunIcon, TagIcon, TrashIcon, UsersIcon, VideoCameraIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import useCategories from '../hooks/useCategories';
 import ProductCard from './ProductCard';
 import useIsMobile from '../hooks/useIsMobile';
@@ -175,13 +177,12 @@ export default function ProductForm(props) {
     productId,
     submitLabel,
     embeddedInModal = false,
-    hideHeader = false,
     onCancel
   } = props;
   const isEditing = Boolean(productId);
-  const { runtime, app, isFeatureEnabled } = useAppSettings();
+  const { runtime, app, defaultCurrency, isFeatureEnabled } = useAppSettings();
   const installmentsEnabled = isFeatureEnabled('enable_installments', { defaultValue: true });
-  const { commissionRatePercent, commissionRateLabel } = useCommissionRate();
+  const { commissionRatePercent, commissionRateLabel, hasConfiguredRate } = useCommissionRate();
   const { categoryGroups, getCategoryMeta } = useCategories();
   const [form, setForm] = useState(createEmptyProductForm);
   const [files, setFiles] = useState([]);
@@ -245,7 +246,7 @@ export default function ProductForm(props) {
     },
     [videoPreviewUrl]
   );
-  
+
   // Image cropping states
   const [croppingImage, setCroppingImage] = useState(null);
   const [cropData, setCropData] = useState({ x: 0, y: 0, width: 0, height: 0 });
@@ -290,6 +291,9 @@ export default function ProductForm(props) {
     ? 'none'
     : `brightness(${imageFilters.brightness}%) contrast(${imageFilters.contrast}%) saturate(${imageFilters.saturate}%)`;
   const [showPreview, setShowPreview] = useState(false);
+  const [selectedPhoto, setSelectedPhoto] = useState(null);
+  const [reorderPhotos, setReorderPhotos] = useState(false);
+  const dragPhotoRef = useRef(null);
   const isMobile = useIsMobile(768);
   const maxImagesLimit = useMemo(() => {
     const candidates = [runtime?.max_image_upload, runtime?.maxUploadImages, app?.maxUploadImages, DEFAULT_MAX_IMAGES];
@@ -302,15 +306,17 @@ export default function ProductForm(props) {
     return DEFAULT_MAX_IMAGES;
   }, [app?.maxUploadImages, runtime?.maxUploadImages, runtime?.max_image_upload]);
   const [expandedSections, setExpandedSections] = useState(createDefaultExpandedSections);
+  const [openPanels, setOpenPanels] = useState({});
+  const togglePanel = (name) => setOpenPanels(current => ({ ...current, [name]: !current[name] }));
   const [activeStep, setActiveStep] = useState(0);
   const stepHeadingRef = useRef(null);
   const goToStep = (step) => {
     if (loading || mediaOptimization.active || isCompressingVideo) return;
     setActiveStep(step);
-    if (step === 3) setShowPreview(true);
+    setShowPreview(false);
     setExpandedSections(current => ({ ...current, info: true, images: true, commercialisation: true, options: true }));
     window.requestAnimationFrame(() => {
-      stepHeadingRef.current?.scrollIntoView({ block: 'start', behavior: 'auto' });
+      formShellRef.current?.scrollIntoView({ block: 'start', behavior: 'auto' });
       stepHeadingRef.current?.focus({ preventScroll: true });
     });
   };
@@ -320,6 +326,12 @@ export default function ProductForm(props) {
   const submissionViewportRef = useRef(null);
   const [draftOffer, setDraftOffer] = useState(null);
   const [draftSavedAt, setDraftSavedAt] = useState(null);
+  const [draftReadyKey, setDraftReadyKey] = useState(null);
+  const [draftMediaFailed, setDraftMediaFailed] = useState(false);
+  const [draftSaving, setDraftSaving] = useState(false);
+  const draftPendingRef = useRef(null);
+  const draftWriteSequence = useRef(0);
+  const draftMountedRef = useRef(true);
   const [validationSummary, setValidationSummary] = useState([]);
   const isEmbeddedMobile = Boolean(isMobile && embeddedInModal);
 
@@ -344,99 +356,153 @@ export default function ProductForm(props) {
     };
   }, [loading]);
 
-  // ── Auto-save draft to localStorage (every 5s) ─────────────────────────
-  const draftKey = useMemo(() => {
-    if (!user?._id) return null;
-    return isEditing
-      ? `hdmarket:draft:edit:${productId || user._id}`
-      : `hdmarket:draft:new:${user._id}`;
-  }, [user?._id, isEditing, productId]);
+  // Local full draft, with legacy text-only drafts restored explicitly.
+  const countryContext = useContext(CountryContext);
+  const country = countryContext?.country;
+  const countryScope = country?.id || country?._id || user?.selectedCountryId || '';
+  const legacyDraftKey = user?._id ? `hdmarket:draft:new:${user._id}` : null;
+  const draftKey = !isEditing && legacyDraftKey && (!countryContext || countryScope) ? (countryScope ? `${legacyDraftKey}:${countryScope}` : legacyDraftKey) : null;
 
-  // Offer restoration explicitly: silently replacing an empty form with old
-  // data makes it difficult to understand where that content came from.
   useEffect(() => {
-    if (!draftKey || isEditing) return; // Only restore drafts for new products
-    try {
-      const raw = localStorage.getItem(draftKey);
-      if (!raw) return;
-      const saved = JSON.parse(raw);
-      if (saved && typeof saved === 'object' && saved.form) {
-        const hasMeaningfulContent = Boolean(
-          String(saved.form.title || '').trim() ||
-          String(saved.form.description || '').trim() ||
-          String(saved.form.price || '').trim() ||
-          String(saved.form.category || '').trim() ||
-          String(saved.form.brand || '').trim()
-        );
-        if (hasMeaningfulContent) setDraftOffer(saved);
-      }
-    } catch { /* ignore */ }
-  }, [draftKey, isEditing]);
+    draftMountedRef.current = true;
+    return () => { draftMountedRef.current = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    setDraftReadyKey(null);
+    setDraftOffer(null);
+    setDraftSavedAt(null);
+    setDraftMediaFailed(false);
+    setDraftSaving(false);
+    if (!draftKey) return;
+    const load = async () => {
+      let saved;
+      try { saved = await readProductDraft(draftKey); } catch { /* old text draft fallback */ }
+      let text;
+      try {
+        text = JSON.parse(localStorage.getItem(draftKey) || 'null');
+        if (!text && legacyDraftKey !== draftKey) text = JSON.parse(localStorage.getItem(legacyDraftKey) || 'null');
+      } catch {}
+      // Prefer the latest complete snapshot. If the last write was interrupted,
+      // do not combine newer text with stale photo/variant indices.
+      if (!saved?.form && text?.form) saved = text;
+      else if (saved?.form && Number(text?.savedAt || 0) > Number(saved.savedAt || 0)) saved = {...saved, newerTextPending:true};
+      if (!active) return;
+      if (saved?.form && hasProductDraftContent(saved.form, saved.files || [], saved.videoFile, saved.pdfFile)) setDraftOffer(saved);
+      setDraftReadyKey(draftKey);
+    };
+    load();
+    return () => { active = false; };
+  }, [draftKey, legacyDraftKey]);
 
   const resumeDraft = useCallback(() => {
     if (!draftOffer?.form) return;
-    setForm((prev) => ({ ...prev, ...draftOffer.form }));
-    // Old drafts can contain collapsed sections from the previous layout.
+    const restored = Array.isArray(draftOffer.files) ? draftOffer.files.filter(item => item?.file instanceof Blob).map(item=>({
+      ...item, file: item.file instanceof File ? item.file : new File([item.file], item.name || 'photo.jpg', {type:item.file.type})
+    })) : [];
+    imagePreviewsRef.current.forEach(preview => { if (preview?.url?.startsWith('blob:')) URL.revokeObjectURL(preview.url); });
+    setForm({ ...createEmptyProductForm(), ...draftOffer.form });
+    setFiles(restored);
+    setImagePreviews(restored.map(item => ({url: URL.createObjectURL(item.file), name:item.file.name})));
+    setDisplayOrder(isValidPermutation(draftOffer.displayOrder,restored.length) ? draftOffer.displayOrder : null);
+    setImageVariantName(draftOffer.imageVariantName || 'Couleur');
+    setImageVariants(restored.length ? (draftOffer.imageVariants || {}) : {});
+    setImageDescriptions(restored.length ? (draftOffer.imageDescriptions || {}) : {});
+    setVideoFile(draftOffer.videoFile instanceof File ? draftOffer.videoFile : null);
+    setVideoMuted(Boolean(draftOffer.videoMuted));
+    setPdfFile(draftOffer.pdfFile instanceof File ? draftOffer.pdfFile : null);
     setExpandedSections(createDefaultExpandedSections());
-    setActiveStep(0);
+    setOpenPanels({});
+    const step = Number(draftOffer.activeStep);
+    setActiveStep(Number.isInteger(step) && step >= 0 && step <= 3 ? step : 0);
     setDraftSavedAt(Number(draftOffer.savedAt || 0) || null);
+    setDraftMediaFailed(Boolean(draftOffer.mediaUnavailable));
     setDraftOffer(null);
   }, [draftOffer]);
 
-  const discardDraft = useCallback(() => {
-    if (draftKey) {
-      try { localStorage.removeItem(draftKey); } catch { /* ignore */ }
-    }
+  const clearDraftLocal = useCallback(() => {
+    if (!draftKey) return;
+    draftGenerationRef.current += 1;
+    draftPendingRef.current = null;
+    try {
+      localStorage.removeItem(draftKey);
+      if (legacyDraftKey !== draftKey) localStorage.removeItem(legacyDraftKey);
+    } catch {}
+    deleteProductDraft(draftKey).catch(()=>{});
     setDraftOffer(null);
     setDraftSavedAt(null);
-  }, [draftKey]);
+    setDraftMediaFailed(false);
+    setDraftSaving(false);
+  }, [draftKey, legacyDraftKey]);
 
-  // Save draft periodically
+  const persistDraft = useCallback((pending) => {
+    if (!pending || pending.generation !== draftGenerationRef.current) return;
+    if (draftPendingRef.current === pending) draftPendingRef.current = null;
+    const {key, snapshot, generation} = pending;
+    const sequence = ++draftWriteSequence.current;
+    // A small text snapshot is a fallback for denied/quota-limited IDB.
+    // Never preserve photo-index bindings without the corresponding files.
+    const { form: savedForm, savedAt, activeStep: savedStep } = snapshot;
+    const mediaUnavailable = Boolean(snapshot.files.length || snapshot.videoFile || snapshot.pdfFile);
+    const textForm = mediaUnavailable ? {...savedForm, attributes:(savedForm.attributes || []).map(a=>({...a, optionImages:undefined}))} : savedForm;
+    try { localStorage.setItem(key, JSON.stringify({form:textForm, savedAt, activeStep:savedStep, mediaUnavailable})); } catch {}
+    writeProductDraft(key,snapshot).then(() => {
+      if (generation !== draftGenerationRef.current || sequence !== draftWriteSequence.current) return;
+      if (draftMountedRef.current) { setDraftSavedAt(savedAt); setDraftMediaFailed(false); setDraftSaving(false); }
+    }).catch(() => {
+      if (generation !== draftGenerationRef.current || sequence !== draftWriteSequence.current) return;
+      if(draftMountedRef.current) { setDraftSavedAt(null); setDraftMediaFailed(true); setDraftSaving(false); }
+    });
+  }, []);
+
   useEffect(() => {
-    if (!draftKey) return;
-    const generation = draftGenerationRef.current;
-    const interval = setInterval(() => {
-      if (generation !== draftGenerationRef.current) return;
-      const hasMeaningfulContent = Boolean(
-        String(form.title || '').trim() ||
-        String(form.description || '').trim() ||
-        String(form.price || '').trim() ||
-        String(form.category || '').trim() ||
-        String(form.brand || '').trim()
-      );
-      if (!hasMeaningfulContent) return;
-      try {
-        const savedAt = Date.now();
-        localStorage.setItem(draftKey, JSON.stringify({
-          form,
-          expandedSections,
-          savedAt
-        }));
-        setDraftSavedAt(savedAt);
-      } catch { /* ignore */ }
-      // Heartbeat the backend draft tracker (new listings only) so the 24h
-      // inactivity reminder measures real abandonment, not app restarts.
-      const now = Date.now();
-      if (!isEditing && now - draftSyncAtRef.current >= DRAFT_SYNC_MIN_MS) {
-        draftSyncAtRef.current = now;
-        api
-          .post('/products/draft', { title: String(form.title || '').trim().slice(0, 200) })
-          .catch(() => { /* draft tracking is best-effort */ });
-      }
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [draftKey, form, expandedSections, isEditing]);
+    if (!draftKey || draftReadyKey !== draftKey || draftOffer || loading || mediaOptimization.active || isCompressingVideo) return;
+    if (!hasProductDraftContent(form, files, videoFile, pdfFile) && !draftSavedAt) return;
+    const snapshot = {
+      form, activeStep, files:files.map(({file,cropped,leftAsIs})=>({file,name:file?.name,cropped:Boolean(cropped),leftAsIs:Boolean(leftAsIs)})),
+      displayOrder, imageVariants, imageVariantName, imageDescriptions, videoFile, videoMuted, pdfFile, savedAt:Date.now()
+    };
+    const pending = {key:draftKey,snapshot,generation:draftGenerationRef.current};
+    draftPendingRef.current = pending;
+    setDraftSaving(true);
+    const timeout = window.setTimeout(()=>persistDraft(pending), 300);
+    return () => window.clearTimeout(timeout);
+    // draftSavedAt intentionally excluded: a successful write must not schedule another.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey,draftReadyKey,draftOffer,loading,mediaOptimization.active,isCompressingVideo,form,activeStep,files,displayOrder,imageVariants,imageVariantName,imageDescriptions,videoFile,videoMuted,pdfFile,persistDraft]);
 
-  // Clear draft on successful submit
+  useEffect(() => {
+    const flush = () => persistDraft(draftPendingRef.current);
+    const onVisibility = () => { if (document.visibilityState === 'hidden') flush(); };
+    window.addEventListener('pagehide',flush);
+    document.addEventListener('visibilitychange',onVisibility);
+    return () => { window.removeEventListener('pagehide',flush);document.removeEventListener('visibilitychange',onVisibility);flush(); };
+  }, [persistDraft]);
+
+  useEffect(() => {
+    if (!draftKey || draftOffer || !String(form.title || '').trim()) return;
+    const ping = () => {
+      const now = Date.now();
+      if (now - draftSyncAtRef.current < DRAFT_SYNC_MIN_MS) return;
+      draftSyncAtRef.current = now;
+      api.post('/products/draft', {title:String(form.title || '').trim().slice(0,200)}).catch(()=>{});
+    };
+    ping();
+    const timer = window.setInterval(ping,DRAFT_SYNC_MIN_MS);
+    return () => window.clearInterval(timer);
+  }, [draftKey,draftOffer,form.title]);
+
+  const discardDraft = useCallback(() => { clearDraftLocal(); if(draftKey) api.delete('/products/draft').catch(()=>{}); },[clearDraftLocal,draftKey]);
   const clearDraft = useCallback(() => {
-    if (!draftKey) return;
-    try { localStorage.removeItem(draftKey); } catch { /* ignore */ }
-    if (!isEditing) {
-      api.delete('/products/draft').catch(() => { /* best-effort */ });
-    }
-    setDraftOffer(null);
-    setDraftSavedAt(null);
-  }, [draftKey, isEditing]);
+    clearDraftLocal();
+    if (draftKey) api.delete('/products/draft').catch(()=>{});
+  }, [clearDraftLocal,draftKey]);
+
+  const closeComposer = useCallback(() => {
+    persistDraft(draftPendingRef.current);
+    onCancel?.();
+  }, [persistDraft,onCancel]);
 
   const resetPublishedForm = useCallback(() => {
     draftGenerationRef.current += 1;
@@ -493,6 +559,9 @@ export default function ProductForm(props) {
     setCropTab('crop');
     setImageFilters({ brightness: 100, contrast: 100, saturate: 100 });
     setShowPreview(false);
+    setSelectedPhoto(null);
+    setReorderPhotos(false);
+    setOpenPanels({});
     setActiveStep(0);
 
     setExpandedSections(createDefaultExpandedSections());
@@ -531,10 +600,10 @@ export default function ProductForm(props) {
   const focusFirstInvalidField = useCallback((missingFields) => {
     const first = missingFields[0];
     if (!first) return;
-    setActiveStep(0);
+    setActiveStep(first.name === 'images' ? 1 : 0);
     setExpandedSections((current) => ({ ...current, info: true }));
     window.setTimeout(() => {
-      const target = fieldRefs.current[first.name];
+      const target = fieldRefs.current[first.name] || stepHeadingRef.current;
       target?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
       target?.focus?.({ preventScroll: true });
     }, 80);
@@ -580,10 +649,10 @@ export default function ProductForm(props) {
   }, [isEmbeddedMobile]);
 
   useEffect(() => {
-    const targetSection = installmentError || wholesaleError ? 'commercialisation' : warrantyError ? 'fulfillment' : '';
+    const targetSection = installmentError ? 'installment' : wholesaleError ? 'wholesale' : warrantyError ? 'warranty' : '';
     if (!targetSection) return;
     setActiveStep(2);
-    setExpandedSections((current) => ({ ...current, [targetSection]: true }));
+    setOpenPanels(current => ({ ...current, [targetSection]: true }));
     window.setTimeout(() => {
       sectionRefs.current[targetSection]?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     }, 80);
@@ -637,6 +706,7 @@ export default function ProductForm(props) {
     }));
 
     setFiles((prev) => [...prev, ...newItems]);
+    clearFieldIssue('images');
     setImagePreviews((prev) => [...prev, ...newPreviews]);
     reconcileImageOrderAfterAdd(newItems.length, existingImages.length + files.length);
     e.target.value = '';
@@ -884,18 +954,18 @@ export default function ProductForm(props) {
   const handleCropConfirm = async () => {
     const croppedFile = await cropImage();
     if (!croppedFile) return;
-    
+
     const newPreview = {
       url: URL.createObjectURL(croppedFile),
       name: croppingImage.file.name
     };
-    
+
     setFiles((prev) => {
       const updated = [...prev];
       updated[croppingImage.index] = { file: croppedFile, cropped: true };
       return updated;
     });
-    
+
     setImagePreviews((prev) => {
       const updated = [...prev];
       const previousUrl = updated[croppingImage.index]?.url;
@@ -903,7 +973,7 @@ export default function ProductForm(props) {
       updated[croppingImage.index] = newPreview;
       return updated;
     });
-    
+
     setCroppingImage(null);
     setImageError('');
   };
@@ -1206,22 +1276,22 @@ export default function ProductForm(props) {
   const handleVideoChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    
+
     if (!file.type.startsWith('video/')) {
       setVideoError('Le fichier doit être une vidéo (MP4, MOV, ...).');
       e.target.value = '';
       return;
     }
-    
+
     setOriginalVideoSize(file.size);
     setVideoError('');
     setRemoveExistingVideo(false);
-    
+
     // If file is larger than the accepted limit, compress it before upload.
     if (file.size > MAX_VIDEO_SIZE_BYTES) {
       setIsCompressingVideo(true);
       setCompressionProgress(0);
-      
+
       try {
         const result = await compressVideoFile(file);
         const compressedFile = result.file;
@@ -1660,6 +1730,7 @@ export default function ProductForm(props) {
 
     if (form.socialVideoUrl?.trim() && !isValidSocialVideoUrl(form.socialVideoUrl)) {
       goToStep(1);
+      setOpenPanels(current => ({...current, social:true}));
       await appAlert('Le lien vidéo doit être un lien Facebook ou TikTok valide.');
       return;
     }
@@ -1681,7 +1752,10 @@ export default function ProductForm(props) {
 
     const showSaleIssue = (setError, message) => {
       goToStep(2);
+      const section = setError === setWarrantyError ? 'warranty' : setError === setInstallmentError ? 'installment' : 'wholesale';
+      setOpenPanels(previous => ({ ...previous, [section]: true }));
       setError(message);
+      window.setTimeout(()=>sectionRefs.current[section]?.scrollIntoView({ block:'start' }),100);
     };
     if (form.installmentEnabled) {
       if (!isBoutiqueOwner) {
@@ -2348,7 +2422,7 @@ export default function ProductForm(props) {
     previouslyPaidFee: initialValues?.listingFeePaid,
     ratePercent: commissionRatePercent
   });
-  const priceGridClass = 'grid-cols-1 md:grid-cols-3';
+  const priceGridClass = 'grid-cols-1 md:grid-cols-2';
   const normalizedWholesalePreviewTiers = (Array.isArray(form.wholesaleTiers) ? form.wholesaleTiers : [])
     .map((tier) => ({
       minQty: Number(tier?.minQty),
@@ -2403,12 +2477,16 @@ export default function ProductForm(props) {
       />
     </button>
   );
-  const renderSectionHeader = ({ icon: Icon, title, subtitle, optional = false, recommended = false }) => (
-    <div className="pf-section-head">
-      <span className="pf-section-icon"><Icon /></span>
-      <div><h2>{title}{optional && <span className="pf-optional">Facultatif</span>}{recommended && <span className="pf-optional">Conseillé</span>}</h2>
-        {subtitle && <p>{subtitle}</p>}
-      </div>
+  const renderDisclosure = (name, icon, title, detail, content, status) => (
+    <div className="pf-disclosure" ref={node => { sectionRefs.current[name] = node; }}>
+      <button type="button" className="no-ui-btn pf-disclosure-trigger" aria-expanded={Boolean(openPanels[name])}
+        aria-controls={`pf-disclosure-${name}`} onClick={() => togglePanel(name)}>
+        <span className="pf-section-icon">{React.createElement(icon)}</span>
+        <span className="pf-disclosure-copy"><strong>{title}</strong><small>{detail}</small></span>
+        {status && <span className={`pf-disclosure-status ${status === 'Actif' ? 'is-active' : ''}`}>{status}</span>}
+        <ChevronRightIcon className={openPanels[name] ? 'is-open' : ''} />
+      </button>
+      <div id={`pf-disclosure-${name}`} className="pf-disclosure-content" hidden={!openPanels[name]}>{content}</div>
     </div>
   );
   const sectionShellClass = 'pf-card';
@@ -2433,7 +2511,8 @@ export default function ProductForm(props) {
       ref={formShellRef}
       className={`pf-workspace ${isEmbeddedMobile ? 'pf-embedded' : ''}`}
     >
-      <ProductFormNavigation activeStep={activeStep} onStep={goToStep} isEditing={isEditing} hideHeader={hideHeader}
+      <ProductFormNavigation activeStep={activeStep} onStep={goToStep} isEditing={isEditing} onPreview={()=>setShowPreview(true)}
+        onCancel={onCancel ? closeComposer : undefined} draftStatus={draftSaving ? 'Enregistrement du brouillon…' : draftMediaFailed ? 'Brouillon incomplet · stockage indisponible' : !isEditing && draftSavedAt && !draftOffer ? 'Brouillon enregistré' : ''}
         disabled={loading || mediaOptimization.active || isCompressingVideo} />
 
       {draftOffer && !isEditing && (
@@ -2444,7 +2523,7 @@ export default function ProductForm(props) {
               <p className="text-sm font-black">Brouillon retrouvé</p>
               <p className="mt-1 text-xs font-semibold leading-5 text-sky-800">
                 {draftOffer.savedAt
-                  ? `Enregistré le ${new Date(draftOffer.savedAt).toLocaleString('fr-FR')}. Les photos locales devront être ajoutées à nouveau.`
+                  ? `Enregistré le ${new Date(draftOffer.savedAt).toLocaleString('fr-FR')}. ${draftOffer.files?.length ? draftOffer.files.length + ' photo(s) conservée(s).' : draftOffer.mediaUnavailable ? 'Les médias non enregistrés devront être ajoutés à nouveau.' : 'Vous pouvez reprendre votre annonce.'}${draftOffer.newerTextPending ? ' Une modification plus récente n’a pas été enregistrée complètement.' : ''}`
                   : 'Reprenez votre annonce là où vous vous étiez arrêté.'}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -2460,12 +2539,7 @@ export default function ProductForm(props) {
         </div>
       )}
 
-      {!draftOffer && draftSavedAt && !isEditing && (
-        <p className="px-4 pt-2 text-right text-[11px] font-semibold text-orange-700" aria-live="polite">
-          Brouillon enregistré à {new Date(draftSavedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
-        </p>
-      )}
-
+      {draftMediaFailed && !draftOffer && <p role="status" className="pf-review-note">Le stockage complet n’a pas pu être enregistré. Gardez cet écran ouvert pour conserver les médias.</p>}
       <div className="pf-layout">
       <form
         onSubmit={submit}
@@ -2478,34 +2552,16 @@ export default function ProductForm(props) {
         className="pf-form"
       >
         <div ref={stepHeadingRef} tabIndex={-1} className="pf-step-intro">
-          <p className="pf-eyebrow">ÉTAPE {String(activeStep + 1).padStart(2, '0')} / 04</p>
+
           <h2>{PRODUCT_FORM_STEPS[activeStep].title}</h2>
           <p>{PRODUCT_FORM_STEPS[activeStep].description}</p>
         </div>
+        {isEditing && activeStep !== 3 && <button type="button" className="no-ui-btn pf-quick-review" disabled={loading || mediaOptimization.active || isCompressingVideo} onClick={()=>goToStep(3)}>Vérifier et enregistrer <ArrowRightIcon /></button>}
         <div className="pf-panel" hidden={activeStep !== 0}>
-          {isMobile && !isEditing && (
-            <button type="button" onClick={() => goToStep(1)}
-              className="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-orange-200 bg-orange-50 px-4 text-left text-sm font-bold text-orange-900">
-              <CameraIcon className="h-6 w-6" />
-              <span className="flex-1">{totalImageCount ? 'Gérer mes photos (' + totalImageCount + ')' : 'Commencer par les photos'}</span>
-              <ChevronRightIcon className="h-5 w-5" />
-            </button>
-          )}
-        <details className="pf-assistance">
-          <summary><SparklesIcon /> Un coup de main pour rédiger ?</summary>
-          <ProductWritingAssistant form={form} onApply={(suggestion) => { setForm(prev => ({ ...prev, ...suggestion })); Object.keys(suggestion).forEach(clearFieldIssue); }} />
-          <MarketingPackLauncher productFacts={form} />
-        </details>
         {/* Section Informations de base */}
         <div ref={(node) => { sectionRefs.current.info = node; }} className={sectionShellClass}>
-          {renderSectionHeader({
-            id: 'info',
-            icon: DocumentTextIcon,
-            title: 'Informations du produit',
-            subtitle: "Les détails qui aident l'acheteur à décider vite."
-          })}
           {(!isMobile || expandedSections.info) && (
-                <div className="space-y-4 pt-1">
+                <div className="space-y-3 pf-essential">
           {/* Titre */}
           <div className="space-y-2">
             <label className="flex items-center space-x-2 text-sm font-medium text-gray-700">
@@ -2524,43 +2580,6 @@ export default function ProductForm(props) {
               required
             />
             {fieldErrors.title && <p className="text-xs font-semibold text-red-500 mt-1">{fieldErrors.title}</p>}
-          </div>
-
-          {/* Description */}
-          <div className="space-y-2">
-            <label className="flex items-center space-x-2 text-sm font-medium text-gray-700">
-              <DocumentTextIcon className="w-4 h-4 text-neutral-500" />
-              <span>Description détaillée *</span>
-            </label>
-            <textarea
-              aria-label="Description détaillée"
-              aria-invalid={Boolean(fieldErrors.description)}
-              ref={(node) => { fieldRefs.current.description = node; }}
-              rows={4}
-              className={`${inputClass} resize-none ${fieldErrors.description ? 'border-red-300 ring-1 ring-red-200' : ''}`}
-              placeholder="Décrivez votre produit en détail : caractéristiques, état, accessoires inclus..."
-              value={form.description}
-              onChange={(e) => { setForm({ ...form, description: e.target.value }); clearFieldIssue('description'); }}
-              onBlur={handleBlur('description')}
-              required
-            />
-            {fieldErrors.description && <p className="text-xs font-semibold text-red-500 mt-1">{fieldErrors.description}</p>}
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <label className="flex items-center space-x-2 text-sm font-medium text-gray-700">
-                <CubeIcon className="h-4 w-4 text-neutral-500" />
-                <span>Marque</span>
-              </label>
-              <input
-                className={inputClass}
-                placeholder="Ex: Apple, Samsung, Nike"
-                value={form.brand}
-                onChange={(event) => setForm((current) => ({ ...current, brand: event.target.value }))}
-                maxLength={100}
-              />
-            </div>
           </div>
 
           {/* Catégorie et Prix en ligne */}
@@ -2598,64 +2617,25 @@ export default function ProductForm(props) {
             <div className="space-y-2">
               <label className="flex items-center space-x-2 text-sm font-medium text-gray-700">
                 <CurrencyDollarIcon className="w-4 h-4 text-neutral-500" />
-                <span>Prix *</span>
+                <span>Prix de vente *</span>
               </label>
-              <input
+              <div className="pf-price-field"><input
                 aria-label="Prix de vente"
                 aria-invalid={Boolean(fieldErrors.price)}
                 ref={(node) => { fieldRefs.current.price = node; }}
-                type="number"
-                className={`${inputClass} ${fieldErrors.price ? 'border-red-300 ring-1 ring-red-200' : ''}`}
+                type="number" inputMode="decimal"
+                className={`${inputClass} pf-price-input ${fieldErrors.price ? 'border-red-300 ring-1 ring-red-200' : ''}`}
                 placeholder="Ex: 250000"
                 value={form.price}
                 onChange={(e) => { setForm({ ...form, price: e.target.value }); clearFieldIssue('price'); }}
                 onBlur={handleBlur('price')}
                 required
                 min="0"
-              />
+              />{(country?.currency?.symbol || country?.currency?.code || defaultCurrency?.symbol || defaultCurrency?.code) && <span className="pf-currency-suffix">{country?.currency?.symbol || country?.currency?.code || defaultCurrency?.symbol || defaultCurrency?.code}</span>}</div>
               {fieldErrors.price && <p className="text-xs font-semibold text-red-500 mt-1">{fieldErrors.price}</p>}
             </div>
 
-              <div className="space-y-2">
-                <label className="flex items-center space-x-2 text-sm font-medium text-gray-700">
-                  <TagIcon className="w-4 h-4 text-amber-500" />
-                  <span>Remise (%)</span>
-                </label>
-                <input
-                  type="number"
-                  className={inputClass}
-                  placeholder="Ex: 5"
-                  aria-label="Remise (%)" step="0.01" value={form.discount}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    if (value === '') {
-                      setForm((prev) => ({ ...prev, discount: '' }));
-                      return;
-                    }
-                    const numeric = Math.max(0, Math.min(99, Number(value)));
-                    setForm((prev) => ({ ...prev, discount: numeric }));
-                  }}
-                  min="0"
-                  max="99"
-                />
-                <p className="text-[11px] text-gray-500">
-                  Appliquée à chaque prix individuel sauf remise personnalisée. Maximum 99 %.
-                </p>
-              </div>
-
           </div>
-
-          {isBoutiqueOwner && (
-            <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-orange-200 bg-orange-50 p-3 text-sm text-stone-900">
-              <input type="checkbox" checked={form.onlineExclusive === true}
-                onChange={(event) => setForm((prev) => ({ ...prev, onlineExclusive: event.target.checked }))}
-                className="mt-1 h-5 w-5 shrink-0 rounded border-orange-300 text-orange-700 focus:ring-orange-600" />
-              <span className="min-w-0">
-                <span className="block font-bold text-orange-900">Exclusivité HDMarket</span>
-                <span className="mt-1 block text-xs leading-relaxed">Activez uniquement si ce produit ou cette offre (prix ou lot) est réservé aux commandes sur HDMarket. Le client paie le prix affiché, sans code promo. Retrait et livraison restent configurés comme d’habitude.</span>
-              </span>
-            </label>
-          )}
 
           {isPerishableCategory && (
             <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
@@ -2735,8 +2715,8 @@ export default function ProductForm(props) {
             {/* Condition */}
             <div className="space-y-3">
               <label className="block text-sm font-medium text-gray-700">État du produit</label>
-              <div className={`flex gap-4 ${isMobile ? 'gap-6' : 'space-x-4'}`}>
-                <label className={`flex items-center gap-2 cursor-pointer touch-manipulation ${isMobile ? 'min-h-[44px] py-2 -my-1' : ''}`}>
+              <div className="pf-condition-choices">
+                <label className={`pf-condition-choice ${form.condition === 'new' ? 'is-selected' : ''}`}>
                   <div className="relative flex-shrink-0">
                     <input
                       type="radio"
@@ -2747,8 +2727,8 @@ export default function ProductForm(props) {
                       className="sr-only"
                     />
                     <div className={`border-2 rounded-full flex items-center justify-center transition-all ${isMobile ? 'w-6 h-6' : 'w-5 h-5'} ${
-                      form.condition === 'new' 
-                        ? 'border-neutral-500 bg-neutral-500' 
+                      form.condition === 'new'
+                        ? 'border-neutral-500 bg-neutral-500'
                         : 'border-gray-300'
                     }`}>
                       {form.condition === 'new' && (
@@ -2758,7 +2738,7 @@ export default function ProductForm(props) {
                   </div>
                   <span className="text-sm text-gray-700">Neuf</span>
                 </label>
-                <label className={`flex items-center gap-2 cursor-pointer touch-manipulation ${isMobile ? 'min-h-[44px] py-2 -my-1' : ''}`}>
+                <label className={`pf-condition-choice ${form.condition === 'used' ? 'is-selected' : ''}`}>
                   <div className="relative flex-shrink-0">
                     <input
                       type="radio"
@@ -2769,8 +2749,8 @@ export default function ProductForm(props) {
                       className="sr-only"
                     />
                     <div className={`border-2 rounded-full flex items-center justify-center transition-all ${isMobile ? 'w-6 h-6' : 'w-5 h-5'} ${
-                      form.condition === 'used' 
-                        ? 'border-neutral-500 bg-neutral-500' 
+                      form.condition === 'used'
+                        ? 'border-neutral-500 bg-neutral-500'
                         : 'border-gray-300'
                     }`}>
                       {form.condition === 'used' && (
@@ -2789,8 +2769,51 @@ export default function ProductForm(props) {
           )}
         </div>
 
-        <details className="pf-assistance">
-          <summary><TagIcon /> Mots-clés & visibilité · Facultatif</summary>
+        <div className="pf-card pf-description">
+          {/* Description */}
+          <div className="space-y-2">
+            <label className="flex items-center space-x-2 text-sm font-medium text-gray-700">
+              <DocumentTextIcon className="w-4 h-4 text-neutral-500" />
+              <span>Description détaillée *</span>
+            </label>
+            <textarea
+              aria-label="Description détaillée"
+              aria-invalid={Boolean(fieldErrors.description)}
+              ref={(node) => { fieldRefs.current.description = node; }}
+              rows={3}
+              className={`${inputClass} resize-none ${fieldErrors.description ? 'border-red-300 ring-1 ring-red-200' : ''}`}
+              placeholder="Décrivez votre produit en détail : caractéristiques, état, accessoires inclus..."
+              value={form.description}
+              onChange={(e) => { setForm({ ...form, description: e.target.value }); clearFieldIssue('description'); }}
+              onBlur={handleBlur('description')}
+              required
+            />
+            {fieldErrors.description && <p className="text-xs font-semibold text-red-500 mt-1">{fieldErrors.description}</p>}
+          </div>
+
+          <details className="pf-writing"><summary><SparklesIcon /> Aide à rédiger</summary>
+            <ProductWritingAssistant form={form} onApply={(suggestion) => { setForm(prev => ({ ...prev, ...suggestion })); Object.keys(suggestion).forEach(clearFieldIssue); }} />
+            <MarketingPackLauncher productFacts={form} />
+          </details>
+        </div>
+        <div className="pf-card pf-disclosures">
+          {renderDisclosure("brand", TagIcon, "Marque et mots-clés", "Facultatif", <div className="space-y-4">          <div className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <label className="flex items-center space-x-2 text-sm font-medium text-gray-700">
+                <CubeIcon className="h-4 w-4 text-neutral-500" />
+                <span>Marque</span>
+              </label>
+              <input
+                className={inputClass}
+                placeholder="Ex: Apple, Samsung, Nike"
+                value={form.brand}
+                onChange={(event) => setForm((current) => ({ ...current, brand: event.target.value }))}
+                maxLength={100}
+              />
+            </div>
+          </div>
+
+        <div>
           <TagSelector
             value={form.tagIds || []}
             aiValue={form.aiTagIds || []}
@@ -2805,116 +2828,25 @@ export default function ProductForm(props) {
             }}
           />
 
-        </details>
+        </div>
+</div>)}
+        </div>
         </div>
 
         <div className="pf-panel" hidden={activeStep !== 2}>
         <div ref={node => { sectionRefs.current.fulfillment = node; }} className={sectionShellClass}>
-          {renderSectionHeader({ icon: ShieldCheckIcon, title: 'Livraison & garantie', subtitle: 'Comment votre client recevra son produit.' })}
+          <h2 className="pf-group-heading">Modes de réception</h2>
           <div className="space-y-4">
-          <div className={`${innerPanelClass} space-y-4`}>
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-neutral-700 shadow-sm ring-1 ring-gray-200">
-                  <ShieldCheckIcon className="h-4 w-4" />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold text-gray-900">Garantie</p>
-                  <p className="text-xs text-gray-500">
-                    Confirmez si le produit est couvert après l'achat et indiquez la durée.
-                  </p>
-                </div>
-              </div>
-              {renderSwitchButton({
-                checked: Boolean(form.warrantyEnabled),
-                label: 'Activer la garantie',
-                onChange: (enabled) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    warrantyEnabled: enabled,
-                    warrantyPeriodValue: enabled ? prev.warrantyPeriodValue : '',
-                    warrantyPeriodUnit: prev.warrantyPeriodUnit || 'months'
-                  }))
-              })}
+          <div className="pf-reception">
+            <div className="pf-reception-row"><span className="pf-section-icon"><BuildingStorefrontIcon /></span><div><strong>Retrait en boutique</strong><small>Le client récupère sa commande</small></div>
+              {renderSwitchButton({ checked: Boolean(form.pickupAvailable), label: 'Retrait boutique',
+                onChange: enabled => setForm(prev => ({ ...prev, pickupAvailable: enabled })) })}
             </div>
-
-            {form.warrantyEnabled && (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_160px]">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-gray-700">Période après achat</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="120"
-                    value={form.warrantyPeriodValue}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, warrantyPeriodValue: e.target.value }))
-                    }
-                    className={inputClass}
-                    placeholder="Ex: 12"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-gray-700">Unité</label>
-                  <select
-                    value={form.warrantyPeriodUnit}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, warrantyPeriodUnit: e.target.value }))
-                    }
-                    className={inputClass}
-                  >
-                    <option value="days">Jours</option>
-                    <option value="months">Mois</option>
-                    <option value="years">Années</option>
-                  </select>
-                </div>
-                <p className="md:col-span-2 rounded-xl border border-neutral-200 bg-white px-3 py-2 text-xs text-gray-600">
-                  Cette garantie sera visible sur la fiche produit et sauvegardée dans la commande.
-                </p>
-              </div>
-            )}
-
-            {warrantyError && (
-              <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-600">
-                {warrantyError}
-              </p>
-            )}
-          </div>
-
-          <div className={`${innerPanelClass} space-y-4`}>
-            <div>
-              <p className="text-sm font-semibold text-gray-900">Modes de réception</p>
-              <p className="text-xs text-gray-500">
-                Définissez si ce produit peut être retiré en boutique, livré, ou les deux.
-              </p>
+            <div className="pf-reception-row"><span className="pf-section-icon"><TruckIcon /></span><div><strong>Livraison</strong><small>Selon les frais configurés</small></div>
+              {renderSwitchButton({ checked: Boolean(form.deliveryAvailable), label: 'Livraison disponible',
+                onChange: enabled => setForm(prev => ({ ...prev, deliveryAvailable: enabled, deliveryFeeEnabled: enabled ? prev.deliveryFeeEnabled : false })) })}
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <label className="flex items-center justify-between rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm">
-                <span>Retrait boutique</span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(form.pickupAvailable)}
-                  onChange={(e) => setForm((prev) => ({ ...prev, pickupAvailable: e.target.checked }))}
-                  className="h-4 w-4 rounded border-gray-300 text-neutral-600 focus:ring-neutral-500"
-                />
-              </label>
-              <label className="flex items-center justify-between rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm">
-                <span>Livraison disponible</span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(form.deliveryAvailable)}
-                  onChange={(e) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      deliveryAvailable: e.target.checked,
-                      deliveryFeeEnabled: e.target.checked ? prev.deliveryFeeEnabled : false
-                    }))
-                  }
-                  className="h-4 w-4 rounded border-gray-300 text-neutral-600 focus:ring-neutral-500"
-                />
-              </label>
-            </div>
-            {form.deliveryAvailable && (
+            {form.deliveryAvailable && renderDisclosure("delivery", AdjustmentsHorizontalIcon, "Frais de livraison", form.deliveryFeeEnabled ? (form.deliveryFee ? formatPriceWithStoredSettings(Number(form.deliveryFee)) : "À définir") : "Désactivés",
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <label className="flex items-center justify-between rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm">
                   <span>Frais livraison actifs</span>
@@ -2953,20 +2885,49 @@ export default function ProductForm(props) {
           </div>
           </div>
         </div>
-        {/* Section Commercialisation */}
-        <div ref={(node) => { sectionRefs.current.commercialisation = node; }} className={sectionShellClass}>
-          {renderSectionHeader({
-            id: 'commercialisation',
-            icon: MegaphoneIcon,
-            title: 'Commercialisation',
-            subtitle: 'Outils de vente avancés — activez seulement ce dont vous avez besoin.',
-            optional: true
-          })}
+        <div className="pf-card pf-disclosures">
+          <div className="pf-advanced-heading"><h2 className="pf-group-heading">Réglages avancés</h2><small>Facultatifs</small></div>
+          {renderDisclosure("promo", TagIcon, "Promotions & exclusivité", Number(form.discount) > 0 ? `Remise de ${form.discount} %` : "Prix & offre en ligne", <div className="space-y-3">              <div className="space-y-2">
+                <label className="flex items-center space-x-2 text-sm font-medium text-gray-700">
+                  <TagIcon className="w-4 h-4 text-amber-500" />
+                  <span>Remise (%)</span>
+                </label>
+                <input
+                  type="number"
+                  className={inputClass}
+                  placeholder="Ex: 5"
+                  aria-label="Remise (%)" step="0.01" value={form.discount}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    if (value === '') {
+                      setForm((prev) => ({ ...prev, discount: '' }));
+                      return;
+                    }
+                    const numeric = Math.max(0, Math.min(99, Number(value)));
+                    setForm((prev) => ({ ...prev, discount: numeric }));
+                  }}
+                  min="0"
+                  max="99"
+                />
+                <p className="text-[11px] text-gray-500">
+                  Appliquée à chaque prix individuel sauf remise personnalisée. Maximum 99 %.
+                </p>
+              </div>
 
-          {(!isMobile || expandedSections.commercialisation) && (
-            <div className="space-y-4 pt-1">
+          {isBoutiqueOwner && (
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-orange-200 bg-orange-50 p-3 text-sm text-stone-900">
+              <input type="checkbox" checked={form.onlineExclusive === true}
+                onChange={(event) => setForm((prev) => ({ ...prev, onlineExclusive: event.target.checked }))}
+                className="mt-1 h-5 w-5 shrink-0 rounded border-orange-300 text-orange-700 focus:ring-orange-600" />
+              <span className="min-w-0">
+                <span className="block font-bold text-orange-900">Exclusivité HDMarket</span>
+                <span className="mt-1 block text-xs leading-relaxed">Activez uniquement si ce produit ou cette offre (prix ou lot) est réservé aux commandes sur HDMarket. Le client paie le prix affiché, sans code promo. Retrait et livraison restent configurés comme d’habitude.</span>
+              </span>
+            </label>
+          )}
 
-          <div className={`min-w-0 space-y-4 overflow-hidden rounded-2xl border p-4 transition-colors ${form.installmentEnabled ? 'border-[#FF5000]/40 bg-[#FFEDE3]' : 'border-gray-200 bg-white'}`}>
+</div>, Number(form.discount) > 0 || form.onlineExclusive ? "Actif" : null)}
+          {renderDisclosure("installment", CreditCardIcon, "Paiement en tranches", "Conditions de paiement", <div className={`min-w-0 space-y-4 overflow-hidden rounded-2xl border p-4 transition-colors ${form.installmentEnabled ? 'border-[#FF5000]/40 bg-[#FFEDE3]' : 'border-gray-200 bg-white'}`}>
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-start gap-3">
                 <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors ${form.installmentEnabled ? 'bg-[#FF5000] text-white' : 'bg-gray-100 text-gray-500'}`}>
@@ -3206,9 +3167,76 @@ export default function ProductForm(props) {
                 <span>{installmentError}</span>
               </p>
             )}
-          </div>
+          </div>, form.installmentEnabled ? "Actif" : "Non")}
+          {renderDisclosure("warranty", ShieldCheckIcon, "Garantie", "Durée et conditions", <div className={`${innerPanelClass} space-y-4`}>
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-neutral-700 shadow-sm ring-1 ring-gray-200">
+                  <ShieldCheckIcon className="h-4 w-4" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-gray-900">Garantie</p>
+                  <p className="text-xs text-gray-500">
+                    Confirmez si le produit est couvert après l'achat et indiquez la durée.
+                  </p>
+                </div>
+              </div>
+              {renderSwitchButton({
+                checked: Boolean(form.warrantyEnabled),
+                label: 'Activer la garantie',
+                onChange: (enabled) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    warrantyEnabled: enabled,
+                    warrantyPeriodValue: enabled ? prev.warrantyPeriodValue : '',
+                    warrantyPeriodUnit: prev.warrantyPeriodUnit || 'months'
+                  }))
+              })}
+            </div>
 
-          <div className={`min-w-0 space-y-4 overflow-hidden rounded-2xl border p-4 transition-colors ${form.wholesaleEnabled ? 'border-[#FF5000]/40 bg-[#FFEDE3]' : 'border-gray-200 bg-white'}`}>
+            {form.warrantyEnabled && (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_160px]">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-gray-700">Période après achat</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="120"
+                    value={form.warrantyPeriodValue}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, warrantyPeriodValue: e.target.value }))
+                    }
+                    className={inputClass}
+                    placeholder="Ex: 12"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-gray-700">Unité</label>
+                  <select
+                    value={form.warrantyPeriodUnit}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, warrantyPeriodUnit: e.target.value }))
+                    }
+                    className={inputClass}
+                  >
+                    <option value="days">Jours</option>
+                    <option value="months">Mois</option>
+                    <option value="years">Années</option>
+                  </select>
+                </div>
+                <p className="md:col-span-2 rounded-xl border border-neutral-200 bg-white px-3 py-2 text-xs text-gray-600">
+                  Cette garantie sera visible sur la fiche produit et sauvegardée dans la commande.
+                </p>
+              </div>
+            )}
+
+            {warrantyError && (
+              <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-600">
+                {warrantyError}
+              </p>
+            )}
+          </div>, form.warrantyEnabled ? "Actif" : "Non")}
+          {renderDisclosure("wholesale", CubeIcon, "Vente en gros & négociation", "Tarifs et prix à débattre", <div className="space-y-3"><div className={`min-w-0 space-y-4 overflow-hidden rounded-2xl border p-4 transition-colors ${form.wholesaleEnabled ? 'border-[#FF5000]/40 bg-[#FFEDE3]' : 'border-gray-200 bg-white'}`}>
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-start gap-3">
                 <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors ${form.wholesaleEnabled ? 'bg-[#FF5000] text-white' : 'bg-gray-100 text-gray-500'}`}>
@@ -3341,9 +3369,7 @@ export default function ProductForm(props) {
                 {wholesaleError}
               </p>
             )}
-          </div>
-
-          <div className={`min-w-0 overflow-hidden rounded-2xl border p-4 transition-colors ${form.quotationEnabled ? 'border-[#FF5000]/40 bg-[#FFEDE3]' : 'border-gray-200 bg-white'}`}>
+          </div><div className={`min-w-0 overflow-hidden rounded-2xl border p-4 transition-colors ${form.quotationEnabled ? 'border-[#FF5000]/40 bg-[#FFEDE3]' : 'border-gray-200 bg-white'}`}>
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-start gap-3">
                 <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${form.quotationEnabled ? 'bg-[#FF5000] text-white' : 'bg-gray-100 text-gray-500'}`}>
@@ -3362,22 +3388,8 @@ export default function ProductForm(props) {
                 onChange: (enabled) => setForm((previous) => ({ ...previous, quotationEnabled: enabled }))
               })}
             </div>
-          </div>
-                </div>
-          )}
-        </div>
-
-        <div ref={(node) => { sectionRefs.current.options = node; }} className={sectionShellClass}>
-          {renderSectionHeader({
-            id: 'options',
-            icon: CubeIcon,
-            title: 'Options & dimensions',
-            subtitle: 'Ajoutez seulement les options utiles à la commande.',
-            optional: true
-          })}
-
-          {(!isMobile || expandedSections.options) && (
-            <div className="space-y-4 pt-1">
+          </div></div>, form.wholesaleEnabled || form.quotationEnabled ? "Actif" : "Non")}
+          {renderDisclosure("options", PlusIcon, "Options & dimensions", "Couleurs, modèles, tailles", <div className="space-y-4 pt-1">
               <div className={`${innerPanelClass} space-y-4`}>
                 <div className="flex items-start justify-between gap-3">
                   <div>
@@ -3611,239 +3623,90 @@ export default function ProductForm(props) {
                   </div>
                 </div>
               </div>
-            </div>
-          )}
+            </div>)}
         </div>
-
         </div>
         <div className="pf-panel" hidden={activeStep !== 1}>
         {/* Section Images */}
         <div className={sectionShellClass}>
-          {renderSectionHeader({
-            id: 'images',
-            icon: CameraIcon,
-            title: 'Photos & variantes',
-            subtitle: 'La première photo sera la couverture de votre annonce.',
-            recommended: true
-          })}
-
-          {/* Image upload content - shown on desktop always, on mobile when expanded */}
-          {(!isMobile || expandedSections.images) && (
-            <div className="space-y-3 pt-1">
-              {/* ArrowUpTrayIcon d'images */}
-              <div className="space-y-3">
-                {totalImageCount < maxImagesLimit && (
-                  <div className="space-y-2">
-                    <label className="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl bg-orange-700 px-3 text-sm font-bold text-white focus-within:ring-2 focus-within:ring-orange-400 md:hidden">
-                      <CameraIcon className="h-5 w-5" /> Prendre une photo
-                      <input type="file" accept="image/*" capture="environment" className="sr-only"
-                        disabled={mediaOptimization.active} onChange={handleImageChange} />
-                    </label>
-                    <label className="pf-upload">
-                      <ArrowUpTrayIcon />
-                      <span><strong>Ajouter des photos</strong><small>JPG, PNG, WEBP · Jusqu’à {maxImagesLimit} photos</small></span>
-                      <input
-                        aria-label="Ajouter des photos" disabled={mediaOptimization.active}
-                        type="file"
-                        multiple
-                        onChange={handleImageChange}
-                        className="sr-only"
-                        accept={PRODUCT_IMAGE_ACCEPT}
-                      />
-                    </label>
-                    <p className="text-xs leading-5 text-stone-600">Photographiez le produit de face, en lumière naturelle. Retoucher permet de choisir entre Photo entière et Remplir le cadre.</p>
-                  </div>
-                )}
-                {imageError && (
-                  <p className="text-xs text-red-500">{imageError}</p>
-                )}
-                {mediaOptimization.active && (
-                  <p className="rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs font-semibold text-neutral-700">
-                    Optimisation des photos en cours...
-                  </p>
-                )}
-                {!mediaOptimization.active && mediaOptimization.optimizedCount > 0 && (
-                  <p className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-xs font-semibold text-orange-700">
-                    {mediaOptimization.optimizedCount} photo(s) optimisée(s), {formatFileSize(mediaOptimization.savedBytes)} économisés.
-                  </p>
-                )}
-
-                {isMobile && !isEditing && totalImageCount > 0 && !form.title?.trim() && (
-                  <button type="button" onClick={() => goToStep(0)}
-                    className="min-h-11 w-full rounded-xl bg-stone-900 px-3 text-sm font-bold text-white">
-                    Décrire mon produit
-                  </button>
-                )}
-                {existingImages.length + imagePreviews.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2">
-                    <span className="shrink-0 text-xs font-semibold text-gray-600">Nom du choix</span>
-                    <input
-                      type="text"
-                      value={imageVariantName}
-                      onChange={(e) => setImageVariantName(e.target.value)}
-                      className="min-w-[120px] flex-1 rounded-lg border border-gray-200 px-2 py-1.5 text-xs focus:border-[#FF5000] focus:outline-none"
-                      placeholder="Ex: Couleur, Modèle, Dimension"
-                    />
-                    <span className="w-full text-[11px] text-gray-500 sm:w-auto">
-                      Renseignez l'option et son prix sous chaque photo — l'acheteur choisira par photo.
-                    </span>
-                  </div>
-                )}
-
-                {totalImageCount > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-xs text-gray-500">
-                      {totalImageCount > 1
-                        ? 'La première photo devient la photo principale. Utilisez les flèches pour réorganiser les photos, quel que soit l’ordre d’ajout.'
-                        : 'Cette photo sera utilisée comme photo principale.'}
-                    </p>
-                    <div className="pf-photo-grid">
-                      {orderedStudioImages.map((image, displayIndex) => {
-                        const combinedIndex =
-                          Array.isArray(displayOrder) && displayOrder.length === totalImageCount
-                            ? displayOrder[displayIndex]
-                            : displayIndex;
-                        const isExisting = combinedIndex < existingImages.length;
-                        const localIndex = isExisting
-                          ? combinedIndex
-                          : combinedIndex - existingImages.length;
-                        const previewItem = isExisting ? null : files[localIndex];
-                        return (
-                          <div key={`${isExisting ? 'existing' : 'new'}-${localIndex}`} className="group rounded-lg border-2 border-gray-200 overflow-hidden bg-gray-100">
-                            <div className="relative">
-                              <img
-                                src={isExisting ? imageReplacements[localIndex]?.url || thumbImageUrl(image.url) : image.url}
-                                alt={`Photo ${displayIndex + 1}`}
-                                className="w-full h-auto object-contain"
-                              />
-                              <div className="absolute left-1 top-1 flex flex-wrap gap-1">
-                                {displayIndex === 0 && totalImageCount > 1 && (
-                                  <span className="bg-[#FF5000] text-white text-[10px] px-2 py-0.5 rounded font-black">
-                                    Principale
-                                  </span>
-                                )}
-                                {isExisting && imageReplacements[localIndex] && (
-                                  <span className="bg-orange-600 text-white text-[10px] px-2 py-0.5 rounded font-black">
-                                    Studio appliqué
-                                  </span>
-                                )}
-                                {!isExisting && previewItem?.cropped && (
-                                  <span className="bg-orange-500 text-white text-[10px] px-2 py-0.5 rounded font-semibold">
-                                    Recadré
-                                  </span>
-                                )}
-                                {!isExisting && previewItem?.leftAsIs && (
-                                  <span className="bg-slate-500 text-white text-[10px] px-2 py-0.5 rounded font-semibold">
-                                    Tel quel
-                                  </span>
-                                )}
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => (isExisting ? removeExistingImage(localIndex) : removeImage(localIndex))}
-                                className="absolute top-2 right-2 h-9 w-9 rounded-full bg-white shadow flex items-center justify-center text-red-600 transition-colors hover:bg-red-50"
-                                aria-label="Supprimer l'image"
-                              >
-                                <XMarkIcon className="h-3 w-3" />
-                              </button>
-                              <div className="absolute bottom-1 left-1 flex gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => moveImage(combinedIndex, -1)}
-                                  disabled={displayIndex === 0}
-                                  aria-label="Déplacer la photo vers la gauche"
-                                  title="Déplacer à gauche"
-                                  className="flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white shadow backdrop-blur-sm transition hover:bg-black/80 disabled:cursor-default disabled:opacity-30"
-                                >
-                                  <ChevronLeftIcon className="h-4 w-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => moveImage(combinedIndex, 1)}
-                                  disabled={displayIndex === totalImageCount - 1}
-                                  aria-label="Déplacer la photo vers la droite"
-                                  title="Déplacer à droite"
-                                  className="flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white shadow backdrop-blur-sm transition hover:bg-black/80 disabled:cursor-default disabled:opacity-30"
-                                >
-                                  <ChevronRightIcon className="h-4 w-4" />
-                                </button>
-                              </div>
-                            </div>
-                            <div className="border-t border-gray-200 bg-white p-2 flex flex-wrap gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => setStudioImageIndex(combinedIndex)}
-                                className="inline-flex min-h-10 flex-1 items-center justify-center gap-1 rounded-xl bg-neutral-950 px-2.5 text-xs font-black text-white transition hover:bg-neutral-800"
-                                aria-label="Modifier cette image dans le Studio"
-                                title="Retoucher la photo"
-                              >
-                                <AdjustmentsHorizontalIcon className="w-3.5 h-3.5" />
-                                Retoucher
-                              </button>
-                              <button type="button" onClick={() => setCompleteStudioIndex(combinedIndex)}
-                                className="inline-flex min-h-10 flex-1 items-center justify-center gap-1 rounded-xl bg-[#e85d00] px-2.5 text-xs font-black text-white hover:bg-orange-700"
-                                aria-label="Ouvrir le studio photo complet">
-                                Studio complet
-                              </button>
-                              {!isExisting && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleLeaveAsIs(localIndex)}
-                                  disabled={Boolean(previewItem?.leftAsIs)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:cursor-default disabled:opacity-60 transition-colors"
-                                  aria-label="Laisser cette image telle quelle"
-                                  title="Laisser tel quel"
-                                >
-                                  <EyeIcon className="w-3.5 h-3.5" />
-                                  Laisser tel quel
-                                </button>
-                              )}
-                            </div>
-                            {renderImageVariantFields(combinedIndex)}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-              </div>
-            </div>
-          )}
-        </div>
-
-        {isMobile && !isEditing && (form.deliveryAvailable || form.pickupAvailable) && (
-          <div className={sectionShellClass}>
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-bold">Options de vente</h3>
-                <p className="text-sm text-gray-600">
-                  {[
-                    form.deliveryAvailable && 'Livraison',
-                    form.pickupAvailable && 'Retrait boutique'
-                  ].filter(Boolean).join(' · ')}
-                </p>
-              </div>
-              <button type="button" className="no-ui-btn pf-secondary"
-                disabled={loading || mediaOptimization.active || isCompressingVideo}
-                onClick={() => goToStep(2)}>Modifier</button>
-            </div>
-            <button type="button" className="no-ui-btn pf-primary mt-3 w-full"
-              disabled={loading || mediaOptimization.active || isCompressingVideo}
-              onClick={() => goToStep(3)}>
-              Vérifier directement l’annonce
-            </button>
+          <div className="pf-gallery-heading"><h2>{totalImageCount} photo{totalImageCount !== 1 ? 's' : ''} sur {maxImagesLimit}</h2>
+            {totalImageCount > 1 && <button type="button" className="no-ui-btn pf-text-action" aria-pressed={reorderPhotos} onClick={() => setReorderPhotos(v => !v)}>{reorderPhotos ? 'Terminer' : 'Réorganiser'}</button>}
           </div>
-        )}
-
-        {canUploadVideo || (isEditing && Boolean(existingVideoUrl)) ? (
-          <div className={sectionShellClass}>
-            {renderSectionHeader({
-              icon: VideoCameraIcon,
-              collapsible: false,
-              title: 'Vidéo de présentation',
-              subtitle: `Ajoutez une courte vidéo (MP4, MOV, WEBM). Taille maximale ${MAX_VIDEO_SIZE_MB} Mo.`
+          {fieldErrors.images && <p role="alert" className="text-sm font-semibold text-red-600">Ajoutez au moins une photo avant de publier.</p>}
+          <p className="pf-help">{reorderPhotos ? 'Glissez une photo ou utilisez les flèches pour changer son ordre.' : 'La première photo est la couverture. Touchez une photo pour la modifier.'}</p>
+          <div className="pf-photo-grid">
+            {orderedStudioImages.map((image, displayIndex) => {
+              const combinedIndex = isValidPermutation(displayOrder, totalImageCount) ? displayOrder[displayIndex] : displayIndex;
+              const entry = imageVariants[combinedIndex] || {};
+              const isSelected = selectedPhoto === combinedIndex;
+              return <div key={combinedIndex} data-photo-index={combinedIndex} className={`pf-gallery-tile ${isSelected ? 'is-selected' : ''}`}>
+                <button type="button" className="no-ui-btn pf-gallery-image" aria-label={`Modifier la photo ${displayIndex + 1}`}
+                  aria-pressed={isSelected} onClick={() => { setSelectedPhoto(combinedIndex); setReorderPhotos(false); }}>
+                  <img src={image.url} alt={entry.label || `Photo ${displayIndex + 1}`} />
+                  {displayIndex === 0 && <span className="pf-cover-label">Couverture</span>}
+                  {displayIndex > 0 && entry.label && <span className="pf-cover-label is-secondary">{entry.label}</span>}
+                </button>
+                {reorderPhotos ? <div className="pf-reorder-controls">
+                  <button type="button" className="no-ui-btn" aria-label="Déplacer la photo vers la gauche" disabled={displayIndex === 0} onClick={() => moveImage(combinedIndex, -1)}><ChevronLeftIcon /></button>
+                  <button type="button" className="no-ui-btn pf-grip" aria-label={`Glisser la photo ${displayIndex+1}`}
+                    onPointerDown={e => { dragPhotoRef.current = combinedIndex; e.currentTarget.setPointerCapture(e.pointerId); }}
+                    onPointerCancel={() => { dragPhotoRef.current = null; }}
+                    onPointerUp={e => {
+                      const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-photo-index]');
+                      const from = dragPhotoRef.current; dragPhotoRef.current = null;
+                      if (from == null || !target) return;
+                      const to = Number(target.dataset.photoIndex);
+                      setDisplayOrder(previous => {
+                        const order = isValidPermutation(previous, totalImageCount) ? [...previous] : Array.from({length:totalImageCount}, (_, i) => i);
+                        const source = order.indexOf(from), destination = order.indexOf(to);
+                        if (source < 0 || destination < 0 || source === destination) return previous;
+                        order.splice(source,1); order.splice(destination,0,from); return order;
+                      });
+                    }}><ArrowsUpDownIcon /></button>
+                  <button type="button" className="no-ui-btn" aria-label="Déplacer la photo vers la droite" disabled={displayIndex === totalImageCount-1} onClick={() => moveImage(combinedIndex, 1)}><ChevronRightIcon /></button>
+                </div> : <button type="button" className="no-ui-btn pf-photo-edit" aria-label={`Options de la photo ${displayIndex+1}`} onClick={() => setSelectedPhoto(combinedIndex)}><AdjustmentsHorizontalIcon /></button>}
+              </div>;
             })}
+            {totalImageCount < maxImagesLimit && <label className="pf-upload pf-gallery-add">
+              <PlusIcon /><strong>Ajouter des photos</strong><small>Galerie · {maxImagesLimit} maximum</small>
+              <input aria-label="Ajouter des photos" type="file" multiple onChange={handleImageChange} className="sr-only" accept={PRODUCT_IMAGE_ACCEPT} disabled={mediaOptimization.active} />
+            </label>}
+          </div>
+          {totalImageCount < maxImagesLimit && isMobile && <label className="pf-camera-action"><CameraIcon /> Prendre une photo
+            <input aria-label="Prendre une photo" type="file" accept="image/*" capture="environment" className="sr-only" disabled={mediaOptimization.active} onChange={handleImageChange} />
+          </label>}
+          {imageError && <p role="alert" className="text-xs text-red-600">{imageError}</p>}
+          {mediaOptimization.active && <p role="status" className="pf-help">Optimisation des photos en cours…</p>}
+          {!mediaOptimization.active && mediaOptimization.optimizedCount > 0 && <p className="pf-help">{mediaOptimization.optimizedCount} photo(s) optimisée(s), {formatFileSize(mediaOptimization.savedBytes)} économisés.</p>}
+          {totalImageCount > 0 && <button type="button" className="no-ui-btn pf-photo-tools" onClick={() => setSelectedPhoto(orderedStudioImages.length ? (isValidPermutation(displayOrder,totalImageCount) ? displayOrder[0] : 0) : null)}>
+            <AdjustmentsHorizontalIcon /><span><strong>Modifier les photos</strong><small>Studio, variantes, prix et stock</small></span><ChevronRightIcon />
+          </button>}
+        </div>
+        {selectedPhoto !== null && selectedPhoto < totalImageCount && (() => {
+          const index = selectedPhoto;
+          const isExisting = index < existingImages.length;
+          const localIndex = isExisting ? index : index - existingImages.length;
+          const displayIndex = isValidPermutation(displayOrder,totalImageCount) ? displayOrder.indexOf(index) : index;
+          return <BaseModal isOpen onClose={() => setSelectedPhoto(null)} ariaLabel="Options de la photo" size="md" mobileSheet swipeToDismiss>
+            <div className="pf-workspace pf-photo-dialog">
+              <div className="pf-dialog-heading"><div><h2>Photo {displayIndex+1}</h2><p>{displayIndex===0 ? 'Couverture de l’annonce' : 'Retouche et options de vente'}</p></div><button type="button" className="no-ui-btn pf-icon-button" aria-label="Fermer les options photo" onClick={() => setSelectedPhoto(null)}><XMarkIcon /></button></div>
+              <img className="pf-photo-detail-image" src={studioImages[index]?.url} alt={`Photo ${displayIndex+1}`} />
+              <div className="pf-photo-dialog-actions">
+                <button type="button" className="no-ui-btn pf-secondary" onClick={() => { setSelectedPhoto(null); setStudioImageIndex(index); }}>Retoucher</button>
+                <button type="button" className="no-ui-btn pf-primary" onClick={() => { setSelectedPhoto(null); setCompleteStudioIndex(index); }}>Studio complet</button>
+                {displayIndex>0 && <button type="button" className="no-ui-btn pf-secondary" onClick={() => { setDisplayOrder(prev => [index,...(isValidPermutation(prev,totalImageCount)?prev:Array.from({length:totalImageCount},(_,i)=>i)).filter(i=>i!==index)]); }}>Choisir comme couverture</button>}
+                {!isExisting && <button type="button" className="no-ui-btn pf-secondary" disabled={Boolean(files[localIndex]?.leftAsIs)} onClick={() => handleLeaveAsIs(localIndex)}>Laisser tel quel</button>}
+                <button type="button" className="no-ui-btn pf-secondary pf-danger" aria-label="Supprimer l'image" onClick={() => { setSelectedPhoto(null); if(isExisting) removeExistingImage(localIndex); else removeImage(localIndex); }}><TrashIcon /> Supprimer</button>
+              </div>
+              <label className="pf-option-name"><span>Nom du choix (ex. couleur, modèle)</span><input className={inputClass} value={imageVariantName} onChange={e=>setImageVariantName(e.target.value)} /></label>
+              {renderImageVariantFields(index)}
+              <button type="button" className="no-ui-btn pf-primary w-full" onClick={()=>setSelectedPhoto(null)}>Terminer</button>
+            </div>
+          </BaseModal>;
+        })()}
+        {canUploadVideo || (isEditing && Boolean(existingVideoUrl)) ? (
+          <div className="pf-card pf-disclosures">
+            {renderDisclosure("video", VideoCameraIcon, "Ajouter une vidéo", videoFile || existingVideoUrl && !removeExistingVideo ? "Vidéo sélectionnée" : `Facultatif · ${MAX_VIDEO_SIZE_MB} Mo max.`, <div className="space-y-3">
             {canUploadVideo ? (
               <input
                 id="product-form-video-input"
@@ -3953,7 +3816,7 @@ export default function ProductForm(props) {
                     <span className="text-[10px] text-neutral-500 font-medium">Progression</span>
                   </div>
                 </div>
-                
+
                 {/* Main Progress Bar */}
                 <div className="space-y-1">
                   <div className="w-full rounded-full bg-gray-200 h-3 overflow-hidden shadow-inner">
@@ -3965,7 +3828,7 @@ export default function ProductForm(props) {
                       <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent animate-pulse"></div>
                     </div>
                   </div>
-                  
+
                   {/* Progress indicators */}
                   <div className="flex items-center justify-between text-[10px] text-gray-600">
                     <span>0%</span>
@@ -3973,7 +3836,7 @@ export default function ProductForm(props) {
                     <span>100%</span>
                   </div>
                 </div>
-                
+
                 {/* Additional info */}
                 <div className="flex items-center gap-2 pt-2 border-t border-neutral-200">
                   <div className="flex-1">
@@ -3992,7 +3855,7 @@ export default function ProductForm(props) {
                 </div>
               </div>
             )}
-            
+
             {videoFile && !isCompressingVideo && (
               <div className="space-y-2">
                 <div className="relative rounded-xl overflow-hidden bg-black border border-gray-200">
@@ -4055,13 +3918,13 @@ export default function ProductForm(props) {
                 )}
               </div>
             )}
-            
+
             {videoError && (
               <div className="px-3 py-2 rounded-xl border border-red-200 bg-red-50">
                 <p className="text-xs text-red-600">{videoError}</p>
               </div>
             )}
-            
+
             {isUploadingVideo && (
               <div className="mt-2 space-y-1">
                 <div className="flex items-center justify-between text-xs text-gray-600">
@@ -4076,6 +3939,7 @@ export default function ProductForm(props) {
                 </div>
               </div>
             )}
+            </div>)}
           </div>
         ) : (
           <div className="rounded-2xl border border-dashed border-neutral-200 bg-white p-4 text-sm text-gray-500 shadow-sm">
@@ -4090,13 +3954,8 @@ export default function ProductForm(props) {
           </div>
         )}
 
-        <div className={sectionShellClass}>
-          {renderSectionHeader({
-            icon: VideoCameraIcon,
-            collapsible: false,
-            title: 'Vidéo Facebook / TikTok',
-            subtitle: 'Collez le lien d’une vidéo Facebook ou TikTok. Elle sera intégrée et lisible sur la page du produit.'
-          })}
+        <div className="pf-card pf-disclosures">
+          {renderDisclosure("social", VideoCameraIcon, "Vidéo Facebook / TikTok", form.socialVideoUrl ? "Lien renseigné" : "Facultatif · lien de présentation", <div>
           <input
             type="url"
             inputMode="url"
@@ -4110,16 +3969,12 @@ export default function ProductForm(props) {
               Lien non reconnu. Utilisez un lien Facebook ou TikTok valide.
             </p>
           )}
+          </div>)}
         </div>
 
         {canUploadPdf && (
-          <div className={sectionShellClass}>
-            {renderSectionHeader({
-              icon: DocumentTextIcon,
-              collapsible: false,
-              title: 'Fiche produit (PDF)',
-              subtitle: `Générez-la automatiquement à partir de ce formulaire, ou uploadez la vôtre. Taille maximale ${MAX_PDF_SIZE_MB} Mo.`
-            })}
+          <div className="pf-card pf-disclosures">
+            {renderDisclosure("pdf", DocumentTextIcon, "Catalogue PDF", pdfFile || existingPdf && !removePdf ? "PDF sélectionné" : `Facultatif · ${MAX_PDF_SIZE_MB} Mo max.`, <div className="space-y-3">
             <button
               type="button"
               onClick={handleGeneratePdf}
@@ -4198,42 +4053,39 @@ export default function ProductForm(props) {
               </div>
             )}
             {pdfError && <p className="text-xs text-red-500">{pdfError}</p>}
+            </div>)}
           </div>
         )}
 
         </div>
         <div className="pf-panel" hidden={activeStep !== 3}>
-        <div className="pf-review-note">Votre annonce est presque prête. Relisez les informations et consultez les frais ci-dessous avant de confirmer.</div>
+        <div className="pf-card pf-review-preview">
+          <div className="pf-review-preview-main">
+            {orderedStudioImages[0]?.url ? <img src={orderedStudioImages[0].url} alt="Couverture de l’annonce" /> : <div className="pf-review-placeholder"><CameraIcon /></div>}
+            <div>{form.onlineExclusive && <span className="pf-review-exclusive">Exclusivité HDMarket</span>}
+              <h3>{form.title || "Titre à compléter"}</h3>
+              <strong>{formatPriceWithStoredSettings(getEffectiveBaseListingPrice())}</strong>
+              {Number(form.discount)>0 && <s>{formatPriceWithStoredSettings(Number(form.price)||0)}</s>}
+            </div>
+          </div>
+          <button type="button" className="no-ui-btn pf-photo-tools" onClick={()=>setShowPreview(true)}><EyeIcon /><strong>Voir comme un acheteur</strong></button>
+        </div>
         <div className={sectionShellClass}>
-          {renderSectionHeader({ icon: DocumentTextIcon, title: 'Votre annonce en bref' })}
+          <h2 className="pf-group-heading">Résumé de l’annonce</h2>
           <dl className="pf-review-details">
-            <div><dt>Produit</dt><dd>{form.title || 'Titre à compléter'}</dd><button type="button" onClick={() => goToStep(0)}>Modifier</button></div>
-            <div><dt>Prix de vente</dt><dd>{formatPriceWithStoredSettings(getEffectiveBaseListingPrice())}</dd><button type="button" onClick={() => goToStep(0)}>Modifier</button></div>
-            <div><dt>Catégorie</dt><dd>{getCategoryMeta(form.category)?.label || 'À compléter'}</dd></div>
+            <div><dt>Catégorie</dt><dd>{getCategoryMeta(form.category)?.label || 'À compléter'}</dd><button type="button" onClick={()=>goToStep(0)}>Modifier</button></div>
             <div><dt>Photos</dt><dd>{existingImages.length + files.length} photo(s)</dd><button type="button" onClick={() => goToStep(1)}>Modifier</button></div>
             <div><dt>Réception</dt><dd>{[form.deliveryAvailable && 'Livraison', form.pickupAvailable && 'Retrait boutique'].filter(Boolean).join(' · ') || 'À compléter'}</dd><button type="button" onClick={() => goToStep(2)}>Modifier</button></div>
           </dl>
-          <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-gray-600">{form.description}</p>
+          <details className="pf-review-description"><summary>Description et informations du produit</summary>
+            <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-gray-600">{form.description || 'À compléter'}</p>
+            <button type="button" className="no-ui-btn pf-text-action" onClick={()=>goToStep(0)}>Modifier les informations</button>
+          </details>
         </div>
-        <div className={sectionShellClass}>
-            {renderSectionHeader({
-              icon: ShieldCheckIcon,
-              collapsible: false,
-              accent: 'amber',
-              title: "Vérification de l'annonce",
-              subtitle: isEditing
-                ? 'Consultez le statut prévu avant d’enregistrer.'
-                : 'Résumé des frais et du statut avant publication.'
-            })}
-
-            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
-              <div className="flex items-start space-x-3">
-                <ExclamationCircleIcon className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
-                <div className="space-y-3 flex-1">
-                  <h3 className="text-sm font-black text-amber-900">
-                    {isEditing ? 'Impact de cette modification' : 'Commission de publication'}
-                  </h3>
-                  {isEditing ? (
+        <div className={`pf-card pf-fee-card ${hasConfiguredRate && (isEditing ? additionalListingFeePreview : listingFeeRequiredPreview) === 0 ? 'is-free' : ''}`}>
+            <div className="space-y-3">
+                  {isEditing && <h2 className="pf-group-heading">Impact de cette modification</h2>}
+                  {!hasConfiguredRate ? <p className="pf-review-note">Les frais seront confirmés par le serveur. Tarif momentanément indisponible.</p> : isEditing ? (
                     <div className="space-y-2 text-sm text-amber-800">
                       <div className="grid grid-cols-2 gap-2 rounded-xl border border-amber-200 bg-white p-3">
                         <div>
@@ -4259,18 +4111,19 @@ export default function ProductForm(props) {
                           : 'border-orange-200 bg-orange-50 text-orange-800'
                       }`}>
                         {returnsToApprovedPrice
-                          ? 'Aucun paiement supplémentaire : ce prix correspond au prix approuvé et l’annonce retrouvera le statut approuvé.'
+                          ? 'Aucun paiement supplémentaire estimé : le prix correspond au prix approuvé. Le serveur confirme le statut.'
                           : additionalListingFeePreview > 0
-                            ? `Après enregistrement : paiement complémentaire requis (${formatPriceWithStoredSettings(additionalListingFeePreview)}). L’ancien prix reste visible jusqu’au paiement.`
-                            : 'Aucun paiement supplémentaire : l’annonce restera ou redeviendra approuvée après enregistrement.'}
+                            ? `Après enregistrement : paiement complémentaire requis (${formatPriceWithStoredSettings(additionalListingFeePreview)}). L’ancien prix reste visible jusqu’au paiement. Montant confirmé par le serveur.`
+                            : 'Aucun paiement supplémentaire estimé. Le serveur confirme le statut après enregistrement.'}
                       </div>
                     </div>
                   ) : (
-                    <p className="text-sm text-amber-800">
-                      Pour valider votre annonce, payez <span className="font-black">{formatPriceWithStoredSettings(listingFeeRequiredPreview)}</span> ({commissionRateLabel}% du prix de référence).
-                    </p>
+                    <div className={`pf-fee-total ${listingFeeRequiredPreview === 0 ? 'is-free' : ''}`}>
+                      <span>Frais de publication estimés</span><strong>{formatPriceWithStoredSettings(listingFeeRequiredPreview)}</strong>
+                      <small>{listingFeeRequiredPreview === 0 ? 'Aucun frais estimé. Le serveur confirme le montant et le statut.' : `${commissionRateLabel}% du prix de référence · montant confirmé par le serveur.`}</small>
+                    </div>
                   )}
-                  <div className="rounded-xl border border-amber-200 bg-white px-3 py-2.5">
+                  <details className="pf-fee-detail"><summary>Détails du calcul et du statut</summary><div className="space-y-3 pt-2">                  <div className="rounded-xl border border-amber-200 bg-white px-3 py-2.5">
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-xs font-semibold text-gray-600">Prix retenu pour le calcul</span>
                       <span className="text-sm font-black text-gray-950">
@@ -4293,41 +4146,41 @@ export default function ProductForm(props) {
                     <CheckCircleIcon className="w-4 h-4" />
                     <span>Le règlement est sécurisé par PawaPay et confirmé automatiquement.</span>
                   </div>
-                </div>
-              </div>
+                  </div></details>
             </div>
         </div>
 
-        {/* Preview Section */}
-        {(form.title || imagePreviews.length > 0 || existingImages.length > 0) && (
-          <div className={sectionShellClass}>
-            <div className="flex items-center justify-between">
+
+        </div>
+        {validationSummary.length > 0 && (
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-4" role="alert" aria-live="assertive">
+            <div className="flex items-start gap-3">
+              <ExclamationCircleIcon className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
               <div>
-                <h2 className="text-lg font-semibold text-gray-900">Aperçu</h2>
-                <p className="text-sm text-gray-500">Contrôlez le rendu avant publication.</p>
+                <p className="text-sm font-black text-red-900">
+                  {validationSummary.length} champ{validationSummary.length > 1 ? 's' : ''} à compléter
+                </p>
+                <ul className="mt-1 list-disc pl-4 text-xs font-semibold text-red-700">
+                  {validationSummary.map((field) => <li key={field.name}>{field.label}</li>)}
+                </ul>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowPreview(!showPreview)}
-                className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-neutral-600 hover:text-neutral-700 hover:bg-neutral-50 rounded-lg transition-colors"
-              >
-                {showPreview ? (
-                  <>
-                    <ArrowsPointingInIcon className="w-4 h-4" />
-                    <span>Masquer</span>
-                  </>
-                ) : (
-                  <>
-                    <ArrowsPointingOutIcon className="w-4 h-4" />
-                    <span>Afficher</span>
-                  </>
-                )}
-              </button>
             </div>
-            
-            {showPreview && (
-              <div className="rounded-2xl border border-neutral-200 bg-neutral-50 p-4">
-                <div className="max-w-sm mx-auto">
+          </div>
+        )}
+
+        <ProductFormActions activeStep={activeStep} onStep={goToStep} onContinue={continueStep}
+          loading={loading} processing={mediaOptimization.active || isCompressingVideo} isEditing={isEditing}
+          submitLabel={submitLabel} onCancel={onCancel ? closeComposer : undefined} />
+      </form>
+      <ProductFormSummary form={form} image={orderedStudioImages[0]?.url} photoCount={existingImages.length + files.length}
+        requiredFields={requiredFields} fee={hasConfiguredRate ? (isEditing ? additionalListingFeePreview : listingFeeRequiredPreview) : null}
+        isEditing={isEditing} onStep={goToStep} />
+      </div>
+
+      <BaseModal isOpen={showPreview} onClose={()=>setShowPreview(false)} size="md" mobileSheet swipeToDismiss ariaLabel="Aperçu de l’annonce">
+        <div className="pf-workspace pf-preview-dialog">
+          <div className="pf-dialog-heading"><div><h2>Aperçu de l’annonce</h2><p>Votre annonce côté acheteur</p></div><button type="button" className="no-ui-btn pf-icon-button" aria-label="Fermer l’aperçu" onClick={()=>setShowPreview(false)}><XMarkIcon /></button></div>
+          <div className="mx-auto max-w-sm pointer-events-none" inert="">
                   <ProductCard
                     p={{
                       _id: 'preview',
@@ -4344,6 +4197,11 @@ export default function ProductForm(props) {
                       category: form.category || '',
                       condition: form.condition || 'new',
                       discount: form.discount || 0,
+                      onlineExclusive: form.onlineExclusive === true,
+                      deliveryAvailable: Boolean(form.deliveryAvailable),
+                      pickupAvailable: Boolean(form.pickupAvailable),
+                      deliveryFeeEnabled: Boolean(form.deliveryFeeEnabled),
+                      deliveryFee: Number(form.deliveryFee) || 0,
                       attributes: normalizeProductAttributes([
                         ...(buildImageVariantAttribute() ? [buildImageVariantAttribute()] : []),
                         ...(Array.isArray(form.attributes) ? form.attributes : [])
@@ -4370,37 +4228,9 @@ export default function ProductForm(props) {
                     disableProductNavigation
                     enableImageCarousel
                   />
-                </div>
-              </div>
-            )}
           </div>
-        )}
-
         </div>
-        {validationSummary.length > 0 && (
-          <div className="rounded-2xl border border-red-200 bg-red-50 p-4" role="alert" aria-live="assertive">
-            <div className="flex items-start gap-3">
-              <ExclamationCircleIcon className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
-              <div>
-                <p className="text-sm font-black text-red-900">
-                  {validationSummary.length} champ{validationSummary.length > 1 ? 's' : ''} à compléter
-                </p>
-                <ul className="mt-1 list-disc pl-4 text-xs font-semibold text-red-700">
-                  {validationSummary.map((field) => <li key={field.name}>{field.label}</li>)}
-                </ul>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <ProductFormActions activeStep={activeStep} onStep={goToStep} onContinue={continueStep}
-          loading={loading} processing={mediaOptimization.active || isCompressingVideo} isEditing={isEditing}
-          submitLabel={submitLabel} onCancel={onCancel} />
-      </form>
-      <ProductFormSummary form={form} image={orderedStudioImages[0]?.url} photoCount={existingImages.length + files.length}
-        requiredFields={requiredFields} fee={isEditing ? additionalListingFeePreview : listingFeeRequiredPreview}
-        isEditing={isEditing} onStep={goToStep} />
-      </div>
+      </BaseModal>
 
       {/* ── CROP MODAL (new system: fixed frame, image pans/zooms) ── */}
       {croppingImage && (() => {
