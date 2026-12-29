@@ -1642,7 +1642,6 @@ export default function Profile() {
         close: entry.closed ? '' : entry.close || ''
       }));
       payload.append('name', capitalizeName(form.name));
-      payload.append('email', form.email);
       payload.append(
         'profileImage',
         profileImagePreview && !profileImageFile ? profileImagePreview : ''

@@ -1138,6 +1138,11 @@ export const getProductViews = asyncHandler(async (req, res) => {
   );
 });
 
+const emailLocked = res => res.status(409).json({
+  code: 'ACCOUNT_EMAIL_LOCKED',
+  message: 'L’adresse e-mail associée à ce compte ne peut pas être modifiée.'
+});
+
 export const updateProfile = asyncHandler(async (req, res) => {
   const user = await User.findById(req.user.id);
   if (!user) return res.status(404).json({ message: 'Utilisateur introuvable' });
@@ -1164,22 +1169,10 @@ export const updateProfile = asyncHandler(async (req, res) => {
   } = req.body;
   const hasShopHoursField = Object.prototype.hasOwnProperty.call(req.body, 'shopHours');
 
-  const normalizedEmail =
-    typeof email === 'string'
-      ? email.trim().toLowerCase()
-      : email !== null && email !== undefined
-      ? String(email).trim().toLowerCase()
-      : '';
-  const currentEmail = String(user.email || '').trim().toLowerCase();
-  if (normalizedEmail && normalizedEmail !== currentEmail) {
-    const exists = await User.findOne({ email: normalizedEmail });
-    if (exists && exists._id.toString() !== user._id.toString()) {
-      return res.status(400).json({ message: 'Email déjà utilisé' });
-    }
-    user.email = normalizedEmail;
-    // Any email change (including via this generic form) must be reverified —
-    // the dedicated Profile "Add Email" flow is what actually confirms it.
-    user.emailVerified = false;
+  // Older clients include the current address with unrelated profile edits.
+  if (email !== undefined && String(email ?? '').trim().toLowerCase() !== String(user.email || '').trim().toLowerCase()) {
+    if (user.email) return emailLocked(res);
+    return res.status(400).json({ message: 'Ajoutez votre adresse dans la section E-mail du profil.' });
   }
 
   if (typeof phone !== 'undefined') {
@@ -1794,21 +1787,29 @@ export const addProfileEmail = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: 'Adresse email invalide.' });
   }
 
-  const user = await User.findById(req.user.id);
+  let user = await User.findById(req.user.id);
   if (!user) return res.status(404).json({ message: 'Utilisateur introuvable.' });
 
-  const exists = await User.findOne({ email: rawEmail });
-  if (exists && String(exists._id) !== String(user._id)) {
-    return res.status(400).json({ message: 'Cette adresse email est déjà utilisée.' });
+  if (user.email) {
+    if (user.email.trim().toLowerCase() !== rawEmail) return emailLocked(res);
+    if (user.emailVerified) {
+      return res.json({ user: sanitizeUser(user), verificationSent: false, message: 'Adresse déjà vérifiée.' });
+    }
+  } else {
+    // Match only an empty address at write time, even across concurrent sessions.
+    try {
+      user = await User.findOneAndUpdate(
+        { _id: user._id, email: { $in: [null, ''] } },
+        { $set: { email: rawEmail, emailVerified: false } },
+        { new: true, runValidators: true }
+      );
+    } catch (err) {
+      if (err.code !== 11000) throw err;
+      return res.status(409).json({ message: 'Cette adresse email est déjà utilisée.' });
+    }
+    if (!user) return emailLocked(res);
+    await invalidateUserCache(user._id, ['users']);
   }
-
-  if (user.email === rawEmail && user.emailVerified) {
-    return res.json({ user: sanitizeUser(user), verificationSent: false, message: 'Adresse déjà vérifiée.' });
-  }
-  user.email = rawEmail;
-  user.emailVerified = false;
-  await user.save();
-  await invalidateUserCache(user._id, ['users']);
 
   let verificationSent = false;
   if (isEmailConfigured()) {

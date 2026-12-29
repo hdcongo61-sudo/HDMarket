@@ -129,9 +129,9 @@ export default function ProfileEmailSection({ user, onUserUpdated, sectionId = '
         <h2 className="text-[15px] font-black text-gray-900 dark:text-white">Email</h2>
       </div>
 
-      {hasEmail && !showForm ? (
+      {hasEmail ? (
         <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-gray-100 bg-gray-50 px-3.5 py-3 dark:border-neutral-800 dark:bg-neutral-900">
-          <span className="min-w-0 truncate text-sm font-semibold text-gray-800 dark:text-slate-100">
+          <span className="min-w-0 [overflow-wrap:anywhere] text-sm font-semibold text-gray-800 dark:text-slate-100">
             {user.email}
           </span>
           {isVerified ? (
@@ -151,6 +151,8 @@ export default function ProfileEmailSection({ user, onUserUpdated, sectionId = '
         </div>
       ) : null}
 
+      {hasEmail && <p className="mt-2 text-xs text-gray-500 dark:text-neutral-400">Cette adresse e-mail est liée à votre compte et ne peut pas être modifiée.</p>}
+
       {!hasEmail && !showForm ? (
         <div className="mt-3 space-y-3">
           <p className="text-sm text-gray-500 dark:text-neutral-400">Aucun email ajouté pour le moment.</p>
@@ -164,11 +166,12 @@ export default function ProfileEmailSection({ user, onUserUpdated, sectionId = '
         </div>
       ) : null}
 
-      {showForm && !awaitingVerification ? (
+      {!hasEmail && showForm && !awaitingVerification ? (
         <form onSubmit={submitEmail} className="mt-3 space-y-2.5">
           <label htmlFor="add-email-input" className="text-xs font-semibold text-gray-600 dark:text-slate-300">
             Adresse email
           </label>
+          <p className="text-xs text-gray-600 dark:text-neutral-300">Vérifiez votre adresse avant de l’ajouter. Elle ne pourra plus être modifiée.</p>
           <input
             id="add-email-input"
             type="email"
