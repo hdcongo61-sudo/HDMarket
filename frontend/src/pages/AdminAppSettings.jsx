@@ -449,9 +449,12 @@ export default function AdminAppSettings() {
           setBootSplashMobileDuration(clampBoot(splashRes.data.bootSplashMobileDurationSeconds));
         }
         setNetworks(Array.isArray(networksRes?.data) ? networksRes.data : []);
-        setAuthProviderSettings(Object.fromEntries(
+        setAuthProviderSettings({
+          guest_checkout_sms_enabled: runtimeRes?.data?.values?.guest_checkout_sms_enabled === true,
+          ...Object.fromEntries(
           Object.keys(DEFAULT_AUTH_SETTINGS).map((key) => [key, runtimeRes?.data?.values?.[key] !== false])
-        ));
+          )
+        });
         setAppInformation(normalizeAppInformation(runtimeRes?.data?.values?.app_information));
         setProductCardSettings(normalizeProductCardSettings(runtimeRes?.data?.values));
       } catch (err) {
@@ -1370,6 +1373,19 @@ export default function AdminAppSettings() {
             <p className="mt-3 text-xs font-semibold text-amber-700">
               Attention : gardez au moins une méthode de connexion active pour éviter de bloquer l’accès aux comptes.
             </p>
+            <div className="mt-5 flex items-center justify-between gap-4 border-t border-gray-200 pt-4">
+              <div>
+                <h3 className="text-sm font-black">Commandes invité · Vérification par SMS</h3>
+                <p className="mt-1 text-xs text-gray-600">L’e-mail est toujours disponible. Activez le SMS pour proposer les deux méthodes. Le suivi des anciennes commandes par SMS nécessite cette option.</p>
+              </div>
+              <button type="button" role="switch" aria-label="Vérification par SMS des commandes invité"
+                aria-checked={Boolean(authProviderSettings.guest_checkout_sms_enabled)}
+                disabled={Boolean(authProviderSavingKey)}
+                onClick={() => saveAuthProviderSetting('guest_checkout_sms_enabled', !authProviderSettings.guest_checkout_sms_enabled)}
+                className={`inline-flex h-7 w-12 shrink-0 items-center rounded-full p-1 disabled:opacity-60 ${authProviderSettings.guest_checkout_sms_enabled ? 'bg-emerald-600' : 'bg-gray-300'}`}>
+                <span className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${authProviderSettings.guest_checkout_sms_enabled ? 'translate-x-5' : ''}`} />
+              </button>
+            </div>
           </div>
 
           {/* App Logos & Icon */}

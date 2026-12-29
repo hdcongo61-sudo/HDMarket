@@ -29,7 +29,7 @@ const readSession = () => {
   try { return JSON.parse(sessionStorage.getItem(storageKey) || 'null'); } catch { return null; }
 };
 // The cart preview is informational here; delivery and the final payment amount
-// are recalculated by the guest quote after SMS verification.
+// are recalculated by the guest quote after verification.
 function knownAmount(value) {
   return (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) &&
     Number.isFinite(Number(value)) && Number(value) > 0;
@@ -82,7 +82,7 @@ export default function GuestOrders({ tracking = false }) {
   const { cart, refresh, loading, direct, partial, buyId, error: selectionError } = useCheckoutSelection(tracking);
   const signedInPath = direct ? '/orders/checkout?buy=' + encodeURIComponent(buyId) : '/orders/checkout';
   const { country } = useCountry();
-  const { cities = [], communes = [], loading: settingsLoading } = useAppSettings();
+  const { cities = [], communes = [], getRuntimeValue, loading: settingsLoading } = useAppSettings();
   const countryId = String(country?.id || country?._id || '');
   const [reference, setReference] = useState(() => params.get('ref') || params.get('guestRef') || readSession()?.reference || '');
   const [session, setSession] = useState(() => {
@@ -92,6 +92,10 @@ export default function GuestOrders({ tracking = false }) {
   const [previous] = useState(readSession);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const smsEnabled = getRuntimeValue('guest_checkout_sms_enabled', false) === true;
+  const [email, setEmail] = useState('');
+  const [useSms, setUseSms] = useState(false);
+  const sms = smsEnabled && useSms;
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -131,6 +135,11 @@ export default function GuestOrders({ tracking = false }) {
   }
   function report(e) {
     if (e.response?.data?.code === 'GUEST_EXPIRED') reset();
+    if (e.response?.data?.code === 'GUEST_SMS_DISABLED') {
+      setUseSms(false);
+      setSent(false);
+      setCode('');
+    }
     setError(e.response?.data?.message || 'Connexion interrompue. Vérifiez votre commande avant de réessayer.');
   }
   async function run(action) {
@@ -140,15 +149,20 @@ export default function GuestOrders({ tracking = false }) {
     try { await action(); } catch (e) { report(e); } finally { setBusy(false); }
   }
   const verify = async () => {
+    const contact = {
+      ...(!tracking || sms ? { phone } : {}),
+      ...(!sms ? { email: email.trim().toLowerCase() } : {}),
+      ...(tracking ? { reference } : {})
+    };
     if (!sent) {
-      await post('send-code', { phone });
+      await post('send-code', contact);
       setSent(true);
       return;
     }
-    const result = await post('verify', { phone, verificationCode: code, ...(tracking ? { reference } : { name }) });
+    const result = await post('verify', { ...contact, verificationCode: code, ...(!tracking ? { name } : {}) });
     const next = { reference: result.reference, token: result.token, countryId };
     try { sessionStorage.setItem(storageKey, JSON.stringify(next)); }
-    catch { /* A fresh SMS also allows recovery after redirect. */ }
+    catch { /* A fresh code also allows recovery after redirect. */ }
     setReference(result.reference);
     setSession(next);
     setCode('');
@@ -239,20 +253,34 @@ export default function GuestOrders({ tracking = false }) {
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-red-800">{error}</p>}
       {!session ? (
         <form className={panel} onSubmit={e => { e.preventDefault(); run(verify); }}>
-          <p className="flex items-center gap-2 font-bold"><ShieldCheckIcon className="h-6 w-6 text-emerald-700" /> Vérification par SMS</p>
+          <p className="flex items-center gap-2 font-bold"><ShieldCheckIcon className="h-6 w-6 text-emerald-700" /> Vérification par {sms ? 'SMS' : 'e-mail'}</p>
+          {smsEnabled && !sent && <fieldset disabled={busy} className="grid grid-cols-2 gap-2">
+            <legend className="sr-only">Recevoir le code par</legend>
+            {['E-mail', 'SMS'].map((label, index) => (
+              <button key={label} type="button" aria-pressed={sms === Boolean(index)}
+                className={sms === Boolean(index) ? primary : secondary}
+                onClick={() => { setUseSms(Boolean(index)); setError(''); setCode(''); }}>{label}</button>
+            ))}
+          </fieldset>}
+          {tracking && <p className="text-sm text-stone-600">Utilisez le même contact que lors de la commande.</p>}
           {tracking ? <label className="block">Référence de commande
             <input className={input} required pattern="[A-Fa-f0-9]{12}" maxLength={12} value={reference} onChange={e => setReference(e.target.value.trim().toUpperCase())} />
           </label> : <label className="block">Nom complet
             <input className={input} required minLength={2} maxLength={60} autoComplete="name" value={name} onChange={e => setName(e.target.value)} />
           </label>}
-          <label className="block">Téléphone · {country?.phoneCode}
-            <input className={input} required type="tel" autoComplete="tel" minLength={6} maxLength={30} readOnly={sent} value={phone} onChange={e => setPhone(e.target.value)} />
-          </label>
-          {sent && <label className="block">Code SMS à 6 chiffres
+          {!sms && <label className="block">Adresse e-mail
+            <input className={input} type="email" autoComplete="email" required maxLength={254}
+              value={email} readOnly={sent || busy} onChange={e => setEmail(e.target.value)} />
+          </label>}
+          {(!tracking || sms) && <label className="block">Téléphone {sms ? '' : 'de contact'} · {country?.phoneCode}
+            <input className={input} required type="tel" autoComplete="tel" minLength={6} maxLength={30} readOnly={sent || busy} value={phone} onChange={e => setPhone(e.target.value)} />
+            {!sms && <span className="text-xs text-stone-600">Pour la commande et la livraison. Le code sera envoyé par e-mail.</span>}
+          </label>}
+          {sent && <label className="block">Code à 6 chiffres reçu par {sms ? 'SMS' : 'e-mail'}
             <input className={input} autoFocus required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} />
           </label>}
-          <button className={primary} disabled={busy || !countryId}>{busy ? 'Patientez…' : sent ? 'Vérifier le code' : 'Recevoir le code SMS'}</button>
-          {sent && <button className={secondary} type="button" disabled={busy} onClick={() => { setSent(false); setCode(''); }}>Modifier le numéro ou renvoyer le code</button>}
+          <button className={primary} disabled={busy || !countryId}>{busy ? 'Patientez…' : sent ? 'Vérifier le code' : sms ? 'Recevoir le code SMS' : 'Recevoir le code par e-mail'}</button>
+          {sent && <button className={secondary} type="button" disabled={busy} onClick={() => { setSent(false); setCode(''); }}>Modifier ou renvoyer le code</button>}
           {!tracking && <Link className="block text-center font-semibold text-orange-800" to="/guest/track">Déjà payé ? Suivre ma commande</Link>}
         </form>
       ) : !tracking ? (
@@ -263,7 +291,7 @@ export default function GuestOrders({ tracking = false }) {
             else setQuote({ ...await post('quote', selection), key: cartKey });
           });
         }}>
-          <p className="flex items-center gap-2 font-semibold text-emerald-800"><CheckCircleIcon className="h-5 w-5" /> Numéro vérifié · {phone}</p>
+          <p className="flex items-center gap-2 font-semibold text-emerald-800"><CheckCircleIcon className="h-5 w-5" /> {sms ? 'Numéro vérifié' : 'E-mail vérifié'} · {sms ? phone : email}</p>
           <fieldset className="flex gap-2">
             <legend className="mb-2 font-bold">Réception</legend>
             {['PICKUP', 'DELIVERY'].map(mode => (
@@ -301,7 +329,7 @@ export default function GuestOrders({ tracking = false }) {
           <button className={primary} disabled={busy || loading || !items.length || Boolean(unavailable) || (deliveryMode === 'DELIVERY' && !address.communeId) || (reviewed && !accepted)}>
             {busy ? 'Patientez…' : reviewed ? 'Payer avec PawaPay' : 'Vérifier le total'}
           </button>
-          <button type="button" disabled={busy} className={secondary} onClick={reset}>Changer de numéro</button>
+          <button type="button" disabled={busy} className={secondary} onClick={reset}>Modifier mes coordonnées</button>
         </form>
       ) : <>
         <section className={panel}>
@@ -328,7 +356,7 @@ export default function GuestOrders({ tracking = false }) {
         </section>)}
         {orders.length > 0 && <section className={panel}>
           <h2 className="font-bold">Retrouver cette commande dans mon compte</h2>
-          <p>Utilisez le même numéro vérifié, puis confirmez le rattachement.</p>
+          <p>Vérifiez {status?.verificationChannel === 'email' ? 'la même adresse e-mail' : 'le même numéro'} sur votre compte, puis confirmez le rattachement.</p>
           {user ? <button className={primary} disabled={busy} onClick={() => run(async () => {
             await post('claim'); reset(); navigate('/orders', { replace: true });
           })}>Rattacher à mon compte</button> : <>

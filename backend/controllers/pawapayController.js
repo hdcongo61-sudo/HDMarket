@@ -9,6 +9,8 @@ import asyncHandler from 'express-async-handler';
 import Payment from '../models/paymentModel.js';
 import PawaPayEvent from '../models/pawapayEventModel.js';
 import GuestCheckout from '../models/guestCheckoutModel.js';
+import { sendEmail } from '../utils/emailDelivery.js';
+import { guestConfirmationEmail } from '../utils/emailTemplates.js';
 import { sendSms } from '../utils/twilioMessaging.js';
 import PawaPayCheckout from '../models/pawapayCheckoutModel.js';
 import Refund from '../models/refundModel.js';
@@ -1373,14 +1375,20 @@ const autoCompleteCheckoutAction = async (checkout) => {
     };
     await claimed.save();
     if (action.kind === 'ORDER_CHECKOUT' && claimed.orderSnapshot?.orders?.[0]?.customerModel === 'GuestCheckout') {
-      // SMS delivery must not affect committed payments.
+      // Confirmation delivery must not affect committed payments.
       void GuestCheckout.findOne({ _id: claimed.user, checkoutId: claimed.checkoutId })
         .then(guest => {
           if (!guest) return;
           const link = new URL('/guest/track', checkoutReturnUrl());
           link.searchParams.set('ref', guest.reference);
+          if (guest.verifiedEmail) {
+            return sendEmail({
+              to: guest.verifiedEmail, ...guestConfirmationEmail(guest.reference, link.href),
+              idempotencyKey: 'guest-confirmation/' + guest.reference
+            });
+          }
           return sendSms(guest.phone, 'HDMarket : commande confirmée. Référence ' + guest.reference + '. Suivi : ' + link.href);
-        }).catch(() => console.warn('[guest-checkout] Confirmation SMS unavailable'));
+        }).catch(() => console.warn('[guest-checkout] Confirmation unavailable'));
     }
     await notifyPaymentCompletionToStaff({
       checkout: claimed,

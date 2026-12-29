@@ -25,6 +25,7 @@ ${link ? `<a href="${escape(link)}" style="display:inline-block;padding:15px 20p
 }
 
 const purposes = {
+  guest_checkout: 'Vérifier votre commande invité',
   registration: 'Créer votre compte',
   password_reset: 'Réinitialiser votre mot de passe',
   password_change: 'Modifier votre mot de passe',
@@ -35,6 +36,13 @@ export const verificationEmail = (type, code) => layout({
   section: 'Sécurité du compte', title: purposes[type] || 'Confirmer votre identité',
   body: 'Saisissez ce code dans HDMarket dans les 10 prochaines minutes.', code,
   note: 'Ne communiquez ce code à personne. Si vous n’avez rien demandé, ignorez ce message.'
+});
+
+export const guestConfirmationEmail = (reference, link) => layout({
+  section: 'Commande invité', title: 'Commande confirmée',
+  body: `Votre paiement est confirmé. Conservez votre référence de commande ${reference}.`,
+  link, action: 'Suivre ma commande',
+  note: 'Pour retrouver votre commande, utilisez cette référence et la même adresse e-mail.'
 });
 
 export const resetEmail = (link, minutes, actor) => layout({

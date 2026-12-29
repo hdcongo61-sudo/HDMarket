@@ -13,7 +13,7 @@ import { validate, schemas } from '../middlewares/validate.js';
 import { protect } from '../middlewares/authMiddleware.js';
 import { requireCountryContext } from '../middlewares/countryMiddleware.js';
 import { LEGAL_VERSION } from '../config/legalPolicy.js';
-import { buildPhoneCandidates, normalizePhone } from '../utils/firebaseVerification.js';
+import { buildPhoneCandidates, normalizePhone, sendVerificationCode, checkVerificationCode } from '../utils/firebaseVerification.js';
 import { isRestricted } from '../utils/restrictionCheck.js';
 import { checkPhoneVerificationCode, sendPhoneVerificationCode, isPhoneOtpConfigured } from '../utils/phoneVerification.js';
 import { getRuntimeConfig } from '../services/configService.js';
@@ -55,28 +55,54 @@ router.use((req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
   next();
 });
-router.post('/send-code', limit(10), requireCountryContext, validate(Joi.object({ phone })), verifiedPhone,
-  limit(3, { keyGenerator: req => digest(req.guestPhone) }), asyncHandler(async (req, res) => {
-    if (!isPhoneOtpConfigured()) return res.status(503).json({ message: 'Service SMS indisponible.' });
-    await sendPhoneVerificationCode(req.guestPhone, 'guest_checkout');
+const contact = {
+  email: Joi.string().trim().lowercase().email().max(254),
+  phone: phone.optional(),
+  reference
+};
+const validateContact = asyncHandler(async (req, res, next) => {
+  if (!req.body.email) {
+    const enabled = await getRuntimeConfig('guest_checkout_sms_enabled', {
+      countryId: req.countryContext.countryId, fallback: false
+    });
+    if (enabled !== true) return res.status(403).json({
+      code: 'GUEST_SMS_DISABLED', message: 'Le SMS est désactivé. Utilisez votre adresse e-mail.'
+    });
+  }
+  if (req.body.email && req.body.reference) return next();
+  return verifiedPhone(req, res, next);
+});
+
+router.post('/send-code', limit(10), requireCountryContext, validate(Joi.object(contact).or('email', 'phone')),
+  validateContact, limit(3, { keyGenerator: req => digest(req.body.email || req.guestPhone) }),
+  asyncHandler(async (req, res) => {
+    if (req.body.email) {
+      await sendVerificationCode(req.body.email, 'guest_checkout');
+    } else {
+      if (!isPhoneOtpConfigured()) return res.status(503).json({ message: 'Service SMS indisponible.' });
+      await sendPhoneVerificationCode(req.guestPhone, 'guest_checkout');
+    }
     res.json({ sent: true });
   }));
 
 router.post('/verify', limit(20), requireCountryContext, validate(Joi.object({
-  phone, reference, verificationCode: Joi.string().pattern(/^\d{6}$/).required(),
+  ...contact, verificationCode: Joi.string().pattern(/^\d{6}$/).required(),
   name: Joi.string().trim().min(2).max(60).when('reference', { is: Joi.exist(), then: Joi.forbidden(), otherwise: Joi.required() })
-})), verifiedPhone, asyncHandler(async (req, res) => {
-  const { verificationCode: code, reference, name } = req.body;
-  const result = await checkPhoneVerificationCode(req.guestPhone, code, 'guest_checkout');
+}).or('email', 'phone')), validateContact, asyncHandler(async (req, res) => {
+  const { email, verificationCode: code, reference, name } = req.body;
+  const result = email
+    ? await checkVerificationCode(email, code, 'guest_checkout')
+    : await checkPhoneVerificationCode(req.guestPhone, code, 'guest_checkout');
   if (result.status !== 'approved') return res.status(400).json({ message: 'Code incorrect ou expiré.' });
   const token = crypto.randomBytes(32).toString('hex');
   const session = { sessionHash: digest(token), sessionUntil: new Date(Date.now() + 45 * 60000) };
-  const identity = { phone: req.guestPhone, countryId: req.countryContext.countryId };
+  const identity = { countryId: req.countryContext.countryId, verifiedEmail: email || null };
+  if (!email || !reference) identity.phone = req.guestPhone;
   const guest = reference
     ? await Guest.findOneAndUpdate({ ...identity, reference }, { $set: session }, { new: true })
     : await Guest.create({ ...identity, ...session, name, reference: crypto.randomBytes(6).toString('hex').toUpperCase(),
         discardAt: new Date(Date.now() + 86400000) });
-  if (!guest) return res.status(404).json({ message: 'Vérifiez le numéro et la référence de commande.' });
+  if (!guest) return res.status(404).json({ message: 'Utilisez le contact d’origine et la bonne référence de commande.' });
   res.json({ reference: guest.reference, token, name: guest.name, pending: Boolean(guest.checkoutId) });
 }));
 
@@ -85,7 +111,7 @@ router.use(limit(240), asyncHandler(async (req, res, next) => {
   const guest = /^[a-f0-9]{64}$/.test(token) && await Guest.findOne({
     sessionHash: digest(token), sessionUntil: { $gt: new Date() }
   });
-  if (!guest) return res.status(403).json({ code: 'GUEST_EXPIRED', message: 'Vérifiez à nouveau votre numéro.' });
+  if (!guest) return res.status(403).json({ code: 'GUEST_EXPIRED', message: 'Demandez un nouveau code de vérification.' });
   req.guest = guest;
   next();
 }));
@@ -94,12 +120,13 @@ const prepare = asyncHandler(async (req, res, next) => {
   const guest = req.guest;
   const { items, deliveryMode, shippingAddress } = req.body;
   const phones = buildPhoneCandidates(guest.phone, req.countryContext.country.phoneCode);
-  const [blocked, account] = await Promise.all([
+  const [blocked, account, emailAccount] = await Promise.all([
     PhoneBlacklist.exists({ $or: [{ phoneNormalized: guest.phone }, { phoneVariants: { $in: phones } }] }),
-    User.findOne({ phone: { $in: phones } }).select('isActive isBlocked isLocked restrictions')
+    User.findOne({ phone: { $in: phones } }).select('isActive isBlocked isLocked restrictions'),
+    guest.verifiedEmail && User.findOne({ email: guest.verifiedEmail }).select('isActive isBlocked isLocked restrictions')
   ]);
   if (String(guest.countryId) !== String(req.countryContext.countryId) || blocked ||
-    (account && (!account.isActive || account.isBlocked || account.isLocked || isRestricted(account, 'canOrder')))) {
+    [account, emailAccount].some(item => item && (!item.isActive || item.isBlocked || item.isLocked || isRestricted(item, 'canOrder')))) {
     return res.status(403).json({ message: 'Commande indisponible pour ce numéro ou ce pays.' });
   }
   const settings = await Promise.all(['full_payment_promotion_enabled', 'enable_full_payment_free_delivery']
@@ -157,7 +184,7 @@ router.post('/status', asyncHandler(async (req, res) => {
   const shops = await User.find({ _id: { $in: orders.map(order => order.items[0]?.snapshot?.shopId).filter(Boolean) } })
     .select('shopName name phone').lean();
   res.json({
-    reference: guest.reference, status: payment.status, amount: payment.amount,
+    reference: guest.reference, verificationChannel: guest.verifiedEmail ? 'email' : 'sms', status: payment.status, amount: payment.amount,
     needsReview: payment.autoValidationState === 'FAILED',
     redirectUrl: payment.status === 'WAITING_PAYMENT' && (!payment.expiresAt || payment.expiresAt > new Date())
       ? payment.redirectUrl : undefined,
@@ -192,8 +219,11 @@ for (const [path, handler] of [['cancel', userUpdateOrderStatus], ['confirm', cl
 
 router.post('/claim', protect, asyncHandler(async (req, res) => {
   const guest = req.guest;
-  const owner = await User.exists({ _id: req.user._id, phoneVerified: true, phone: guest.phone });
-  if (!owner || !guest.checkoutId) return res.status(403).json({ message: 'Utilisez un compte vérifié avec ce numéro.' });
+  const proof = guest.verifiedEmail
+    ? { emailVerified: true, email: guest.verifiedEmail }
+    : { phoneVerified: true, phone: guest.phone };
+  const owner = await User.exists({ _id: req.user._id, ...proof });
+  if (!owner || !guest.checkoutId) return res.status(403).json({ message: 'Vérifiez le même contact sur votre compte.' });
   const finalized = await Checkout.exists({
     user: guest._id, checkoutId: guest.checkoutId, paymentState: 'CONFIRMED', autoValidationState: 'COMPLETED'
   });

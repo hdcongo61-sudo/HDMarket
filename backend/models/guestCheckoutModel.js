@@ -4,6 +4,8 @@ import mongoose from 'mongoose';
 const schema = new mongoose.Schema({
   reference: { type: String, required: true, unique: true },
   phone: { type: String, required: true, index: true },
+  // Missing on legacy SMS purchases. A delivery phone alone is not proof of ownership.
+  verifiedEmail: { type: String, trim: true, lowercase: true, default: null },
   name: { type: String, required: true },
   countryId: { type: mongoose.Schema.Types.ObjectId, required: true, ref: 'Country' },
   sessionHash: { type: String, select: false, index: true },

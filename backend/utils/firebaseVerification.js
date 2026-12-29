@@ -123,11 +123,12 @@ export const checkVerificationCode = async (email, code, type = 'registration') 
     return { status: 'rejected', message: 'Trop de tentatives. Veuillez demander un nouveau code.' };
   }
 
-  // Mark as used
-  await VerificationCode.updateOne(
-    { _id: verification._id },
+  // Only one concurrent request may consume a code.
+  const consumed = await VerificationCode.updateOne(
+    { _id: verification._id, used: false, expiresAt: { $gt: new Date() }, attempts: { $lt: maxAttempts } },
     { used: true }
   );
+  if (!consumed.modifiedCount) return { status: 'rejected', message: 'Code de vérification invalide ou expiré.' };
 
   return { status: 'approved', message: 'Code vérifié avec succès.' };
 };

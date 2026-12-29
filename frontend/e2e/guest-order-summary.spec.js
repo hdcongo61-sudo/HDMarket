@@ -24,7 +24,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/cart/preview', route => route.fulfill({ json: priced }));
 });
 
-test('buy-now preview displays authoritative estimated subtotal before SMS', async ({ page }) => {
+test('buy-now preview displays authoritative estimated subtotal before verification', async ({ page }) => {
   await page.addInitScript(({ countryId, selection }) => {
     sessionStorage.setItem('hdmarket:buy-now:buy-summary-fixture', JSON.stringify({
       items: [selection], userId: '', countryId, created: Date.now()
@@ -42,7 +42,7 @@ test('buy-now preview displays authoritative estimated subtotal before SMS', asy
   await expect(summary).toContainText('L');
   await expect(summary.getByText(/36\s*000/)).toHaveCount(2);
   await expect(summary).toContainText('Hors frais de livraison');
-  await expect(page.getByRole('button', { name: 'Recevoir le code SMS' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Recevoir le code par e-mail' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   expect(sent).toEqual([]);
 });
@@ -73,4 +73,22 @@ test('tracking does not display a checkout summary', async ({ page }) => {
   await page.goto('/e2e/fixtures/conversion.html?screen=guest-tracking');
   await expect(page.getByRole('heading', { name: 'Suivre ma commande' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Récapitulatif de votre achat' })).toHaveCount(0);
+});
+
+test('guest tracking uses email alone by default', async ({ page }) => {
+  const ref = 'ABCDEF123456';
+  await page.goto('/e2e/fixtures/conversion.html?screen=guest-tracking&ref=' + ref);
+  await expect(page.getByRole('button', { name: 'SMS', exact: true })).toHaveCount(0);
+  await page.getByLabel('Adresse e-mail').fill('guest@example.com');
+  const sent = page.waitForRequest('**/guest-orders/send-code');
+  await page.getByRole('button', { name: 'Recevoir le code par e-mail' }).click();
+  expect((await sent).postDataJSON()).toEqual({ email: 'guest@example.com', reference: ref });
+  await expect(page.getByLabel(/Code à 6 chiffres/)).toBeVisible();
+});
+test('guest can choose SMS only after activation', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('test-flags', JSON.stringify({ guest_checkout_sms_enabled: true })));
+  await page.goto('/e2e/fixtures/conversion.html?screen=guest-tracking');
+  await page.getByRole('button', { name: 'SMS', exact: true }).click();
+  await expect(page.getByLabel('Adresse e-mail')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Recevoir le code SMS' })).toBeVisible();
 });

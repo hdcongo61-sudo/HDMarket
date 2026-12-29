@@ -853,6 +853,13 @@ export const RUNTIME_SETTINGS_CATALOG = Object.freeze({
     defaultValue: 5,
     isPublic: false
   },
+  guest_checkout_sms_enabled: {
+    category: 'security',
+    description: 'Proposer le SMS en plus de l’e-mail pour les commandes invité et leur suivi.',
+    valueType: 'boolean',
+    defaultValue: false,
+    isPublic: true
+  },
   allow_guest_checkout: {
     category: 'feature_flags',
     description: 'Autoriser les commandes invité.',

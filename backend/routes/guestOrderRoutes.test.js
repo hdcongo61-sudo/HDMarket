@@ -1,3 +1,5 @@
+import * as emailOtp from '../utils/firebaseVerification.js';
+import * as mail from '../utils/emailDelivery.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import { globalErrorHandler } from '../middlewares/globalErrorHandler.js';
@@ -71,16 +73,46 @@ describe('Guest checkout', () => {
     expect((await post('status')).body.code).toBe('GUEST_EXPIRED');
     expect(Guest.findOne).toHaveBeenCalledWith(expect.objectContaining({ sessionUntil: { $gt: expect.any(Date) } }));
   });
+  const email = 'buyer@example.com';
+  const smsOn = () => config.getRuntimeConfig.mockImplementation(async (key, opts) =>
+    key === 'guest_checkout_sms_enabled' ? true : opts.fallback);
+
+  it('defaults to email and rejects both SMS endpoints when disabled', async () => {
+    const send = vi.spyOn(emailOtp, 'sendVerificationCode').mockResolvedValue({});
+    expect((await post('send-code', { email: email.toUpperCase(), phone: guest.phone })).status).toBe(200);
+    expect(send).toHaveBeenCalledWith(email, 'guest_checkout');
+    expect((await post('send-code', { phone: guest.phone })).status).toBe(403);
+    expect((await post('verify', { phone: guest.phone, name: 'Guest', verificationCode: '123456' })).status).toBe(403);
+  });
+  it('only records a verified email after approval and keeps delivery contact separate', async () => {
+    const check = vi.spyOn(emailOtp, 'checkVerificationCode').mockResolvedValueOnce({ status: 'rejected' })
+      .mockResolvedValue({ status: 'approved' });
+    const create = vi.spyOn(Guest, 'create').mockResolvedValue(guest);
+    const request = { email, phone: guest.phone, name: 'Guest', verificationCode: '123456' };
+    expect((await post('verify', request)).status).toBe(400);
+    expect(create).not.toHaveBeenCalled();
+    expect((await post('verify', request)).status).toBe(200);
+    expect(check).toHaveBeenCalledWith(email, '123456', 'guest_checkout');
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ phone: guest.phone, verifiedEmail: email }));
+  });
+  it('recovers by email and reference without a phone', async () => {
+    vi.spyOn(emailOtp, 'checkVerificationCode').mockResolvedValue({ status: 'approved' });
+    vi.spyOn(Guest, 'findOneAndUpdate').mockResolvedValue(guest);
+    expect((await post('verify', { email, reference: guest.reference, verificationCode: '123456' })).status).toBe(200);
+    expect(Guest.findOneAndUpdate.mock.calls[0][0]).toEqual({ verifiedEmail: email, reference: guest.reference, countryId });
+  });
   it('requires phone verification before issuing a checkout session', async () => {
+    smsOn();
     vi.spyOn(otp, 'checkPhoneVerificationCode').mockResolvedValue({ status: 'rejected' });
     expect((await post('verify', { phone: guest.phone, verificationCode: '123456', name: 'Test Guest' })).status).toBe(400);
     expect(otp.checkPhoneVerificationCode).toHaveBeenCalledWith(guest.phone, '123456', 'guest_checkout');
   });
   it('requires a matching phone and reference to recover an order', async () => {
+    smsOn();
     vi.spyOn(otp, 'checkPhoneVerificationCode').mockResolvedValue({ status: 'approved' });
     vi.spyOn(Guest, 'findOneAndUpdate').mockResolvedValue(null);
     expect((await post('verify', { phone: guest.phone, verificationCode: '123456', reference: guest.reference })).status).toBe(404);
-    expect(Guest.findOneAndUpdate.mock.calls[0][0]).toEqual({ phone: guest.phone, countryId, reference: guest.reference });
+    expect(Guest.findOneAndUpdate.mock.calls[0][0]).toEqual({ verifiedEmail: null, phone: guest.phone, countryId, reference: guest.reference });
   });
   it('quotes using server prices without accepting client discounts', async () => {
     const result = await post('quote', { ...purchase, amount: 10, paymentPercent: 50 });
@@ -107,7 +139,10 @@ describe('Guest checkout', () => {
     expect(result.status).toBe(400);
     expect(JSON.stringify(result.body)).toContain('ORDER_CHECKOUT_INVALID');
   });
-  it('finalizes a guest payment from the server snapshot and sends only the tracking reference', async () => {
+  it.each(['email', 'sms'])('confirms guest payment via %s only', async channel => {
+    const emailOrder = channel === 'email';
+    vi.spyOn(mail, 'sendEmail').mockResolvedValue({});
+    if (emailOrder) Guest.findOne.mockResolvedValue({ ...guest.toObject(), verifiedEmail: email });
     const action = { kind: 'ORDER_CHECKOUT', ...purchase, paymentPercent: 100, shippingAddress: { phone: guest.phone } };
     const snapshot = await quotePawaPayOrder({ userId: guest._id, action, countryId, amount: 20000 });
     expect(snapshot.orders[0].customerModel).toBe('GuestCheckout');
@@ -132,11 +167,14 @@ describe('Guest checkout', () => {
     const row = Order.create.mock.calls[0][0][0];
     expect(row).toMatchObject({ customer: guest._id, customerModel: 'GuestCheckout', paymentCheckoutId: 'local' });
     expect(new Order(row).validateSync()).toBeUndefined();
-    expect(sms.sendSms).toHaveBeenCalledWith(guest.phone, expect.stringContaining('/guest/track?ref=' + guest.reference));
-    expect(sms.sendSms.mock.calls[0][1]).not.toContain(token);
+    const confirmation = emailOrder ? mail.sendEmail.mock.calls[0][0].text : sms.sendSms.mock.calls[0][1];
+    expect(confirmation).toContain('/guest/track?ref=' + guest.reference);
+    expect(confirmation).not.toContain(token);
+    if (emailOrder) expect(mail.sendEmail.mock.calls[0][0].to).toBe(email);
     await reconcileCheckoutStatusFromProvider(payment);
     expect(Order.create).toHaveBeenCalledTimes(1);
-    expect(sms.sendSms).toHaveBeenCalledTimes(1);
+    expect(sms.sendSms).toHaveBeenCalledTimes(emailOrder ? 0 : 1);
+    expect(mail.sendEmail).toHaveBeenCalledTimes(emailOrder ? 1 : 0);
   });
   it('rejects blocked numbers', async () => {
     Blacklist.exists.mockResolvedValueOnce({ _id: productId });
