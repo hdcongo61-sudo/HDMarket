@@ -17,13 +17,8 @@ const sendVerificationEmail = async (email, code, type) => {
     throw new Error('Email n\'est pas configuré. Veuillez réessayer plus tard.');
   }
 
-  try {
-    await sendEmail({ to: email, ...verificationEmail(type, code) });
-    return true;
-  } catch (error) {
-    console.error('Email sending error:', error);
-    throw new Error('Impossible d\'envoyer l\'email de vérification.');
-  }
+  await sendEmail({ to: email, ...verificationEmail(type, code) });
+  return true;
 };
 
 // Send verification code
@@ -61,15 +56,23 @@ export const sendVerificationCode = async (email, type = 'registration') => {
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
 
   // Save code to database
-  await VerificationCode.create({
+  const issued = await VerificationCode.create({
     email: normalizedEmail,
     code,
     type,
     expiresAt
   });
 
-  // Send email
-  await sendVerificationEmail(normalizedEmail, code, type);
+  try {
+    await sendVerificationEmail(normalizedEmail, code, type);
+  } catch (error) {
+    console.error('Verification email failed', error.providerStatus || 0, error.deliveryReason || 'transport_error');
+    // Never remove a later request's code or mark this one as successfully used.
+    await VerificationCode.deleteOne({ _id: issued._id, used: false });
+    const unavailable = new Error('Envoi du code temporairement indisponible.');
+    unavailable.status = 503;
+    throw unavailable;
+  }
 
   return { code, expiresAt };
 };

@@ -28,3 +28,14 @@ it.each([200, 403, 429])('rejects missing delivery ID or error %i without leakin
   await expect(sendEmail(message)).rejects.toThrow(/^Resend delivery failed \(HTTP \d+\)$/);
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+it.each([
+  ['validation_error', 'The example.org domain is not verified.', 'domain_not_verified'],
+  ['validation_error', 'You can only send testing emails to your own email address', 'testing_sender'],
+  ['restricted_api_key', 'Access denied', 'restricted_api_key'],
+  ['unexpected', 'Access denied', 'unknown']
+])('classifies %s without exposing provider details', async (name, reason, expected) => {
+  fetch.mockResolvedValue(Response.json({ name, message: reason + ' private@example.invalid' }, { status: 403 }));
+  const error = await sendEmail(message).catch(e => e);
+  expect(error).toMatchObject({ providerStatus: 403, deliveryReason: expected });
+  expect(JSON.stringify(error)).not.toContain('private');
+});
