@@ -68,7 +68,6 @@ export const registerServiceWorker = async () => {
         appId: import.meta.env.VITE_FIREBASE_APP_ID || '',
         measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || ''
       };
-      const firebaseSdkBaseUrl = import.meta.env.VITE_FIREBASE_SW_SDK_BASE_URL || '';
 
       const postFirebaseConfig = async () => {
         if (!firebaseConfig.apiKey || !firebaseConfig.messagingSenderId) return;
@@ -79,8 +78,7 @@ export const registerServiceWorker = async () => {
             target.postMessage({
               type: 'SET_FIREBASE_CONFIG',
               payload: {
-                config: firebaseConfig,
-                sdkBaseUrl: firebaseSdkBaseUrl
+                config: firebaseConfig
               }
             });
           }

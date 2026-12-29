@@ -18,12 +18,6 @@ const SEARCH_HISTORY_CACHE = `hdmarket-search-history-${SW_VERSION}`;
 const MEDIA_CACHE_NAME = 'hdmarket-media-v1';
 const MEDIA_CACHE_MAX_ENTRIES = 400;
 
-const FIREBASE_SDK_VERSION = '9.23.0';
-const DEFAULT_FIREBASE_SDK_BASES = [
-  `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}`,
-  '/firebase'
-];
-
 const STATIC_ASSETS = ['/', '/index.html', '/favicon.svg'];
 const DEFAULT_NOTIFICATION_ICON = '/icons/icon-192.svg';
 const DEFAULT_NOTIFICATION_BADGE = '/icons/icon-192.svg';
@@ -224,8 +218,13 @@ const resolvePushClickUrl = (data = {}) => {
 let firebaseConfig = null;
 let firebaseMessaging = null;
 let firebaseInitialized = false;
-let firebaseScriptsLoaded = false;
-let firebaseSdkBaseUrl = null;
+// Classic service workers cannot import new scripts after installation.
+// Load the bundled SDK during evaluation, before the config message arrives.
+try {
+  importScripts('/firebase/firebase-app-compat.js', '/firebase/firebase-messaging-compat.js');
+} catch (error) {
+  console.warn('[HDMarket] Firebase SW startup failed', error);
+}
 
 const isDevHost = () => !IS_NATIVE_APP && DEV_HOSTS.has(self.location.hostname);
 
@@ -284,35 +283,9 @@ const isNetworkFirstApiRequest = (request, path) => {
   return NETWORK_FIRST_API_PREFIXES.some((prefix) => path.startsWith(prefix));
 };
 
-const loadFirebaseScripts = (sdkBaseUrl) => {
-  if (firebaseScriptsLoaded) return true;
-  const bases = [];
-  if (sdkBaseUrl && typeof sdkBaseUrl === 'string') {
-    bases.push(sdkBaseUrl.replace(/\/+$/, ''));
-  }
-  DEFAULT_FIREBASE_SDK_BASES.forEach((base) => bases.push(base.replace(/\/+$/, '')));
-
-  let lastError = null;
-  for (const base of bases) {
-    try {
-      importScripts(`${base}/firebase-app-compat.js`, `${base}/firebase-messaging-compat.js`);
-      firebaseScriptsLoaded = true;
-      return true;
-    } catch (err) {
-      lastError = err;
-    }
-  }
-
-  if (lastError) {
-    console.warn('[HDMarket] Firebase SW importScripts failed', lastError);
-  }
-  return false;
-};
-
-const initFirebaseMessaging = (config, sdkBaseUrl) => {
-  if (!config || !config.apiKey || !config.messagingSenderId) return;
+const initFirebaseMessaging = (config) => {
+  if (firebaseInitialized || !config?.apiKey || !config.messagingSenderId) return;
   try {
-    if (!loadFirebaseScripts(sdkBaseUrl)) return;
     if (!self.firebase) return;
     if (!self.firebase.apps?.length) {
       self.firebase.initializeApp(config);
@@ -379,8 +352,7 @@ self.addEventListener('message', (event) => {
 
   if (type === 'SET_FIREBASE_CONFIG') {
     firebaseConfig = payload?.config || payload || null;
-    firebaseSdkBaseUrl = payload?.sdkBaseUrl || null;
-    initFirebaseMessaging(firebaseConfig, firebaseSdkBaseUrl);
+    initFirebaseMessaging(firebaseConfig);
     return;
   }
 
