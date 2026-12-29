@@ -15,7 +15,7 @@ function layout({ section, title, body, note, code, link, action }) {
 <div style="color:#ad4106;font-size:12px;font-weight:bold;letter-spacing:1.6px;text-transform:uppercase">${escape(section)}</div>
 <h1 style="font-size:26px;line-height:1.2;margin:12px 0">${escape(title)}</h1>
 <p style="line-height:1.55;color:#504741;margin:0 0 22px">${escape(body)}</p>
-${code ? `<div style="background:#fff3e9;color:#9a3600;border-radius:12px;text-align:center;padding:18px 0;font:bold 30px monospace;letter-spacing:5px">${escape(code)}</div>` : ''}
+${code ? `<div style="background:#fff3e9;color:#9a3600;border-radius:12px;text-align:center;padding:18px 0;font:bold ${String(code).length > 8 ? 20 : 30}px monospace;letter-spacing:${String(code).length > 8 ? 2 : 5}px;overflow-wrap:anywhere">${escape(code)}</div>` : ''}
 ${link ? `<a href="${escape(link)}" style="display:inline-block;padding:15px 20px;border-radius:12px;background:#bd4100;color:white;font-weight:bold;text-decoration:none">${escape(action)}</a>` : ''}
 <p style="font-size:14px;line-height:1.5;color:#655d58;margin:24px 0 0">${escape(note)}</p>
 </td></tr></table>
@@ -38,9 +38,17 @@ export const verificationEmail = (type, code) => layout({
   note: 'Ne communiquez ce code à personne. Si vous n’avez rien demandé, ignorez ce message.'
 });
 
+export const guestTrackingReferenceEmail = (reference, link) => layout({
+  section: 'Commande sans compte', title: 'Votre référence de suivi',
+  body: 'Conservez cette référence pour retrouver votre achat après avoir lancé le paiement. Votre paiement n’est pas encore confirmé.',
+  code: reference, link, action: 'Suivre mon achat',
+  note: 'Utilisez cette référence et la même adresse e-mail pour vous identifier. Si vous ne finalisez pas votre achat, cette référence expire.'
+});
+
 export const guestConfirmationEmail = (reference, link) => layout({
   section: 'Commande invité', title: 'Commande confirmée',
-  body: `Votre paiement est confirmé. Conservez votre référence de commande ${reference}.`,
+  body: 'Votre paiement est confirmé. Conservez votre référence de suivi.',
+  code: reference,
   link, action: 'Suivre ma commande',
   note: 'Pour retrouver votre commande, utilisez cette référence et la même adresse e-mail.'
 });

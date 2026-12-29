@@ -118,6 +118,45 @@ describe('Guest checkout', () => {
     const result = await post('quote', { ...purchase, amount: 10, paymentPercent: 50 });
     expect(result.body).toEqual({ amount: 20000, currency: 'XAF', delivery: 0 });
   });
+  it('emails the verified tracking reference before payment, once across repeated quotes', async () => {
+    const verified = { ...guest.toObject(), verifiedEmail: email };
+    Guest.findOne.mockResolvedValue(verified);
+    const update = vi.spyOn(Guest, 'updateOne').mockResolvedValue({ modifiedCount: 1 });
+    const send = vi.spyOn(mail, 'sendEmail').mockResolvedValue({ id: 'accepted' });
+    const first = await post('quote', { ...purchase, email: 'unverified@example.com' });
+    expect(first.body).toMatchObject({ amount: 20000, referenceEmailStatus: 'sent' });
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({
+      to: email, idempotencyKey: 'guest-reference/' + guest.reference,
+      text: expect.stringContaining(guest.reference)
+    }));
+    const message = send.mock.calls[0][0];
+    expect(message.text).toContain('https://www.hdmarket.store/guest/track?ref=' + guest.reference);
+    expect(message.text).toContain('paiement n’est pas encore confirmé');
+    expect(message.text).not.toContain(token);
+    expect(update.mock.calls[0][0]).toMatchObject({ _id: guest._id, verifiedEmail: email, referenceEmailSentAt: { $exists: false } });
+    Guest.findOne.mockResolvedValue({ ...verified, referenceEmailSentAt: new Date() });
+    expect((await post('quote', purchase)).body.referenceEmailStatus).toBe('sent');
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+  it('keeps the cart quotable when the reference email fails and allows retry', async () => {
+    Guest.findOne.mockResolvedValue({ ...guest.toObject(), verifiedEmail: email });
+    const update = vi.spyOn(Guest, 'updateOne').mockResolvedValue({ modifiedCount: 1 });
+    const send = vi.spyOn(mail, 'sendEmail').mockRejectedValueOnce(new Error('provider unavailable')).mockResolvedValue({ id: 'accepted' });
+    const first = await post('quote', purchase);
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({ amount: 20000, referenceEmailStatus: 'unavailable' });
+    expect(update.mock.calls[1][1]).toEqual({ $unset: { referenceEmailLeaseUntil: 1 } });
+    expect((await post('quote', purchase)).body.referenceEmailStatus).toBe('sent');
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+  it('does not send a second reference email while another request owns the lease', async () => {
+    const verified = { ...guest.toObject(), verifiedEmail: email };
+    Guest.findOne.mockResolvedValueOnce(verified).mockReturnValueOnce({ select: () => ({ lean: async () => verified }) });
+    vi.spyOn(Guest, 'updateOne').mockResolvedValue({ modifiedCount: 0 });
+    const send = vi.spyOn(mail, 'sendEmail').mockResolvedValue({});
+    expect((await post('quote', purchase)).body.referenceEmailStatus).toBe('pending');
+    expect(send).not.toHaveBeenCalled();
+  });
   it('requires explicit acceptance before starting a payment', async () => {
     expect((await post('pay', { ...purchase, amount: 20000, legalVersion: LEGAL_VERSION })).status).toBe(400);
   });

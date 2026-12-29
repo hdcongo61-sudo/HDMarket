@@ -92,3 +92,32 @@ test('guest can choose SMS only after activation', async ({ page }) => {
   await expect(page.getByLabel('Adresse e-mail')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Recevoir le code SMS' })).toBeVisible();
 });
+
+test('reference email is acknowledged on the price review before payment', async ({ page }) => {
+  await page.addInitScript(({ countryId, selection }) => {
+    sessionStorage.setItem('hdmarket:buy-now:buy-summary-fixture', JSON.stringify({
+      items: [selection], userId: '', countryId, created: Date.now()
+    }));
+  }, { countryId, selection });
+  await page.route('**/guest-orders/send-code', route => route.fulfill({ json: { sent: true } }));
+  await page.route('**/guest-orders/verify', route => route.fulfill({ json: { reference: 'ABCDEF123456', token: 'a'.repeat(64), name: 'Guest' } }));
+  let attempt = 0;
+  await page.route('**/guest-orders/quote', route => route.fulfill({ json: {
+    amount: 36000, delivery: 0, currency: 'XAF', referenceEmailStatus: ++attempt === 1 ? 'unavailable' : 'sent'
+  } }));
+  await page.goto('/e2e/fixtures/conversion.html?screen=guest-checkout&buy=buy-summary-fixture');
+  await page.getByLabel('Nom complet').fill('Client démo');
+  await page.getByLabel('Adresse e-mail').fill('guest@example.com');
+  await page.getByLabel(/Téléphone/).fill('061234567');
+  await page.getByRole('button', { name: 'Recevoir le code par e-mail' }).click();
+  await page.getByLabel(/Code à 6 chiffres/).fill('123456');
+  await page.getByRole('button', { name: 'Vérifier le code' }).click();
+  await page.getByRole('button', { name: 'Vérifier le total' }).click();
+  await expect(page.getByText('ABCDEF123456')).toBeVisible();
+  await expect(page.getByText(/L’envoi par e-mail n’a pas pu être confirmé/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Payer avec PawaPay' })).toBeVisible();
+  await page.getByRole('button', { name: 'Réessayer l’envoi par e-mail' }).click();
+  await expect(page.getByText(/Référence envoyée à votre adresse e-mail vérifiée/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Réessayer l’envoi par e-mail' })).toHaveCount(0);
+  expect(attempt).toBe(2);
+});

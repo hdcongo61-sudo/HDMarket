@@ -11,6 +11,8 @@ const schema = new mongoose.Schema({
   sessionHash: { type: String, select: false, index: true },
   sessionUntil: Date,
   checkoutId: { type: String, index: true },
+  referenceEmailSentAt: Date,
+  referenceEmailLeaseUntil: Date,
   legalVersion: String,
   acceptedAt: Date,
   discardAt: { type: Date, expires: 0 }

@@ -322,7 +322,22 @@ export default function GuestOrders({ tracking = false }) {
           {reviewed && <>
             <p className="flex justify-between">Livraison <b>{money(quote.delivery)}</b></p>
             <p className="flex justify-between text-lg font-black">Total <span>{money(quote.amount)}</span></p>
-            <p className="rounded-xl bg-orange-50 p-3">Conservez votre référence de suivi <strong>{reference}</strong></p>
+            <div className="space-y-1 rounded-xl bg-orange-50 p-3">
+              <p>Conservez votre référence de suivi <strong className="break-all">{reference}</strong></p>
+              {quote.referenceEmailStatus === 'sent' && <p className="text-sm font-medium text-emerald-800" role="status">
+                Référence envoyée à votre adresse e-mail vérifiée. Vérifiez aussi vos indésirables.
+              </p>}
+              {quote.referenceEmailStatus === 'pending' && <p className="text-sm text-stone-600" role="status">Envoi de la référence par e-mail en cours.</p>}
+              {quote.referenceEmailStatus === 'unavailable' && <p className="text-sm text-stone-700" role="status">
+                L’envoi par e-mail n’a pas pu être confirmé. Notez votre référence avant de payer.
+              </p>}
+              {['pending', 'unavailable'].includes(quote.referenceEmailStatus) && <button type="button" className="min-h-10 text-sm font-semibold text-orange-800 underline" disabled={busy}
+                onClick={() => run(async () => {
+                  const refreshed = await post('quote', selection);
+                  if (refreshed.amount !== quote.amount || refreshed.delivery !== quote.delivery) setAccepted(false);
+                  setQuote({ ...refreshed, key: cartKey });
+                })}>Réessayer l’envoi par e-mail</button>}
+            </div>
             <label className="flex items-start gap-2"><input type="checkbox" required checked={accepted} onChange={e => setAccepted(e.target.checked)} />
               <span>J’accepte les <Link className="underline" to="/conditions-vente" target="_blank">conditions de vente</Link>.</span></label>
           </>}

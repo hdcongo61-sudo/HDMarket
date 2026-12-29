@@ -17,6 +17,7 @@ import { buildPhoneCandidates, normalizePhone, sendVerificationCode, checkVerifi
 import { isRestricted } from '../utils/restrictionCheck.js';
 import { checkPhoneVerificationCode, sendPhoneVerificationCode, isPhoneOtpConfigured } from '../utils/phoneVerification.js';
 import { getRuntimeConfig } from '../services/configService.js';
+import { sendGuestTrackingReference } from '../services/guestTrackingReferenceService.js';
 import { getPawaPayRequestIdentity } from '../utils/pawapayIdempotency.js';
 import { createPawaPayCheckout, reconcileCheckoutStatusFromProvider } from '../controllers/pawapayController.js';
 import {
@@ -145,7 +146,9 @@ router.post('/quote', requireCountryContext, validate(purchase), prepare, asyncH
   if (quote.amount < 10 || quote.amount > 1000000) {
     return res.status(400).json({ message: 'Le total PawaPay doit être compris entre 10 et 1 000 000 FCFA.' });
   }
+  const referenceEmailStatus = await sendGuestTrackingReference(req.guest);
   res.json({
+    ...(referenceEmailStatus && { referenceEmailStatus }),
     amount: quote.amount,
     delivery: quote.orders.reduce((sum, order) => sum + Number(order.deliveryFeeTotal || 0), 0),
     currency: quote.currency
