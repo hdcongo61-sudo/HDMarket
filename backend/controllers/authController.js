@@ -832,6 +832,7 @@ export const resetPassword = asyncHandler(async (req, res) => {
   const verificationCheck = await checkVerificationCode(normalizedEmail, verificationCode, 'password_reset');
   if (verificationCheck?.status !== 'approved') return invalidRecoveryCode(res);
 
+  user.emailVerified = true;
   user.password = newPassword;
   user.passwordResetToken = null;
   user.passwordResetExpires = null;
@@ -883,6 +884,7 @@ export const resetPasswordWithPhoneCode = asyncHandler(async (req, res) => {
   const verificationCheck = await checkPhoneVerificationCode(destination, verificationCode, 'password_reset');
   if (verificationCheck?.status !== 'approved') return invalidRecoveryCode(res);
 
+  user.phoneVerified = true;
   user.password = newPassword;
   user.passwordResetToken = null;
   user.passwordResetExpires = null;

@@ -102,7 +102,7 @@ export const consumePasswordResetToken = async ({ token, newPassword, req = null
   user.password = newPassword;
   user.passwordResetToken = null;
   user.passwordResetExpires = null;
-  user.phoneVerified = true;
+  // A reset link may be handed over manually and proves neither contact.
   user.sessionsInvalidatedAt = new Date();
   user.lastModifiedBy = user._id;
   await user.save();

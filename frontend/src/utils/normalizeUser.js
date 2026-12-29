@@ -49,6 +49,7 @@ export function normalizeUser(raw = {}) {
     phone: safeString(raw.phone),
     phoneVerified: toBool(raw.phoneVerified),
     email: safeString(raw.email),
+    emailVerified: toBool(raw.emailVerified),
     name: safeString(raw.name),
 
     // Permissions
@@ -135,3 +136,8 @@ export function normalizeUser(raw = {}) {
 }
 
 export default normalizeUser;
+
+export const hasVerifiedContact = user => Boolean(
+  (user?.emailVerified === true && user.email?.trim()) ||
+  (user?.phoneVerified === true && user.phone?.trim())
+);

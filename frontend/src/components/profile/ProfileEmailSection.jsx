@@ -89,7 +89,7 @@ export default function ProfileEmailSection({ user, onUserUpdated, sectionId = '
         showToast(data.message || 'Adresse email ajoutée. Un code de vérification a été envoyé.', { variant: 'success' });
       } else {
         setShowForm(false);
-        showToast('✅ Votre email a été ajouté avec succès. Votre compte est maintenant plus sécurisé.', { variant: 'success' });
+        showToast('Adresse ajoutée. Vérifiez-la pour confirmer votre compte.', { variant: 'success' });
       }
     } catch (error) {
       setFormError(getApiErrorMessage(error, 'Impossible d’ajouter cette adresse email.'));
@@ -109,7 +109,7 @@ export default function ProfileEmailSection({ user, onUserUpdated, sectionId = '
       setAwaitingVerification(false);
       setShowForm(false);
       setVerificationCode('');
-      showToast('✅ Votre email a été ajouté avec succès. Votre compte est maintenant plus sécurisé.', { variant: 'success' });
+      showToast('Compte vérifié. Vous pouvez demander à devenir boutique ou livreur.', { variant: 'success' });
     } catch (error) {
       setVerifyError(getApiErrorMessage(error, 'Code de vérification invalide.'));
     } finally {

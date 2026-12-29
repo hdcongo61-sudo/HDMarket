@@ -59,6 +59,7 @@ it('keeps email recovery errors private and leaves phone verification unchanged'
   checkVerificationCode.mockResolvedValueOnce({ status: 'approved' });
   expect((await submitEmail())[0]).toBe(200);
   expect(user.phoneVerified).toBe(false);
+  expect(user.emailVerified).toBe(true);
   expect(user.sessionsInvalidatedAt).toBeInstanceOf(Date);
   expect(user.save).toHaveBeenCalledOnce();
 });
@@ -76,6 +77,7 @@ it.each([
   checkPhoneVerificationCode.mockResolvedValueOnce({ status: 'approved' });
   expect((await submit({ ...input, ...resetFields }, true)).status).toBe(200);
   expect(checkPhoneVerificationCode).toHaveBeenCalledWith(destination, '123456', 'password_reset');
+  expect(user.phoneVerified).toBe(true);
   expect(user.sessionsInvalidatedAt).toBeInstanceOf(Date);
   expect(user.save).toHaveBeenCalledOnce();
 });

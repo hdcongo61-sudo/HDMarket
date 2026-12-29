@@ -27,7 +27,7 @@ const verificationCodeSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ['guest_checkout', 'registration', 'password_reset', 'password_change', 'profile_email_add'],
+      enum: ['guest_checkout', 'registration', 'password_reset', 'password_change', 'profile_email_add', 'profile_phone_verify'],
       required: true,
       index: true
     },

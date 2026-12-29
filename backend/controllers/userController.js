@@ -1749,7 +1749,7 @@ export const sendPasswordChangeCode = asyncHandler(async (req, res) => {
 
 export const changePassword = asyncHandler(async (req, res) => {
   const { verificationCode, newPassword } = req.body;
-  const user = await User.findById(req.user.id).select('email phone');
+  const user = await User.findById(req.user.id);
   if (!user) {
     return res.status(404).json({ message: 'Utilisateur introuvable.' });
   }
@@ -1761,10 +1761,6 @@ export const changePassword = asyncHandler(async (req, res) => {
         message: verificationCheck?.message || 'Code de vérification invalide.'
       });
     }
-    // Only the phone-code path actually proves the phone is reachable —
-    // don't let an email-verified password change mark phoneVerified too,
-    // that would silently bypass the phone check gating Devenir
-    // Boutique / Devenir livreur for anyone with an unrelated phone on file.
     user.phoneVerified = true;
   } else {
     if (!isEmailConfigured()) {
@@ -1779,10 +1775,12 @@ export const changePassword = asyncHandler(async (req, res) => {
         message: verificationCheck?.message || 'Code de vérification invalide.'
       });
     }
+    user.emailVerified = true;
   }
   user.password = newPassword;
   await user.save();
-  res.json({ message: 'Mot de passe mis à jour.' });
+  await invalidateUserCache(user._id, ['users']);
+  res.json({ message: 'Mot de passe mis à jour.', user: sanitizeUser(user) });
 });
 
 // Profile "Add Email Address" card — validate format + uniqueness, save
@@ -1804,6 +1802,9 @@ export const addProfileEmail = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: 'Cette adresse email est déjà utilisée.' });
   }
 
+  if (user.email === rawEmail && user.emailVerified) {
+    return res.json({ user: sanitizeUser(user), verificationSent: false, message: 'Adresse déjà vérifiée.' });
+  }
   user.email = rawEmail;
   user.emailVerified = false;
   await user.save();

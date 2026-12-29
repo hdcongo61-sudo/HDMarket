@@ -58,14 +58,12 @@ export default function ProfilePhoneCompletionCard({ user, onVerifyPhone }) {
             📱 Vérifiez votre numéro
           </h3>
           <p className="mt-1 text-[13px] leading-5 text-gray-600 dark:text-neutral-300">
-            Votre numéro de téléphone n’est pas encore vérifié. Certaines actions restent bloquées tant que ce n’est pas fait.
+            Vérifiez votre numéro pour sécuriser vos versements et récupérer votre compte par SMS.
           </p>
         </div>
       </div>
 
       <ul className="mt-3 grid grid-cols-1 gap-1.5 pl-[3.5rem] text-[12.5px] font-medium text-gray-600 dark:text-neutral-300 sm:grid-cols-2">
-        <li className="flex items-center gap-1.5"><span className="text-emerald-500">✓</span> Devenir boutique</li>
-        <li className="flex items-center gap-1.5"><span className="text-emerald-500">✓</span> Devenir livreur</li>
         <li className="flex items-center gap-1.5"><span className="text-emerald-500">✓</span> Recevoir vos versements</li>
         <li className="flex items-center gap-1.5"><span className="text-emerald-500">✓</span> Sécuriser votre compte</li>
       </ul>

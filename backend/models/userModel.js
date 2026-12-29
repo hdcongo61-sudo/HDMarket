@@ -443,6 +443,11 @@ userSchema.index(
 );
 
 userSchema.pre('validate', async function () {
+  if (!this.isNew) {
+    if (this.isModified('email')) this.emailVerified = false;
+    if (this.isModified('phone')) this.phoneVerified = false;
+    if (this.isModified('emailVerified') || this.isModified('phoneVerified')) this.credibilityUpdatedAt = null;
+  }
   if (typeof this.email === 'string') {
     const trimmed = this.email.trim().toLowerCase();
     // Never persist '' — an unset email is null, matching every other

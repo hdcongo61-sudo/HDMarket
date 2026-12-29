@@ -1,3 +1,4 @@
+import { hasVerifiedContact } from '../utils/normalizeUser';
 import React, { useState, useEffect, useContext, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AuthContext from '../context/AuthContext';
@@ -354,17 +355,17 @@ export default function ShopConversionRequest() {
         )}
 
         {/* Form */}
-        {!user?.phoneVerified ? (
+        {!hasVerifiedContact(user) ? (
           <div className="rounded-2xl border border-amber-100 bg-amber-50 p-6 shadow-sm">
             <p className="text-sm font-bold text-amber-800">
-              Vérifiez d’abord votre numéro de téléphone depuis votre profil avant de faire une demande Devenir Boutique.
+              Vérifiez d’abord votre adresse e-mail ou votre numéro de téléphone depuis votre profil avant de faire une demande Devenir Boutique.
             </p>
             <button
               type="button"
               onClick={() => navigate('/profile')}
               className="mt-3 inline-flex min-h-11 items-center justify-center rounded-xl bg-[#e85d00] px-4 text-sm font-black text-white transition hover:bg-[#d45400]"
             >
-              Vérifier mon numéro
+              Vérifier mon compte
             </button>
           </div>
         ) : !shopConversionEnabled ? (

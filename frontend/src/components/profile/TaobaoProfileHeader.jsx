@@ -1,3 +1,4 @@
+import AccountVerifiedBadge from '../AccountVerifiedBadge';
 import React, { useContext } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -128,6 +129,7 @@ export default function TaobaoProfileHeader({
                   </>
                 )}
               </span>
+              <AccountVerifiedBadge user={user} />
             </div>
             <p className="mt-1 truncate text-[11px] font-semibold text-white/85">
               {isShop

@@ -1,3 +1,4 @@
+import AccountVerifiedBadge from './AccountVerifiedBadge';
 import { normalizeSearchText, splitSearchHighlights } from '../utils/searchText';
 import useCatalogCacheScope from '../hooks/useCatalogCacheScope';
 import { createPortal } from 'react-dom';
@@ -3474,6 +3475,8 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
                           <p className="font-semibold text-gray-900 dark:text-white truncate">
                             {user.name || t('nav.user', 'Utilisateur')}
                           </p>
+                          <AccountVerifiedBadge user={user} />
+                    <AccountVerifiedBadge user={user} />
                           <p className="text-sm text-gray-500 dark:text-gray-400 truncate">{user.email}</p>
                         </div>
                       </div>

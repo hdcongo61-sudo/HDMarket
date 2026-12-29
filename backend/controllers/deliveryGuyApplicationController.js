@@ -1,3 +1,4 @@
+import { hasVerifiedContact } from '../utils/contactVerified.js';
 import asyncHandler from 'express-async-handler';
 import mongoose from 'mongoose';
 import DeliveryGuyApplication from '../models/deliveryGuyApplicationModel.js';
@@ -94,13 +95,10 @@ export const createDeliveryGuyApplication = asyncHandler(async (req, res) => {
     return res.status(409).json({ message: 'Votre compte possède déjà un accès livreur.' });
   }
 
-  // Becoming a delivery agent is a trust-elevating action — require a
-  // verified phone first (accounts can be unverified when SMS verification
-  // was optional at registration, see registration_sms_verification_required).
-  if (!user.phoneVerified) {
+  if (!hasVerifiedContact(user)) {
     return res.status(403).json({
-      message: 'Vérifiez d’abord votre numéro de téléphone depuis votre profil avant de postuler comme livreur.',
-      code: 'PHONE_NOT_VERIFIED'
+      message: 'Vérifiez d’abord votre adresse e-mail ou votre numéro de téléphone depuis votre profil avant de postuler comme livreur.',
+      code: 'CONTACT_NOT_VERIFIED'
     });
   }
 

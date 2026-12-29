@@ -1578,10 +1578,11 @@ export default function Profile() {
       return false;
     }
     try {
-      await api.post('/users/password/change', {
+      const { data } = await api.post('/users/password/change', {
         verificationCode: passwordCode.trim(),
         newPassword: form.password
       });
+      if (data?.user) await updateUser(data.user);
       setPasswordCode('');
       setPasswordCodeSent(false);
       setPasswordCodeError('');

@@ -17,7 +17,8 @@ export const computeBuyerCredibilityScore = ({
   deliveredOrders = 0,
   cancelledOrders = 0,
   disputesLost = 0,
-  phoneVerified = false
+  phoneVerified = false,
+  emailVerified = false
 } = {}) => {
   let score = 80;
   // Reliable history earns trust back slowly (cap +20).
@@ -25,7 +26,7 @@ export const computeBuyerCredibilityScore = ({
   // Cancellations erode trust; disputed losses strongly so.
   score -= Math.min(Number(cancelledOrders) || 0, 10) * 5;
   score -= Math.min(Number(disputesLost) || 0, 5) * 20;
-  if (phoneVerified) score += 5;
+  if (phoneVerified || emailVerified) score += 5;
   return clampScore(score);
 };
 
@@ -35,7 +36,7 @@ export const recalculateBuyerCredibility = async (userId) => {
     Order.countDocuments({ customer: userId, status: 'delivered', updatedAt: { $gte: since } }),
     Order.countDocuments({ customer: userId, status: 'cancelled', updatedAt: { $gte: since } }),
     Dispute.countDocuments({ clientId: userId, status: 'RESOLVED_SELLER', updatedAt: { $gte: since } }),
-    User.findById(userId).select('phoneVerified').lean()
+    User.findById(userId).select('phoneVerified emailVerified').lean()
   ]);
   if (!user) return null;
 
@@ -43,7 +44,8 @@ export const recalculateBuyerCredibility = async (userId) => {
     deliveredOrders,
     cancelledOrders,
     disputesLost,
-    phoneVerified: Boolean(user.phoneVerified)
+    phoneVerified: Boolean(user.phoneVerified),
+    emailVerified: Boolean(user.emailVerified)
   });
   const signals = { deliveredOrders, cancelledOrders, disputesLost };
   await User.updateOne(
