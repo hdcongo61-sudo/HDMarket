@@ -12,7 +12,6 @@ import {
   CurrencyDollarIcon,
   HeartIcon,
   ShieldCheckIcon,
-  StarIcon,
   TruckIcon,
   UserIcon
 } from '@heroicons/react/24/outline';
@@ -46,7 +45,13 @@ export default function TaobaoProfileHeader({
   const avatarUrl = isShop ? user?.shopLogo || profileImagePreview : profileImagePreview;
   const initial = (displayName || 'U').charAt(0).toUpperCase();
 
-  const orderTiles = [
+  const sales = stats.orders?.sales;
+  const orderTiles = isShop ? [
+    { label: 'Nouvelles', icon: CubeIcon, value: sales?.byStatus?.pending?.count, to: '/seller/orders/new' },
+    { label: 'À préparer', icon: BuildingStorefrontIcon, value: sales?.byStatus?.confirmed?.count, to: '/seller/orders/prepare' },
+    { label: 'Livraison', icon: TruckIcon, value: sales?.byStatus?.delivering?.count, to: '/seller/orders/handoff' },
+    { label: 'Terminées', icon: ShieldCheckIcon, value: sales?.byStatus?.delivered?.count, to: '/seller/orders/completed' }
+  ] : [
     { label: 'À payer', icon: CurrencyDollarIcon, value: stats.orders?.purchases?.byStatus?.pending?.count || 0, to: '/orders/payment_due' },
     { label: 'Acceptées', icon: CubeIcon, value: stats.orders?.purchases?.byStatus?.confirmed?.count || 0, to: '/orders/awaiting_seller' },
     { label: 'Livraison', icon: TruckIcon, value: stats.orders?.purchases?.byStatus?.delivering?.count || 0, to: '/orders/delivery' },
@@ -56,15 +61,15 @@ export default function TaobaoProfileHeader({
   const statTiles = isShop
     ? [
         { label: 'Annonces', icon: BuildingStorefrontIcon, value: stats.listings?.total || 0, action: () => onTab('shop') },
-        { label: 'Commandes', icon: CubeIcon, value: stats.orders?.purchases?.totalCount || 0, action: () => onTab('orders') },
+        { label: 'Ventes', icon: CubeIcon, value: sales?.totalCount || 0, to: '/seller/orders/all' },
         { label: 'Vues', icon: ClockIcon, value: stats.performance?.views || 0, action: () => onTab('stats') },
-        { label: 'Avis', icon: StarIcon, value: stats.reviews?.total || 0, action: () => onTab('stats') }
+        { label: 'Favoris reçus', icon: HeartIcon, value: stats.engagement?.favoritesReceived || 0, action: () => onTab('stats') }
       ]
     : [
         { label: 'Favoris', icon: HeartIcon, value: favorites.length, action: null, to: '/favorites' },
         { label: 'Commandes', icon: CubeIcon, value: stats.orders?.purchases?.totalCount || 0, action: () => onTab('orders') },
         { label: 'Vus récemment', icon: ClockIcon, value: recentItems.length, action: null, to: '/recent' },
-        { label: 'Mes avis', icon: StarIcon, value: stats.reviews?.total || 0, action: () => onTab('stats') }
+        { label: 'Annonces', icon: BuildingStorefrontIcon, value: stats.listings?.total || 0, action: () => onTab('stats') }
       ];
 
   return (
@@ -217,9 +222,9 @@ export default function TaobaoProfileHeader({
 
         <div className="rounded-2xl bg-white p-3 shadow-lg ring-1 ring-black/5">
           <div className="flex items-center justify-between px-1">
-            <p className="text-sm font-black text-neutral-900">Mes commandes</p>
+            <p className="text-sm font-black text-neutral-900">{isShop ? 'Commandes clients' : 'Mes commandes'}</p>
             <Link
-              to="/orders"
+              to={isShop ? '/seller/orders/all' : '/orders'}
               className="inline-flex items-center text-[11px] font-bold text-neutral-500"
             >
               Tout <ChevronRightIcon className="h-3.5 w-3.5" />

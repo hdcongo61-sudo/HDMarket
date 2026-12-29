@@ -1,3 +1,5 @@
+import StaffProfileHeader from '../components/profile/StaffProfileHeader';
+import { profileView } from '../utils/profileView';
 import DailyRecap from '../components/DailyRecap';
 import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import React, { lazy, Suspense, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
@@ -451,6 +453,8 @@ const createEditedProfileImageFile = async ({
 
 export default function Profile() {
   const { user, updateUser, logout } = useContext(AuthContext);
+  const view = profileView(user);
+  const isStaff = view.kind === 'staff';
   const queryClient = useQueryClient();
   const { cities, communes, runtime } = useAppSettings();
   const { showToast } = useToast();
@@ -534,7 +538,8 @@ export default function Profile() {
   const [passwordCodeMessage, setPasswordCodeMessage] = useState('');
   const location = useLocation();
   const navigateProfile = useNavigate();
-  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(location.search).get('tab') === 'stats' ? 'stats' : 'profile');
+  const [requestedTab, setActiveTab] = useState(() => new URLSearchParams(location.search).get('tab') === 'stats' ? 'stats' : 'profile');
+  const activeTab = view.tabs.includes(requestedTab) ? requestedTab : 'profile';
   useEffect(() => { if (new URLSearchParams(location.search).get('tab') === 'stats') setActiveTab('stats'); }, [location.search]);
   const [deactivationModalOpen, setDeactivationModalOpen] = useState(false);
   const [deactivationConfirmation, setDeactivationConfirmation] = useState('');
@@ -601,22 +606,16 @@ export default function Profile() {
     }
   };
 
-  const mobileTabs = useMemo(() => {
-    const base = [
-      { id: 'profile', label: 'Profil', icon: UserIcon },
-      { id: 'stats', label: 'Statistiques', icon: ChartBarIcon },
-      { id: 'performance', label: 'Performance', icon: ArrowTrendingUpIcon },
-      { id: 'orders', label: 'Commandes', icon: ClipboardDocumentListIcon }
-    ];
-    if (user?.accountType === 'shop') {
-      base.push({ id: 'shop', label: 'Boutique', icon: BuildingStorefrontIcon });
-    }
-    base.push(
-      { id: 'notifications', label: 'Notifications', icon: BellIcon },
-      { id: 'security', label: 'Sécurité', icon: LockClosedIcon }
-    );
-    return base;
-  }, [user?.accountType]);
+  const tabDetails = {
+    profile: ['Profil', UserIcon],
+    orders: ['Mes commandes', ClipboardDocumentListIcon],
+    shop: ['Boutique', BuildingStorefrontIcon],
+    stats: [view.kind === 'personal' ? 'Mon activité' : 'Statistiques', ChartBarIcon],
+    performance: ['Performance', ArrowTrendingUpIcon],
+    notifications: ['Notifications', BellIcon],
+    security: ['Sécurité', LockClosedIcon]
+  };
+  const profileTabs = view.tabs.map(id => ({ id, label: tabDetails[id][0], icon: tabDetails[id][1] }));
 
   // Single source of truth for the "Profil complété à X%" score and the
   // per-field checklist — see utils/profileCompletion.js (differentiates
@@ -750,7 +749,7 @@ export default function Profile() {
   }, [currentShopCoordinates, mapPickerOpen, mapPickerSelection, user?.shopLocationAddress]);
 
   useEffect(() => {
-    if (!user) {
+    if (!user || isStaff) {
       setStats(createDefaultStats());
       setStatsError('');
       setStatsLoading(false);
@@ -810,7 +809,7 @@ export default function Profile() {
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [user, isStaff]);
 
   const fetchOrders = useCallback(async () => {
     if (!user) return;
@@ -1605,13 +1604,13 @@ export default function Profile() {
       showToast(message, { variant: 'error' });
       return;
     }
-    if (form.accountType === 'shop' && !form.city) {
+    if (!isStaff && form.accountType === 'shop' && !form.city) {
       const message = 'Veuillez sélectionner la ville de votre boutique.';
       setError(message);
       showToast(message, { variant: 'error' });
       return;
     }
-    if (form.accountType === 'shop' && availableCommunes.length > 0 && !form.commune) {
+    if (!isStaff && form.accountType === 'shop' && availableCommunes.length > 0 && !form.commune) {
       const message = 'Veuillez sélectionner votre commune.';
       setError(message);
       showToast(message, { variant: 'error' });
@@ -1626,7 +1625,7 @@ export default function Profile() {
         if (!passwordUpdated) return;
       }
       if (
-        form.accountType === 'shop' &&
+        !isStaff && form.accountType === 'shop' &&
         (!form.shopName || !form.shopAddress || !form.shopDescription.trim())
       ) {
         const message = 'Veuillez renseigner le nom, l’adresse et la description de votre boutique.';
@@ -1648,13 +1647,15 @@ export default function Profile() {
         'profileImage',
         profileImagePreview && !profileImageFile ? profileImagePreview : ''
       );
-      payload.append('accountType', form.accountType);
-      payload.append('city', form.city || '');
-      payload.append('commune', form.city ? form.commune || '' : '');
-      payload.append('cityId', form.city ? selectedCityId : '');
-      payload.append('communeId', form.city ? selectedCommuneId : '');
-      payload.append('address', form.address.trim());
-      if (form.accountType === 'shop') {
+      if (!isStaff) {
+        payload.append('accountType', form.accountType);
+        payload.append('city', form.city || '');
+        payload.append('commune', form.city ? form.commune || '' : '');
+        payload.append('cityId', form.city ? selectedCityId : '');
+        payload.append('communeId', form.city ? selectedCommuneId : '');
+        payload.append('address', form.address.trim());
+      }
+      if (!isStaff && form.accountType === 'shop') {
         payload.append('shopName', form.shopName);
         payload.append('shopAddress', form.shopAddress);
         payload.append('shopDescription', form.shopDescription.trim());
@@ -1799,13 +1800,16 @@ export default function Profile() {
   return (
     <div className="hd-profile-flow hd-commerce-shell min-h-screen">
       <div className="max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-6">
+        {!isStaff && <>
         <div className="mb-5 space-y-3 sm:mb-8">
           <ProfilePhoneCompletionCard user={user} onVerifyPhone={scrollToPhoneSection} />
           <ProfileEmailCompletionCard user={user} onAddEmail={scrollToEmailSection} />
         </div>
+        </>}
 
-        {/* En-tête — style Taobao 我的淘宝, différencié Particulier / Boutique */}
-        <TaobaoProfileHeader
+        {isStaff ? (
+          <StaffProfileHeader user={user} label={view.staffLabel} photo={profileImagePreview} />
+        ) : <TaobaoProfileHeader
           user={user}
           profileImagePreview={profileImagePreview}
           stats={stats}
@@ -1813,13 +1817,24 @@ export default function Profile() {
           profileCompletionPercent={profileCompletionPercent}
           userShopLink={userShopLink}
           onTab={setActiveTab}
-        />
+        />}
 
-        {activeTab === 'profile' && <DailyRecap key={user._id || user.id} shop={user.accountType === 'shop'} />}
+        {view.kind === 'personal' && activeTab === 'profile' && <DailyRecap key={user._id || user.id} />}
+        {view.kind === 'shop' && activeTab === 'profile' && (
+          <nav aria-label="Gestion de la boutique" className="my-4 grid grid-cols-2 gap-3">
+            <Link className="flex items-center justify-center gap-2 rounded-xl bg-white px-2 py-3 text-sm font-bold text-neutral-900 shadow-sm" to="/seller/products">
+              <BuildingStorefrontIcon className="h-5 w-5 text-orange-600" /> Mes annonces
+            </Link>
+            <Link className="flex items-center justify-center gap-2 rounded-xl bg-white px-2 py-3 text-sm font-bold text-neutral-900 shadow-sm" to="/seller/analytics">
+              <ChartBarIcon className="h-5 w-5 text-orange-600" /> Suivi des ventes
+            </Link>
+          </nav>
+        )}
         {/* Navigation par onglets — mobile: sticky horizontal avec indicateur animé + progression */}
         {isMobile ? (
           <div className="hd-profile-sticky -mx-4 px-4 pt-2 pb-3 mb-4 bg-white/95 dark:bg-gray-900/95 border-b border-gray-200/80 dark:border-gray-800/80 shadow-sm">
             {/* Barre de progression du profil */}
+            {!isStaff && <>
             <div className="mb-3">
               <div className="flex items-center justify-between text-xs mb-1.5">
                 <span className="font-medium text-gray-500 dark:text-gray-400">Profil complété</span>
@@ -1832,9 +1847,10 @@ export default function Profile() {
                 />
               </div>
             </div>
+            </>}
             {/* Onglets horizontaux scrollables */}
             <div className="flex gap-1 overflow-x-auto hide-scrollbar pb-1 -mx-1">
-              {mobileTabs.map((tab) => {
+              {profileTabs.map((tab) => {
                 const Icon = tab.icon;
                 const isActive = activeTab === tab.id;
                 return (
@@ -1856,13 +1872,9 @@ export default function Profile() {
             </div>
           </div>
         ) : (
-          <div className="flex flex-col gap-2 sm:flex-row sm:gap-1 bg-white rounded-2xl p-2 sm:p-1 shadow-sm border border-gray-100 mb-6">
-            {[
-              { id: 'profile', label: 'Profil', icon: UserIcon },
-              { id: 'stats', label: 'Statistiques', icon: ChartBarIcon },
-              { id: 'performance', label: 'Performance', icon: ArrowTrendingUpIcon },
-              { id: 'orders', label: 'Mes commandes', icon: ClipboardDocumentListIcon }
-            ].map((tab) => {
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-1 bg-white rounded-2xl p-2 sm:p-1 shadow-sm border border-gray-100 mb-6">
+            {profileTabs.map((tab) => {
+
               const Icon = tab.icon;
               return (
                 <button
@@ -1886,12 +1898,14 @@ export default function Profile() {
         {activeTab === 'profile' && (
           <>
             <div id="profile-edit-form" className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+            {!isStaff && <>
             <ProfileCompletionChecklist
               checks={profileCompletion.checks}
               percent={profileCompletion.percent}
               isComplete={profileCompletion.isComplete}
               onFix={handleCompletionFix}
             />
+            </>}
             <div className="mt-6 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3 mb-6">
               <div className="w-2 h-6 bg-neutral-900 rounded-full"></div>
               <h2 className="text-xl font-semibold text-gray-900">Informations personnelles</h2>
@@ -2039,6 +2053,7 @@ export default function Profile() {
                   </div>
                 </div>
 
+                {!isStaff && <>
                 <div className="space-y-2">
                   <label className="flex items-center space-x-2 text-sm font-medium text-gray-700">
                     <MapPinIcon className="w-4 h-4 text-neutral-700" />
@@ -2181,10 +2196,12 @@ export default function Profile() {
                     </div>
                   )}
                   </div>
+                </>}
                 </div>
               </section>
 
               {/* Confiance acheteur (score dérivé de l'historique de commandes) */}
+              {view.kind === 'personal' && <>
               <section className="rounded-2xl border border-emerald-100 bg-emerald-50/40 p-4 sm:p-5 space-y-2">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <div className="flex items-center space-x-2">
@@ -2202,9 +2219,10 @@ export default function Profile() {
                     : ''}
                 </p>
               </section>
+              </>}
 
               {/* Section boutique conditionnelle */}
-              {form.accountType === 'shop' && (
+              {!isStaff && form.accountType === 'shop' && (
                 <section className="rounded-2xl border border-amber-100 bg-amber-50/30 p-4 sm:p-5 space-y-6">
                   <div className="flex items-center space-x-3 flex-wrap gap-y-2">
                     <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700">
