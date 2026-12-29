@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { searchIntentPath } from '../utils/aiSearchIntent';
 import SearchMediaControls from './search/SearchMediaControls';
 import useServiceAvailability from '../hooks/useServiceAvailability';
-import React, { useContext, useState, useEffect, useCallback, useRef } from "react";
+import React, { useContext, useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { Link, NavLink, useNavigate, useLocation } from "react-router-dom";
 import { io } from "socket.io-client";
 import AuthContext from "../context/AuthContext";
@@ -21,7 +21,7 @@ import { formatPriceWithStoredSettings } from "../utils/priceFormatter";
 import { hasAnyPermission } from "../utils/permissions";
 import { resolveUserProfileImage } from "../utils/userAvatar";
 import { useAppSettings } from "../context/AppSettingsContext";
-import useCategories from '../hooks/useCategories';
+import useCategories, { populatedCategoryGroups } from '../hooks/useCategories';
 import { subscribeToSettingsRefresh } from '../utils/settingsRefresh';
 import useAppBrandLogo from '../hooks/useAppBrandLogo';
 import { loadSearchSuggestions } from '../utils/searchSuggestions';
@@ -151,7 +151,7 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
     };
   }, [notificationsOpen, cartOpen]);
 
-  const { categoryGroups } = useCategories();
+  const { browseCategoryGroups: categoryGroups, loading: categoriesLoading } = useCategories();
   const { t, cities, isFeatureEnabled, getRuntimeValue, app, ui } = useAppSettings();
   const aiRecommendationsEnabled = isFeatureEnabled('enable_ai_recommendations', {
     defaultValue: true
@@ -306,8 +306,10 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
     shopVerified: false,
     condition: ''
   });
-  const [availableCategories, setAvailableCategories] = useState([]);
-  const [categoriesLoading, setCategoriesLoading] = useState(false);
+  const availableCategories = useMemo(() => categoryGroups.flatMap(group => [
+    { value: group.id, title: group.label },
+    ...group.options.filter(option=>option.value!==group.id).map(option=>({ value: option.value, title: option.label }))
+  ]), [categoryGroups]);
   const [shops, setShops] = useState([]);
   const [shopsLoading, setShopsLoading] = useState(false);
   const [shopsError, setShopsError] = useState("");
@@ -1568,7 +1570,10 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
   const handleCategorySelect = (category) => {
     setShowResults(false);
     setIsHistoryPanelOpen(false);
-    navigate(`/products?category=${encodeURIComponent(category.title)}&search=${encodeURIComponent(searchQuery.trim())}`);
+    const value = categoryGroups.flatMap(group => [{ value: group.id, label: group.label }, ...group.options])
+      .find(item => item.value === category.slug || normalizeSearchText(item.label) === normalizeSearchText(category.title))?.value;
+    navigate(value ? `/categories/${encodeURIComponent(value)}` : `/products?category=${encodeURIComponent(category.slug || category.title)}`);
+    setIsSearchFullScreen(false);
     setSearchQuery("");
   };
 
@@ -1678,8 +1683,8 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
                 <option disabled>{t('common.loading', 'Chargement...')}</option>
               ) : (
                 availableCategories.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
+                  <option key={cat.value} value={cat.value}>
+                    {cat.title}
                   </option>
                 ))
               )}
@@ -1797,7 +1802,7 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
   const renderSearchSuggestions = () => {
     const recentSearches = searchHistory.slice(0, 5);
     const hasRecentSearches = recentSearches.length > 0;
-    const topCategories = availableCategories.slice(0, 4);
+    const topCategories = populatedCategoryGroups(categoryGroups).slice(0, 4).map(group => ({ value: group.id, title: group.label }));
 
     return (
       <div className="max-h-[400px] overflow-auto">
@@ -1851,11 +1856,11 @@ className={`h-4 w-4 text-gray-500 transition-transform ${showFilters ? 'rotate-1
             <div className="p-2 grid grid-cols-2 gap-2">
               {topCategories.map((category) => (
                 <button
-                  key={category._id || category.title}
+                  key={category._id || category.value || category.title}
                   type="button"
                   onClick={() => {
                     setShowResults(false);
-                    navigate(`/products?category=${encodeURIComponent(category.title)}`);
+                    navigate(`/categories/${encodeURIComponent(category.value || category.title)}`);
                   }}
                   className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:border-[#0A0A0A]/40 hover:bg-[rgba(10,10,10,0.06)] transition-all text-left group"
                 >
@@ -3929,7 +3934,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isCategoryMenuOpen ? "ro
                                 return (
                                   <li key={group.id}>
                                     <Link
-                                      to={`/categories/${group.options?.[0]?.value || ''}`}
+                                      to={`/categories/${group.id}`}
                                       onMouseEnter={() => setActiveCategoryGroupId(group.id)}
                                       onFocus={() => setActiveCategoryGroupId(group.id)}
                                       onClick={() => setIsCategoryMenuOpen(false)}
@@ -3976,7 +3981,7 @@ className={`h-3.5 w-3.5 ${isActive ? 'text-[#e85d00]' : 'text-gray-300 dark:text
                                     ) : null}
                                   </div>
                                   <Link
-                                    to={`/categories/${activeGroup.options?.[0]?.value || ''}`}
+                                    to={`/categories/${activeGroup.id}`}
                                     onClick={() => setIsCategoryMenuOpen(false)}
                                     className="shrink-0 rounded-full border border-gray-200 px-3 py-1.5 text-xs font-black text-gray-600 transition hover:border-[#e85d00] hover:text-[#e85d00] dark:border-gray-700 dark:text-gray-300"
                                   >

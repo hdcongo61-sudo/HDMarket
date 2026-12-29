@@ -360,7 +360,7 @@ const fetchProducts = useCallback(async (requestSignal, force = false, fromTop =
     }, { replace: true });
   };
 
-  const categoryMeta = useMemo(() => getCategoryMeta(categoryFilter), [categoryFilter]);
+  const categoryMeta = useMemo(() => getCategoryMeta(categoryFilter), [categoryFilter, getCategoryMeta]);
 
   const clearCategoryFilter = useCallback(() => {
     setCategoryFilter('');

@@ -1,4 +1,5 @@
 import { buildSearchRegex, MAX_SEARCH_LENGTH } from '../utils/searchText.js';
+import { buildCatalogCategoryFilter } from '../services/catalogCategoryService.js';
 import { photoRatioIndex } from '../utils/productPhotoRatios.js';
 import asyncHandler from 'express-async-handler';
 import crypto from 'crypto';
@@ -47,6 +48,7 @@ import {
 import { getSellerResponseStats } from '../utils/sellerResponseStats.js';
 import {
   invalidateVerifiedProductCache,
+  getBlockedSellerObjectIds,
   isListingFeeSettledForProduct,
   withVerifiedPublicProductFilter
 } from '../utils/publicProductVisibility.js';
@@ -746,24 +748,7 @@ const resolveDeliveryConfig = ({
   };
 };
 
-const getBlockedSellerIdsSet = async () => {
-  // Get users that are blocked OR have canBeViewed restriction
-  const blockedUsers = await User.find({
-    $or: [
-      { isBlocked: true },
-      { 'restrictions.canBeViewed.restricted': true }
-    ]
-  }).select('_id restrictions').lean();
-
-  if (!blockedUsers.length) return new Set();
-
-  // Filter to only include users that are actually blocked or have active canBeViewed restriction
-  const blockedIds = blockedUsers
-    .filter((user) => user.isBlocked || isRestricted(user, 'canBeViewed'))
-    .map((user) => String(user._id));
-
-  return new Set(blockedIds);
-};
+const getBlockedSellerIdsSet = async () => new Set((await getBlockedSellerObjectIds()).map(String));
 
 const applyBlockedUsersToFilter = (baseFilter = {}, blockedSet) => {
   if (!blockedSet.size) return baseFilter;
@@ -1470,9 +1455,9 @@ export const getPublicProducts = asyncHandler(async (req, res) => {
 
   // Category filter
   if (category) {
-    const categoryMatcher = buildSearchRegex(category, { exact: true });
-    if (category.trim() && !categoryMatcher) return res.status(400).json({ message: 'Recherche invalide.' });
-    if (categoryMatcher) filter.category = categoryMatcher;
+    if (category.trim() && !buildSearchRegex(category, { exact: true })) return res.status(400).json({ message: 'Recherche invalide.' });
+    const categoryFilter = await buildCatalogCategoryFilter(category, req.countryContext?.code);
+    if (categoryFilter) filter.$and = [...(filter.$and || []), categoryFilter];
   }
 
   // City filter
@@ -2392,9 +2377,11 @@ export const getPublicWholesaleProducts = asyncHandler(async (req, res) => {
   if (q && !matcher) return res.status(400).json({ message: 'Recherche invalide.' });
   if (matcher) filter.$or = [{ title: matcher }, { description: matcher }];
 
-  const categoryMatcher = buildSearchRegex(category, { exact: true });
-  if (category && !categoryMatcher) return res.status(400).json({ message: 'Recherche invalide.' });
-  if (categoryMatcher) filter.category = categoryMatcher;
+  if (category && !buildSearchRegex(category, { exact: true })) return res.status(400).json({ message: 'Recherche invalide.' });
+  if (category) {
+    const categoryFilter = await buildCatalogCategoryFilter(category, req.countryContext?.code);
+    if (categoryFilter) filter.$and = [...(filter.$and || []), categoryFilter];
+  }
 
   const baseFilter = applyBlockedUsersToFilter(filter, blockedSellerIds);
   const visibleFilter = await withVerifiedPublicProductFilter(baseFilter);

@@ -23,7 +23,8 @@ import GroupBuyHomeSection from "../components/GroupBuyHomeSection";
 import DailyDealsStrip from "../components/DailyDealsStrip";
 import RecentlyViewedShelf from "../components/RecentlyViewedShelf";
 import OnboardingChecklistCard from "../components/OnboardingChecklistCard";
-import useCategories from '../hooks/useCategories';
+import useCategories, { populatedCategoryGroups } from '../hooks/useCategories';
+import CategoryBrowser from '../components/categories/CategoryBrowser';
 import { ArrowPathIcon, BoltIcon, BuildingStorefrontIcon, ChevronRightIcon, ClockIcon, CreditCardIcon, CubeIcon, FilmIcon, FireIcon, HeartIcon, MagnifyingGlassIcon, MapPinIcon, MoonIcon, PlayIcon, ShieldCheckIcon, ShoppingBagIcon, SparklesIcon, Squares2X2Icon, StarIcon, SunIcon, TagIcon, TrophyIcon, TruckIcon, UserIcon, UsersIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { formatPriceWithStoredSettings } from "../utils/priceFormatter";
 import useDesktopExternalLink from "../hooks/useDesktopExternalLink";
@@ -321,7 +322,8 @@ const ProductVideosHomeSection = ({ enabled }) => {
 export default function Home() {
   const { user } = useContext(AuthContext);
   const { buyForMeEnabled, parcelDeliveryEnabled, payForOtherEnabled, fullPaymentFreeDeliveryEnabled } = useServiceAvailability();
-  const { categoryGroups, allCategoryOptions } = useCategories();
+  const { browseCategoryGroups: categoryGroups, allCategoryOptions } = useCategories();
+  const availableCategories = populatedCategoryGroups(categoryGroups);
   const {
     city: preferredCity,
     cities: configuredCities,
@@ -1403,9 +1405,10 @@ const loadDiscountProducts = async () => {
     );
     const discoveryTabs = [
       { label: 'Recommandé', to: '/' },
-      { label: 'Mode', to: '/categories/pret-porter' },
-      { label: 'Maison', to: '/categories/meubles' },
-      { label: 'Tech', to: '/categories/telephones' },
+      ...availableCategories.slice(0, 3).map(group => ({
+        label: ({ home: 'Maison', fashion: 'Mode', electronics: 'Tech', sport: 'Sport' })[group.id] || group.label,
+        to: `/categories/${group.id}`
+      })),
       { label: 'Promos', to: '/top-deals' }
     ];
     const shortcutItems = [
@@ -1657,7 +1660,7 @@ const loadDiscountProducts = async () => {
             </span>
             <span className="leading-4">{t('home.allProductsShortcut', 'Tous les produits')}</span>
           </Link>
-          {categoryGroups.filter(group => group.options?.length).map((group) => {
+          {availableCategories.filter(group => group.options?.length).map((group) => {
             const Icon = group.icon || Squares2X2Icon;
             return (
               <button type="button" key={group.id} onClick={() => { setSelectedGroup(group); setCategoryModalOpen(true); }}
@@ -1669,6 +1672,11 @@ const loadDiscountProducts = async () => {
               </button>
             );
           })}
+          <button type="button" onClick={() => { setSelectedGroup(null); setCategoryModalOpen(true); }}
+            className="flex w-[86px] shrink-0 snap-start flex-col items-center gap-1 text-center text-xs font-semibold text-stone-800">
+            <span className="grid h-12 w-12 place-items-center rounded-xl border border-[#e3e0da] bg-white text-[#b54708]"><Squares2X2Icon className="h-6 w-6" aria-hidden="true"/></span>
+            Toutes les catégories
+          </button>
         </nav>
 
         {showHomeUsageGuide && <HomeUsageGuideLink />}
@@ -1839,7 +1847,7 @@ const loadDiscountProducts = async () => {
               return (
                 <Link
                   key={group.id}
-                  to={`/categories/${group.options?.[0]?.value || ''}`}
+                  to={`/categories/${group.id}`}
                   className="inline-flex min-w-0 max-w-[138px] max-[375px]:max-w-[124px] items-center justify-center gap-1.5 max-[375px]:gap-1 px-3.5 max-[375px]:px-3 py-2 max-[375px]:py-1.5 rounded-full border border-gray-200 bg-white text-xs max-[375px]:text-[11px] font-black leading-none text-gray-800 whitespace-nowrap shadow-sm active:scale-95 transition-transform"
                   title={group.label}
                 >
@@ -2818,9 +2826,9 @@ const loadDiscountProducts = async () => {
           <nav aria-label="Catégories de produits" className="overflow-hidden rounded-2xl border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-950">
             <h2 className="flex items-center gap-2 px-2 pb-3 pt-1 text-sm font-bold"><Squares2X2Icon className="h-5 w-5 text-orange-600" />Toutes les catégories</h2>
             <div className="space-y-0.5">
-              {categoryGroups.slice(0, 8).map((group) => {
+              {availableCategories.slice(0, 8).map((group) => {
                 const Icon = group.icon;
-                return <Link key={group.id} to={`/categories/${group.options?.[0]?.value || ''}`} className="group flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm text-neutral-700 transition hover:bg-orange-50 hover:text-orange-700 dark:text-neutral-300 dark:hover:bg-neutral-900">
+                return <Link key={group.id} to={`/categories/${group.id}`} className="group flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm text-neutral-700 transition hover:bg-orange-50 hover:text-orange-700 dark:text-neutral-300 dark:hover:bg-neutral-900">
                   {Icon && <Icon className="h-4 w-4 shrink-0 text-neutral-400 group-hover:text-orange-600" />}
                   <span className="min-w-0 flex-1 truncate">{group.label}</span><ChevronRightIcon className="h-3 w-3 shrink-0" />
                 </Link>;
@@ -3600,72 +3608,8 @@ const loadDiscountProducts = async () => {
           onClose={() => setCategoryModalOpen(false)}
         />
         <ModalBody className="space-y-5">
-          {selectedGroup ? (
-            <div className="grid gap-2">
-              {selectedGroup.options.map(option => (
-                <Link key={option.value} to={'/categories/' + option.value} onClick={() => setCategoryModalOpen(false)}
-                  className="flex min-h-12 items-center justify-between rounded-xl bg-orange-50 p-3 font-semibold text-stone-900">
-                  {option.label}<ChevronRightIcon className="h-4 w-4" />
-                </Link>
-              ))}
-            </div>
-          ) : <>
-          <Link
-            to="/products"
-            onClick={() => setCategoryModalOpen(false)}
-            className="hd-primary-button inline-flex min-h-[44px] items-center gap-2 rounded-full px-4 py-2.5 text-sm font-black"
-          >
-            <Squares2X2Icon className="h-4 w-4" />
-            Voir tout le catalogue
-          </Link>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {categoryGroups.map((group) => {
-              const Icon = group.icon;
-              const firstOption = group.options?.[0]?.value || '';
-              return (
-                <article
-                  key={group.id}
-                  className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm"
-                >
-                  <Link
-                    to={`/categories/${firstOption}`}
-                    onClick={() => setCategoryModalOpen(false)}
-                    className="group flex items-start gap-3"
-                  >
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gray-100 text-[#e85d00] ring-1 ring-gray-200 transition group-hover:scale-105">
-                      {Icon ? <Icon className="h-6 w-6" /> : <Squares2X2Icon className="h-6 w-6" />}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-base font-black text-gray-900">{group.label}</span>
-                      <span className="mt-1 line-clamp-2 block text-xs font-semibold leading-5 text-gray-500">{group.description}</span>
-                    </span>
-                  </Link>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    {group.options.slice(0, 5).map((option) => (
-                      <Link
-                        key={option.value}
-                        to={`/categories/${option.value}`}
-                        onClick={() => setCategoryModalOpen(false)}
-                        className="rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-black text-gray-500 transition hover:bg-orange-100"
-                      >
-                        {option.label}
-                      </Link>
-                    ))}
-                    {group.options.length > 5 ? (
-                      <Link
-                        to={`/categories/${firstOption}`}
-                        onClick={() => setCategoryModalOpen(false)}
-                        className="rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs font-black text-gray-600 transition hover:border-gray-200 hover:text-[#e85d00]"
-                      >
-                        +{group.options.length - 5}
-                      </Link>
-                    ) : null}
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        </>}
+          <CategoryBrowser groups={categoryGroups} selected={selectedGroup} onSelect={setSelectedGroup}
+            onClose={() => setCategoryModalOpen(false)} />
         </ModalBody>
       </BaseModal>
     </div>

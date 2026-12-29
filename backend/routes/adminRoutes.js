@@ -170,6 +170,7 @@ import {
   restoreCategoryAdmin,
   reorderCategoriesAdmin,
   importCategoriesAdmin,
+  applyHomeCategoryPresetAdmin,
   exportCategoriesAdmin,
   reassignCategoryProductsAdmin
 } from '../controllers/categoryController.js';
@@ -547,6 +548,7 @@ router.get('/categories/export', exportCategoriesAdmin);
 router.post('/categories', adminMutationIdempotency, createCategoryAdmin);
 router.post('/categories/reorder', adminMutationIdempotency, reorderCategoriesAdmin);
 router.post('/categories/import', adminMutationIdempotency, importCategoriesAdmin);
+router.post('/categories/home-preset', adminMutationIdempotency, applyHomeCategoryPresetAdmin);
 router.post('/categories/reassign-products', adminMutationIdempotency, reassignCategoryProductsAdmin);
 router.patch('/categories/:id', validate(schemas.idParam, 'params'), adminMutationIdempotency, updateCategoryAdmin);
 router.post('/categories/:id/soft-delete', validate(schemas.idParam, 'params'), adminMutationIdempotency, softDeleteCategoryAdmin);

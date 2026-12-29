@@ -1,6 +1,8 @@
 import mongoose from 'mongoose';
 import Payment from '../models/paymentModel.js';
 import Product from '../models/productModel.js';
+import User from '../models/userModel.js';
+import { isRestricted } from './restrictionCheck.js';
 
 const VERIFIED_PRODUCT_CACHE_TTL_MS = Math.max(
   15_000,
@@ -15,6 +17,14 @@ const normalizeObjectIds = (values = []) =>
   values
     .filter((value) => mongoose.Types.ObjectId.isValid(value))
     .map((value) => new mongoose.Types.ObjectId(value));
+
+// Shared visibility check so category counters cannot expose hidden sellers.
+export const getBlockedSellerObjectIds = async () => {
+  const users = await User.find({
+    $or: [{ isBlocked: true }, { 'restrictions.canBeViewed.restricted': true }]
+  }).select('_id isBlocked restrictions').lean();
+  return users.filter(user => user.isBlocked || isRestricted(user, 'canBeViewed')).map(user => user._id);
+};
 
 export const invalidateVerifiedProductCache = () => {
   cachedVerifiedProductIds = null;

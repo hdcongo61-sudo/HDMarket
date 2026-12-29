@@ -20,7 +20,7 @@ import { readRouteViewCache, writeRouteViewCache } from '../utils/routeViewCache
 const PAGE_SIZE = 12;
 
 export default function AdvancedSearch() {
-  const { categoryGroups } = useCategories();
+  const { browseCategoryGroups: categoryGroups } = useCategories();
   const { cities, t } = useAppSettings();
   const cacheScope = useCatalogCacheScope();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -601,6 +601,7 @@ export default function AdvancedSearch() {
                     <option value="">{t('search.allCategories', 'Toutes les catégories')}</option>
                     {categoryGroups.map((group) => (
                       <optgroup key={group.id} label={group.label}>
+                        {!group.options.some(option => option.value === group.id) && <option value={group.id}>Tout · {group.label}</option>}
                         {group.options.map((option) => (
                           <option key={option.value} value={option.value}>
                             {option.label}

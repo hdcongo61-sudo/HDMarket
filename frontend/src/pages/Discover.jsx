@@ -84,7 +84,7 @@ function ProductRail({ products = [], loading = false, emptyLabel = 'Aucun produ
 }
 
 export default function Discover() {
-  const { categoryGroups } = useCategories();
+  const { browseCategoryGroups: categoryGroups } = useCategories();
   const { user } = useContext(AuthContext);
   const { city: preferredCity, t } = useAppSettings();
   const [sections, setSections] = useState({ topDeals: [], topSales: [], newProducts: [], local: [] });
@@ -110,9 +110,9 @@ export default function Discover() {
         .slice(0, 10)
         .map((group) => ({
           label: group.label,
-          value: group.options[0]?.value || ''
+          value: group.id
         })),
-    []
+    [categoryGroups]
   );
 
   const loadDiscover = useCallback(async () => {

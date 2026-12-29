@@ -404,6 +404,7 @@ export const invalidateAdminCache = async (domains = []) => {
 export const invalidateProductCache = async () => {
   let count = 0;
   count += await invalidatePattern(buildCachePattern({ domain: 'products', scope: 'public', id: '*', params: '*' }));
+  count += await invalidatePattern(buildCachePattern({ domain: 'categories', scope: 'public', id: '*', params: '*' }));
   count += await invalidatePattern(buildCachePattern({ domain: 'products', scope: 'seller', id: '*', params: '*' }));
   count += await invalidatePattern(buildCachePattern({ domain: 'products', scope: 'user', id: '*', params: '*' }));
   count += await invalidatePattern(buildCachePattern({ domain: 'dashboard', scope: 'seller', id: '*', params: '*' }));

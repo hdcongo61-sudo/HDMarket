@@ -56,5 +56,5 @@ export function normalizeSearchCacheQuery(query = {}) {
       changed = true;
     }
   }
-  return changed ? {...normalized, _searchSemantics: 'latin-v1'} : normalized;
+  return changed ? {...normalized, _searchSemantics: 'latin-v1', ...(normalized.category ? { _categoryBrowse: 'v2' } : {})} : normalized;
 }

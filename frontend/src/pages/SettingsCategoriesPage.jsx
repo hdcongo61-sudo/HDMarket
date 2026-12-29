@@ -1,7 +1,7 @@
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowDownTrayIcon, ArrowLeftIcon, ArrowPathIcon, BookOpenIcon, DocumentDuplicateIcon, DocumentTextIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline';
-import api from '../services/api';
+import api, { clearCache } from '../services/api';
 import AuthContext from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import GlassHeader from '../components/categories/GlassHeader';
@@ -482,6 +482,30 @@ export default function SettingsCategoriesPage() {
     showToast('Export des catégories hardcodées généré.', { variant: 'success' });
   };
 
+  const handleHomePreset = async () => {
+    setSaving(true);
+    try {
+      const { data: preview } = await api.post('/admin/categories/home-preset', { apply: false }, { skipCache: true });
+      const names = preview.additions || [];
+      const conflicts = preview.conflicts || [];
+      if (!names.length) {
+        showToast(conflicts.length ? 'Aucun ajout possible sans vérifier les conflits.' : 'Les catégories Maison sont déjà présentes.', { variant: 'success' });
+        return;
+      }
+      const accepted = await appConfirm(`Ajouter ${names.length} sous-catégories à Maison & Jardin ?\n\n${names.join(', ')}${conflicts.length ? '\n\nConflits ignorés : ' + conflicts.join(', ') : ''}\n\nAucune annonce ni catégorie existante ne sera modifiée.`);
+      if (!accepted) return;
+      const { data } = await api.post('/admin/categories/home-preset', { apply: true }, { skipCache: true });
+      await clearCache('/categories/tree');
+      window.dispatchEvent(new Event('hdmarket:categories-changed'));
+      showToast(`${data.additions?.length || 0} sous-catégories ajoutées. Les annonces existantes sont conservées.`, { variant: 'success' });
+      await Promise.all([loadTree(), loadActivity()]);
+    } catch (error) {
+      showToast(error.response?.data?.message || 'Impossible de préparer les catégories Maison.', { variant: 'error' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleImportDryRun = async (payload) => {
     try {
       const body = Array.isArray(payload) ? { tree: payload } : payload;
@@ -578,6 +602,14 @@ export default function SettingsCategoriesPage() {
                 className="ui-input w-full rounded-2xl py-2 pl-9 pr-3 text-sm"
               />
             </label>
+          </section>
+
+          <section className="flex flex-wrap items-center gap-3 rounded-xl border border-stone-200 bg-white p-4">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-bold">Enrichir Maison & Jardin</h2>
+              <p className="mt-1 text-xs text-stone-600">Ajoutez des catégories plus précises pour les nouvelles annonces. Les annonces et liens actuels sont conservés.</p>
+            </div>
+            <button type="button" onClick={handleHomePreset} disabled={saving} className="min-h-11 rounded-lg bg-[#c2410c] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Prévisualiser les ajouts</button>
           </section>
 
           <BulkActionsToolbar

@@ -10,6 +10,7 @@ import { ensureModelSlugsForItems } from '../utils/slugUtils.js';
 import { withVerifiedPublicProductFilter } from '../utils/publicProductVisibility.js';
 import { buildCountryDataFilter } from '../services/countryService.js';
 import { buildSearchRegex, MAX_SEARCH_LENGTH } from '../utils/searchText.js';
+import { browseCollectionDefinitions, loadCatalogCategoryNodes, resolveCatalogCategoryFilter } from '../services/catalogCategoryService.js';
 
 export const globalSearch = asyncHandler(async (req, res) => {
   if (req.countryContextError) throw req.countryContextError;
@@ -42,6 +43,7 @@ export const globalSearch = asyncHandler(async (req, res) => {
   const regex = buildSearchRegex(q);
   if (!regex) return res.status(400).json({ message: 'Recherche invalide.' });
   const query = q.trim();
+  const catalogNodes = await loadCatalogCategoryNodes(req.countryContext?.code);
   const matchingTags = await Tag.find({
     status: 'active',
     visibility: 'public',
@@ -72,7 +74,8 @@ export const globalSearch = asyncHandler(async (req, res) => {
   if (categoryFilter && categoryFilter.trim()) {
     const categoryMatcher = buildSearchRegex(categoryFilter, { exact: true });
     if (!categoryMatcher) return res.status(400).json({ message: 'Recherche invalide.' });
-    baseProductFilter.category = categoryMatcher;
+    const catalogFilter = resolveCatalogCategoryFilter(catalogNodes, categoryFilter);
+    if (catalogFilter) baseProductFilter.$and = [...(baseProductFilter.$and || []), catalogFilter];
   }
 
   // Apply city filter
@@ -274,18 +277,23 @@ export const globalSearch = asyncHandler(async (req, res) => {
   const campaigns = formatTaggedEntities('campaign');
   const collections = formatTaggedEntities('collection');
 
-  // Extract unique categories from products
-  const categoryMatches = products
-    .filter((product) => product.category && regex.test(product.category))
-    .map((product) => product.category)
-    .filter((value, index, self) => self.indexOf(value) === index)
-    .slice(0, 5)
-    .map((category) => ({
-      _id: `category-${category}`,
-      title: category,
-      type: 'category',
-      query: query
-    }));
+  // Suggest live families, persisted leaves and browse collections by their
+  // human-readable names, even when the product is still in a legacy parent.
+  const categoriesBySlug = new Map();
+  const addCategory = (slug, title) => {
+    if (!slug || categoriesBySlug.has(slug)) return;
+    categoriesBySlug.set(slug, { _id: `category-${slug}`, title, slug, type: 'category', query });
+  };
+  for (const node of catalogNodes) {
+    if (regex.test(node.name || '') || regex.test(node.slug || '')) addCategory(node.slug, node.name);
+  }
+  for (const collection of browseCollectionDefinitions(catalogNodes)) {
+    if (regex.test(collection.name) || regex.test(collection.slug)) addCategory(collection.slug, collection.name);
+  }
+  for (const product of products) {
+    if (product.category && regex.test(product.category)) addCategory(product.category, product.category);
+  }
+  const categoryMatches = [...categoriesBySlug.values()].slice(0, 5);
 
   const totals = {
     products: formattedProducts.length,

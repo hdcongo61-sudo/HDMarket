@@ -18,7 +18,7 @@ function match(doc, filter) {
     if(key==='$or') return value.some(condition=>match(doc,condition));
     if(key==='$and') return value.every(condition=>match(doc,condition));
     if(value instanceof RegExp) return value.test(String(doc[key]||''));
-    if(value && typeof value==='object' && '$in' in value) return value.$in.includes(doc[key]);
+    if(value && typeof value==='object' && '$in' in value) return value.$in.some(entry => entry instanceof RegExp ? entry.test(String(doc[key] || '')) : entry === doc[key]);
     return doc[key]===value;
   });
 }
@@ -34,7 +34,7 @@ vi.mock('../models/productModel.js', () => ({default:{
   aggregate:vi.fn(async()=>[])
 }}));
 vi.mock('../models/userModel.js',()=>({default:{find:vi.fn(filter=>chain(fixtures.shops.filter(doc=>match(doc,filter))))}}));
-vi.mock('../models/categoryModel.js',()=>({default:{}}));
+vi.mock('../models/categoryModel.js',()=>({default:{find:vi.fn(()=>chain([{_id:'root',slug:'home',name:'Maison & Jardin',level:0},{_id:'leaf',slug:'meubles',name:'Meubles',level:1,parentId:'root'}]))}}));
 vi.mock('../models/ratingModel.js',()=>({default:{aggregate:vi.fn(async()=>[])}}));
 vi.mock('../models/searchAnalyticsModel.js',()=>({default:{incrementSearch:vi.fn(async()=>null)}}));
 vi.mock('../models/tagModel.js',()=>({default:{find:vi.fn(()=>chain([]))}}));
@@ -64,6 +64,7 @@ describe('global search result equivalence',()=>{
     expect(fixtures.filters.at(-1)).toEqual(fixtures.filters.at(-2));
     const filtered=(await run('etagere',{category:'MEUBLES'})).json.mock.calls[0][0];
     expect(ids(filtered)).toEqual(ids(a));
+    expect(ids((await run('etagere',{category:'home'})).json.mock.calls[0][0])).toEqual(ids(a));
   });
   it('rejects invalid input without interpreting a regex',async()=>{
     const result=(await run('.*')).json.mock.calls[0][0];

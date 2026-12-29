@@ -5,6 +5,8 @@ import ProductCard from '../components/ProductCard';
 import ProductMasonryGrid from '../components/ProductMasonryGrid';
 import ProductCardSkeleton from '../components/ProductCardSkeleton';
 import useCategories from '../hooks/useCategories';
+import useCatalogCacheScope from '../hooks/useCatalogCacheScope';
+import { categorySections } from '../components/categories/CategoryBrowser';
 import { AdjustmentsHorizontalIcon, ArrowLeftIcon, ChevronRightIcon, ListBulletIcon, Squares2X2Icon } from '@heroicons/react/24/outline';
 import { useSearchParams } from 'react-router-dom';
 import NetworkFallbackCard from '../components/ui/NetworkFallbackCard';
@@ -23,7 +25,8 @@ const VIEW_MODE_STORAGE_KEY = 'hdmarket:category-product-view-mode';
 
 export default function CategoryProducts() {
   const { categoryId } = useParams();
-  const { getCategoryMeta, categoryGroups, loading: categoriesLoading } = useCategories();
+  const { getCategoryMeta, browseCategoryGroups: categoryGroups, loading: categoriesLoading } = useCategories();
+  const cacheScope = useCatalogCacheScope();
   const categoryMeta = useMemo(() => getCategoryMeta(categoryId), [categoryId, getCategoryMeta]);
   const group = categoryMeta?.group ?? null;
 
@@ -62,12 +65,13 @@ export default function CategoryProducts() {
   const snapshotKey = useMemo(
     () =>
       [
-        'category-products',
+        'category-products-v2',
+        cacheScope || 'loading',
         categoryMeta?.value || categoryId || 'unknown',
         isMobileView ? 'mobile' : 'desktop',
         sort || 'new'
       ].join(':'),
-    [categoryId, categoryMeta?.value, isMobileView, sort]
+    [cacheScope, categoryId, categoryMeta?.value, isMobileView, sort]
   );
   const [activeSnapshotKey, setActiveSnapshotKey] = useState(snapshotKey);
 
@@ -129,7 +133,7 @@ export default function CategoryProducts() {
   }, []);
 
   useEffect(() => {
-    if (!categoryMeta) {
+    if (!categoryMeta || !cacheScope) {
       setItems([]);
       setTotalPages(1);
       return;
@@ -217,7 +221,7 @@ export default function CategoryProducts() {
       active = false;
       controller.abort();
     };
-  }, [activeSnapshotKey, categoryMeta, sort, page, isMobileView, loadMoreRetryTick, pageSize, shouldUseOfflineSnapshot, snapshotKey]);
+  }, [activeSnapshotKey, categoryMeta, cacheScope, sort, page, isMobileView, loadMoreRetryTick, pageSize, shouldUseOfflineSnapshot, snapshotKey]);
 
   useEffect(() => {
     if (activeSnapshotKey !== snapshotKey) return;
@@ -405,9 +409,9 @@ export default function CategoryProducts() {
             Accueil
           </Link>
           <ChevronRightIcon className="w-3 h-3" />
-          {group ? (
+          {group && !categoryMeta.isRoot ? (
             <>
-              <span>{group.label}</span>
+              <Link to={`/categories/${group.id}`} className="hover:text-orange-700 font-medium">{group.label}</Link>
               <ChevronRightIcon className="w-3 h-3" />
             </>
           ) : null}
@@ -417,11 +421,8 @@ export default function CategoryProducts() {
         <div className="hd-products-hero rounded-2xl border border-neutral-200 p-4 text-white shadow-sm sm:p-5">
           <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
             <div className="min-w-0">
-              <p className="mb-1 text-xs font-bold uppercase tracking-wide text-white/78">
-                {group?.label || 'Catégorie'}
-              </p>
-              <h1 className="text-2xl font-black tracking-tight text-white md:text-3xl">{categoryMeta.label}</h1>
-              <p className="mt-1 text-sm text-white/82">
+              <h1 className="text-2xl font-bold tracking-tight text-neutral-950 md:text-3xl">{categoryMeta.label}</h1>
+              <p className="mt-1 text-sm text-stone-600">
                 {items.length} produit{items.length > 1 ? 's' : ''} affiché{items.length > 1 ? 's' : ''}
               </p>
             </div>
@@ -430,7 +431,7 @@ export default function CategoryProducts() {
               <div className="w-full md:w-auto">
                 <label
                   htmlFor="category-sort"
-                  className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-white/80"
+                  className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-stone-600"
                 >
                   <AdjustmentsHorizontalIcon className="h-3.5 w-3.5" />
                   Trier
@@ -449,7 +450,7 @@ export default function CategoryProducts() {
                 </select>
               </div>
 
-              <div className="inline-grid h-11 w-full grid-cols-2 rounded-full border border-white/30 bg-white/20 p-1 md:w-40">
+              <div className="inline-grid h-11 w-full grid-cols-2 rounded-xl border border-stone-200 bg-stone-50 p-1 md:w-40">
                 {[
                   { value: 'grid', label: 'Grille', icon: Squares2X2Icon },
                   { value: 'list', label: 'Liste', icon: ListBulletIcon }
@@ -463,8 +464,8 @@ export default function CategoryProducts() {
                       onClick={() => setViewMode(option.value)}
                       className={`inline-flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition ${
                         active
-                          ? 'bg-white text-neutral-950 shadow-sm'
-                          : 'text-white/78 hover:text-white'
+                          ? 'bg-[#c2410c] text-white'
+                          : 'text-stone-700 hover:text-stone-950'
                       }`}
                       aria-pressed={active}
                     >
@@ -479,27 +480,25 @@ export default function CategoryProducts() {
         </div>
 
         {group && (
-          <div className="hd-products-toolbar overflow-x-auto rounded-2xl p-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <div className="flex min-w-max gap-2">
-              {group.options.map((option) => {
-                const isActive = option.value === categoryMeta.value;
-                return (
-                  <Link
-                    key={option.value}
-                    to={`/categories/${option.value}`}
-                    className={`inline-flex items-center gap-1 rounded-2xl border px-3 py-2 text-xs font-bold transition-colors ${
-                      isActive
-                        ? 'hd-products-chip-active shadow-sm'
-                        : 'hd-products-chip hover:bg-gray-100 hover:border-gray-300'
-                    }`}
-                  >
-                    {option.label}
-                    {isActive ? null : <ChevronRightIcon className="w-3 h-3 opacity-50" />}
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
+          <nav aria-label="Sous-catégories" className="hd-products-toolbar rounded-xl p-3">
+            {!categoryMeta.isRoot && <Link to={`/categories/${group.id}`} className="mb-2 inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-orange-800"><ArrowLeftIcon className="h-4 w-4"/> Tout · {group.label}</Link>}
+            {categorySections(group).filter(section => categoryMeta.isRoot || !section.label ||
+              section.options.some(option => option.value === categoryMeta.value)).map((section, index) => (
+              <div key={section.label || index} className="mb-2 last:mb-0">
+                {section.label && <h2 className="mb-1 text-sm font-semibold text-stone-900">{section.label}</h2>}
+                <div className={categoryMeta.isRoot ? 'flex gap-2 overflow-x-auto hide-scrollbar sm:grid sm:grid-cols-3 lg:grid-cols-5' : 'flex gap-2 overflow-x-auto hide-scrollbar'}>
+                  {section.options.map(option => {
+                    const selected = option.value === categoryMeta.value;
+                    return <Link key={option.value} to={`/categories/${option.value}`} aria-current={selected ? 'page' : undefined}
+                      className={`${categoryMeta.isRoot ? 'shrink-0 sm:min-w-0' : 'shrink-0'} flex min-h-11 items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold ${selected ? 'hd-products-chip-active' : 'hd-products-chip hover:border-orange-300'}`}>
+                      <span className="flex-1 leading-snug">{option.label}</span>
+                      {typeof option.productCount === 'number' && <span className="shrink-0 text-[11px] tabular-nums opacity-80">{option.productCount}</span>}
+                    </Link>;
+                  })}
+                </div>
+              </div>
+            ))}
+          </nav>
         )}
       </header>
 

@@ -3,7 +3,9 @@ import mongoose from 'mongoose';
 import Category from '../models/categoryModel.js';
 import CategoryAuditLog from '../models/categoryAuditLogModel.js';
 import Product from '../models/productModel.js';
-import { invalidateCategoryCache } from '../utils/cache.js';
+import { invalidateCategoryCache, invalidateProductCache } from '../utils/cache.js';
+import { browseCollectionDefinitions, catalogBrowseCounts } from '../services/catalogCategoryService.js';
+import { HOME_BROWSE_COLLECTIONS } from '../data/homeBrowseCollections.js';
 
 const normalizeValue = (value = '') => String(value || '').trim();
 const normalizeCountry = (value = '') => normalizeValue(value).toUpperCase();
@@ -139,44 +141,26 @@ const getTreeFilter = ({ includeDeleted = false, includeInactive = true }) => {
 
 const getCategoryUsageMap = async (nodes = []) => {
   if (!nodes.length) return new Map();
-  const nodeIds = nodes.map((node) => node._id);
-  const slugToNodeId = new Map();
-  const nameToNodeId = new Map();
-
-  nodes.forEach((node) => {
-    slugToNodeId.set(String(node.slug || '').toLowerCase(), String(node._id));
-    nameToNodeId.set(String(node.name || '').toLowerCase(), String(node._id));
-  });
-
-  const [categoryRefs, subcategoryRefs, legacyRefs] = await Promise.all([
-    Product.aggregate([
-      { $match: { categoryId: { $in: nodeIds } } },
-      { $group: { _id: '$categoryId', count: { $sum: 1 } } }
-    ]),
-    Product.aggregate([
-      { $match: { subcategoryId: { $in: nodeIds } } },
-      { $group: { _id: '$subcategoryId', count: { $sum: 1 } } }
-    ]),
-    Product.aggregate([
-      { $match: { category: { $type: 'string', $ne: '' } } },
-      { $group: { _id: '$category', count: { $sum: 1 } } }
-    ])
+  const ids = new Map(nodes.map(node => [String(node._id), node]));
+  const names = new Map(nodes.flatMap(node => [
+    [normalizeValue(node.slug).toLowerCase(), node],
+    [normalizeValue(node.name).toLowerCase(), node]
+  ]));
+  const rows = await Product.aggregate([
+    { $group: { _id: { categoryId: '$categoryId', subcategoryId: '$subcategoryId', category: '$category' }, count: { $sum: 1 } } }
   ]);
-
   const usage = new Map();
-  const addUsage = (id, count) => {
-    const key = String(id);
-    usage.set(key, Number(usage.get(key) || 0) + Number(count || 0));
-  };
-
-  categoryRefs.forEach((entry) => addUsage(entry._id, entry.count));
-  subcategoryRefs.forEach((entry) => addUsage(entry._id, entry.count));
-  legacyRefs.forEach((entry) => {
-    const legacyKey = String(entry._id || '').trim().toLowerCase();
-    const matchId = slugToNodeId.get(legacyKey) || nameToNodeId.get(legacyKey);
-    if (matchId) addUsage(matchId, entry.count);
-  });
-
+  for (const row of rows) {
+    const ref = row._id || {};
+    // Count each listing once at its most specific category. The tree then
+    // rolls child counts up to its root without counting the same refs twice.
+    const node = ids.get(String(ref.subcategoryId || '')) ||
+      names.get(normalizeValue(ref.category).toLowerCase()) || ids.get(String(ref.categoryId || ''));
+    if (node) {
+      const id = String(node._id);
+      usage.set(id, (usage.get(id) || 0) + row.count);
+    }
+  }
   return usage;
 };
 
@@ -263,29 +247,40 @@ const toAdminCategoryPayload = async ({ includeDeleted, includeInactive, country
   };
 };
 
-const toPublicCategoryPayload = async ({ country, city, includeInactive }) => {
+const toPublicCategoryPayload = async ({ country, city, includeInactive, countryContext }) => {
   const filter = getTreeFilter({ includeDeleted: false, includeInactive });
-  if (country) {
-    const normalized = normalizeCountry(country);
-    filter.$or = [{ country: '' }, { country: normalized }];
-  }
+  if (country) filter.$or = [{ country: '' }, { country: normalizeCountry(country) }];
   const nodes = await Category.find(filter).sort({ level: 1, parentId: 1, order: 1, name: 1 }).lean();
-  const usageMap = await getCategoryUsageMap(nodes);
-  const tree = buildTree(nodes, usageMap)
-    .filter((node) => isValidForScope(node, country, city))
-    .map((node) => ({
-      ...node,
-      children: node.children.filter((child) => isValidForScope(child, country, city))
-    }));
-
-  return { tree };
+  const tree = buildTree(nodes)
+    .filter(node => isValidForScope(node, country, city))
+    .map(node => ({ ...node, children: node.children.filter(child => isValidForScope(child, country, city)) }));
+  const availableIds = new Set(tree.flatMap(root => [String(root._id), ...root.children.map(child => String(child._id))]));
+  const visibleNodes = nodes.filter(node => availableIds.has(String(node._id)) && node.isActive);
+  let counts = null, collections = browseCollectionDefinitions(visibleNodes);
+  if (countryContext) {
+    try {
+      const browse = await catalogBrowseCounts(visibleNodes, countryContext, city);
+      counts = browse.counts;
+      collections = browse.collections;
+    } catch (error) {
+      // Keep the category list usable during a transient counter outage.
+      console.warn('[categories] Public counters unavailable:', error.message);
+    }
+  }
+  const withCount = node => ({
+    ...node,
+    publicProductCount: counts ? (counts[String(node._id)] ?? 0) : null,
+    children: node.children.map(withCount)
+  });
+  return { tree: tree.map(withCount), browseCollections: collections };
 };
 
 export const getPublicCategoryTree = asyncHandler(async (req, res) => {
+  if (req.countryContextError) throw req.countryContextError;
   const includeInactive = req.query.includeInactive === true || req.query.includeInactive === 'true';
-  const country = normalizeCountry(req.query.country || '');
+  const country = normalizeCountry(req.countryContext?.code || req.query.country || '');
   const city = normalizeValue(req.query.city || '');
-  const payload = await toPublicCategoryPayload({ includeInactive, country, city });
+  const payload = await toPublicCategoryPayload({ includeInactive, country, city, countryContext: req.countryContext });
   res.json(payload);
 });
 
@@ -375,6 +370,7 @@ export const createCategoryAdmin = asyncHandler(async (req, res) => {
     meta: getClientMeta(req)
   });
   invalidateCategoryCache();
+  invalidateProductCache();
 
   res.status(201).json({
     message: 'Catégorie créée.',
@@ -495,6 +491,7 @@ export const updateCategoryAdmin = asyncHandler(async (req, res) => {
     }
   });
   invalidateCategoryCache();
+  invalidateProductCache();
 
   res.json({
     message: 'Catégorie mise à jour.',
@@ -611,6 +608,7 @@ export const reassignCategoryProductsAdmin = asyncHandler(async (req, res) => {
     }
   });
   invalidateCategoryCache();
+  invalidateProductCache();
 
   res.json({
     message: 'Produits réaffectés.',
@@ -677,6 +675,7 @@ export const softDeleteCategoryAdmin = asyncHandler(async (req, res) => {
     }
   });
   invalidateCategoryCache();
+  invalidateProductCache();
 
   res.json({
     message: 'Catégorie supprimée (soft delete).',
@@ -716,6 +715,7 @@ export const restoreCategoryAdmin = asyncHandler(async (req, res) => {
     }
   });
   invalidateCategoryCache();
+  invalidateProductCache();
 
   res.json({ message: 'Catégorie restaurée.' });
 });
@@ -793,6 +793,7 @@ export const reorderCategoriesAdmin = asyncHandler(async (req, res) => {
     }
   });
   invalidateCategoryCache();
+  invalidateProductCache();
 
   res.json({ message: 'Ordre des catégories mis à jour.' });
 });
@@ -923,6 +924,7 @@ export const importCategoriesAdmin = asyncHandler(async (req, res) => {
       }
     });
     invalidateCategoryCache();
+    invalidateProductCache();
   }
 
   res.json({
@@ -935,6 +937,49 @@ export const importCategoriesAdmin = asyncHandler(async (req, res) => {
     },
     diff
   });
+});
+
+// Add only the proposed Maison leaves. This deliberately does NOT rename,
+// delete, reactivate or reassign any existing category or product.
+export const applyHomeCategoryPresetAdmin = asyncHandler(async (req, res) => {
+  const applying = req.body?.apply === true;
+  const root = await Category.findOne({ slug: 'home', country: '', level: 0, isDeleted: false, isActive: true }).lean();
+  if (!root) return res.status(409).json({ message: 'La catégorie globale Maison & Jardin doit être active.' });
+  const existing = await Category.find({ country: '' }).select('_id name slug parentId order isActive isDeleted').lean();
+  const occupied = new Map(existing.map(node => [node.slug, node]));
+  let order = Math.max(0, ...existing.filter(node => String(node.parentId) === String(root._id)).map(node => Number(node.order) || 0)) + 1;
+  const additions = [], unchanged = [], conflicts = [];
+  for (const detail of HOME_BROWSE_COLLECTIONS) {
+    const found = occupied.get(detail.slug);
+    if (found) {
+      if (String(found.parentId) === String(root._id) && found.isActive && !found.isDeleted) unchanged.push(detail.name);
+      else conflicts.push(detail.name);
+      continue;
+    }
+    if (existing.some(node => String(node.parentId) === String(root._id) && node.name.toLowerCase().trim() === detail.name.toLowerCase().trim())) {
+      conflicts.push(detail.name);
+      continue;
+    }
+    if (applying) {
+      try {
+        await Category.create({
+          name: detail.name, slug: detail.slug, level: 1, parentId: root._id, order: order++,
+          path: `${root.path}/${detail.slug}`, country: '', isActive: true, isDeleted: false,
+          createdBy: req.user.id, updatedBy: req.user.id
+        });
+      } catch (error) {
+        if (error?.code === 11000) { conflicts.push(detail.name); continue; }
+        throw error;
+      }
+    }
+    additions.push(detail.name);
+  }
+  if (applying && additions.length) {
+    await logAudit({ actorId: req.user.id, action: 'IMPORT', after: { added: additions, unchanged, conflicts },
+      meta: { ...getClientMeta(req), preset: 'home-catalog-v1', reassignments: 0 } });
+    await Promise.all([invalidateCategoryCache(), invalidateProductCache()]);
+  }
+  res.json({ dryRun: !applying, additions, unchanged, conflicts, reassignments: 0 });
 });
 
 export const exportCategoriesAdmin = asyncHandler(async (req, res) => {
