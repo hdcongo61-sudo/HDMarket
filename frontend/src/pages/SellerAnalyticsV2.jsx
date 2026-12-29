@@ -1,323 +1,192 @@
-import { AiReportPanel } from '../components/commerce-ai/AiPanel';
-import React, { useCallback, useContext, useEffect, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeftIcon, ArrowTrendingUpIcon, ChartBarIcon, CubeIcon, CurrencyDollarIcon, EyeIcon, ShoppingCartIcon, UsersIcon } from '@heroicons/react/24/outline';
+import {
+  ArrowLeftIcon, ArrowPathIcon, ArrowTrendingUpIcon, ChartBarIcon, CubeIcon,
+  CurrencyDollarIcon, EyeIcon, ShoppingCartIcon, UsersIcon, MapPinIcon, ClockIcon, CalendarDaysIcon
+} from '@heroicons/react/24/outline';
+import { AiReportPanel } from '../components/commerce-ai/AiPanel';
+import { AnalyticsPanel, AnalyticsEmpty, AnalyticsRankedTable } from '../components/analytics/AnalyticsPresentation';
+import useSellerResource from '../components/seller/useSellerResource';
 import AuthContext from '../context/AuthContext';
 import { useAppSettings } from '../context/AppSettingsContext';
 import api from '../services/api';
 
 const TABS = [
-  { key: 'overview', label: 'Vue d\'ensemble', icon: ChartBarIcon },
+  { key: 'overview', label: 'Synthèse', icon: ChartBarIcon },
   { key: 'products', label: 'Produits', icon: CubeIcon },
   { key: 'customers', label: 'Clients', icon: UsersIcon }
 ];
 
-const formatChange = (value) => {
-  if (value === 0) return <span className="text-neutral-400">0%</span>;
-  const positive = value > 0;
+const StatCard = ({ label, value, change, icon: Icon, featured = false }) => {
+  const delta = Number(change);
   return (
-    <span className={`text-[11px] font-black ${positive ? 'text-emerald-600' : 'text-red-500'}`}>
-      {positive ? '↑' : '↓'} {Math.abs(value)}%
-    </span>
+    <div className={`min-w-0 rounded-2xl border p-3 sm:p-4 ${featured ? 'col-span-2 border-[#f1d5bc] bg-[#fff6ed] lg:col-span-1' : 'border-[#e6e1da] bg-white'}`}>
+      <div className="flex min-w-0 items-start gap-2">
+        <Icon aria-hidden="true" className="size-4 shrink-0 text-[#ad4600]" />
+        <span className="min-w-0 break-words text-xs font-medium leading-tight text-[#6d665e]">{label}</span>
+      </div>
+      <p className="mt-2 break-words text-xl font-bold leading-tight text-[#231f1b] tabular-nums sm:text-2xl">{value}</p>
+      {change != null && Number.isFinite(delta) && (
+        <p className={`mt-2 text-xs font-semibold tabular-nums ${delta > 0 ? 'text-emerald-800' : delta < 0 ? 'text-red-800' : 'text-[#6d665e]'}`}>
+          {delta > 0 ? '+' : ''}{delta}% <span className="font-normal text-[#6d665e]">vs période précédente</span>
+        </p>
+      )}
+    </div>
   );
 };
 
-const StatCard = ({ label, value, change, icon: Icon }) => (
-  <div className="rounded-2xl bg-white p-4 ring-1 ring-[#e2dcd2]">
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-[11px] font-bold text-[#8a8378]">{label}</span>
-      <span className="grid h-8 w-8 place-items-center rounded-xl bg-[#fff0e4] text-[#e85d00]">
-        <Icon className="h-4 w-4" />
-      </span>
-    </div>
-    <p className="mt-2 text-xl font-black text-[#231f1b]">{value}</p>
-    {change != null && <div className="mt-0.5">{formatChange(change)}</div>}
-  </div>
-);
+function HorizontalBreakdown({ rows, labelKey, valueKey, empty }) {
+  const max = Math.max(1, ...rows.map(row => Number(row[valueKey]) || 0));
+  if (!rows.length) return <AnalyticsEmpty>{empty}</AnalyticsEmpty>;
+  return (
+    <ul className="space-y-3">
+      {rows.map(row => (
+        <li key={row[labelKey]} className="min-w-0 space-y-1.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+            <span className="min-w-0 break-words font-medium text-[#4d4842]">{row[labelKey]}</span>
+            <span className="font-bold tabular-nums">{row[valueKey]}</span>
+          </div>
+          <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-[#f1ece5]"><div className="h-full rounded-full bg-[#e85d00]" style={{ width: `${Math.max(0, Math.min(100, Number(row[valueKey]) / max * 100))}%` }} /></div>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
-// Simple bar chart using CSS
-const MiniBar = ({ value, max, color = '#F97316' }) => (
-  <div className="h-2 w-full rounded-full bg-[#f5f2ee]">
-    <div
-      className="h-2 rounded-full transition-all"
-      style={{ width: `${max > 0 ? Math.min(100, (value / max) * 100) : 0}%`, backgroundColor: color }}
-    />
-  </div>
-);
+function SalesChart({ days, formatPrice }) {
+  if (!days.length || !days.some(day => day.revenue > 0 || day.orders > 0)) return <AnalyticsEmpty>Aucune vente sur les 14 derniers jours.</AnalyticsEmpty>;
+  const max = Math.max(1, ...days.map(day => Number(day.revenue) || 0));
+  const total = days.reduce((sum, day) => sum + Number(day.revenue || 0), 0);
+  return (
+    <div>
+      <p className="text-xs text-[#6d665e]">Revenu sur les 14 derniers jours</p>
+      <p className="mt-1 break-words text-2xl font-bold tabular-nums">{formatPrice(total)}</p>
+      <div className="mt-4 flex h-28 items-end gap-1 border-b border-[#e6e1da]" aria-hidden="true">
+        {days.map(day => <div className="flex h-full min-w-0 flex-1 items-end rounded-t bg-[#f8f6f3]" key={day.date}><div className="w-full rounded-t bg-[#e85d00]" style={{ height: `${Math.max(0, Math.min(100, day.revenue / max * 100))}%` }} /></div>)}
+      </div>
+      <div aria-hidden="true" className="mt-1.5 flex justify-between text-xs text-[#6d665e]"><span>{days[0].date.slice(5).split('-').reverse().join('/')}</span><span>{days.at(-1).date.slice(5).split('-').reverse().join('/')}</span></div>
+      <details className="mt-3 rounded-xl border border-[#eee9e3]">
+        <summary className="cursor-pointer px-3 py-3 text-sm font-semibold text-[#ad4600]">Voir le détail par jour</summary>
+        <ul className="divide-y divide-[#eee9e3] px-3">
+          {days.map(day => <li key={day.date} className="flex flex-wrap justify-between gap-2 py-2 text-xs"><span>{day.date.slice(5).split('-').reverse().join('/')} · {day.orders} cmd</span><span className="font-semibold tabular-nums">{formatPrice(day.revenue)}</span></li>)}
+        </ul>
+      </details>
+    </div>
+  );
+}
 
 export default function SellerAnalyticsV2() {
   const { user } = useContext(AuthContext);
   const { formatPrice, t } = useAppSettings();
   const [tab, setTab] = useState('overview');
-  const [overview, setOverview] = useState(null);
-  const [products, setProducts] = useState(null);
-  const [customers, setCustomers] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [assistantShop, setAssistantShop] = useState(null);
-
+  const [assistantState, setAssistantState] = useState(null);
   const isShop = user?.accountType === 'shop';
+  const userId = user?._id || user?.id;
+  // Do not show the previous account's shop data while checking a new assistant.
+  const assistantShop = assistantState?.userId === userId ? assistantState.shop : null;
   const isAssistant = Boolean(assistantShop?._id);
   const canView = isShop || isAssistant;
+  const checkingAssistant = Boolean(userId && !isShop && assistantState?.userId !== userId);
 
-  // Check if user is a shop assistant
   useEffect(() => {
-    if (!user?._id || isShop) return;
-    api.get('/shops/me/assistant-shop')
+    if (!userId || isShop) return;
+    const controller = new AbortController();
+    api.get('/shops/me/assistant-shop', { signal: controller.signal })
       .then(({ data }) => {
-        if (data?.data?.shop) {
-          setAssistantShop({ _id: data.data.shop._id, shopName: data.data.shop.shopName || data.data.shop.name });
-        }
+        if (controller.signal.aborted) return;
+        const shop = data?.data?.shop;
+        setAssistantState({ userId, shop: shop ? { _id: shop._id, shopName: shop.shopName || shop.name } : null });
       })
-      .catch(() => setAssistantShop(null));
-  }, [user?._id, isShop]);
+      .catch(() => { if (!controller.signal.aborted) setAssistantState({ userId, shop: null }); });
+    return () => controller.abort();
+  }, [userId, isShop]);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const [ov, pr, cu] = await Promise.all([
-        api.get('/seller-analytics-v2/overview'),
-        api.get('/seller-analytics-v2/products'),
-        api.get('/seller-analytics-v2/customers')
-      ]);
-      setOverview(ov.data);
-      setProducts(pr.data);
-      setCustomers(cu.data);
-    } catch (err) {
-      setError(err?.response?.data?.message || 'Erreur de chargement.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { loadData(); }, [loadData]);
-
-  if (!canView) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f5f2ee]">
-        <p className="text-sm font-bold text-[#8a8378]">Réservé aux boutiques et assistants.</p>
-      </div>
-    );
-  }
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-[#f5f2ee]">
-        <div className="mx-auto max-w-6xl animate-pulse space-y-4 px-3 py-6 sm:px-6">
-          <div className="h-8 w-48 rounded-lg bg-[#e2dcd2]" />
-          <div className="grid grid-cols-2 gap-3">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-24 rounded-2xl bg-[#e2dcd2]" />
-            ))}
-          </div>
-          <div className="h-64 rounded-2xl bg-[#e2dcd2]" />
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#f5f2ee]">
-        <p className="text-sm font-bold text-red-500">{error}</p>
-        <button onClick={loadData} className="rounded-full bg-[#e85d00] px-4 py-2 text-xs font-black text-white">Réessayer</button>
-      </div>
-    );
-  }
+  // Reuse seller-workspace scoped, stale-while-revalidate resources. Load the
+  // selected section independently rather than blocking on the other tabs.
+  const overview = useSellerResource('/seller-analytics-v2/overview', { enabled: canView && tab === 'overview' });
+  const products = useSellerResource('/seller-analytics-v2/products', { enabled: canView && tab === 'products' });
+  const customers = useSellerResource('/seller-analytics-v2/customers', { enabled: canView && tab === 'customers' });
+  const current = { overview, products, customers }[tab];
+  const payload = current.data;
+  const valid = tab === 'overview'
+    ? Boolean(payload?.revenue && payload?.orders && payload?.views && payload?.conversion)
+    : tab === 'products' ? Array.isArray(payload?.items)
+      : payload?.totalCustomers != null && payload?.totalOrders != null;
+  const data = valid ? payload : null;
+  const productColumns = [
+    { key: 'price', label: 'Prix', render: p => formatPrice(p.price) },
+    { key: 'sales', label: 'Ventes', render: p => p.salesCount },
+    { key: 'views', label: 'Vues', render: p => p.views, emphasis: true },
+    { key: 'conversion', label: 'Cmd/vues (30 j)', render: p => p.conversionRate == null ? '—' : `${p.conversionRate}%` },
+    { key: 'revenue', label: 'Revenu 30 j', render: p => formatPrice(p.revenue30), emphasis: true }
+  ];
 
   return (
-    <div className="min-h-screen bg-[#f5f2ee] pb-20 text-[#231f1b]">
-      <header className="sticky top-0 z-30 border-b border-[#e2dcd2] bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-3 py-3 sm:px-6">
-          <Link
-            to="/seller/products"
-            className="grid h-10 w-10 place-items-center rounded-full border border-[#e2dcd2] text-[#6b6459] transition active:bg-[#f5f2ee]"
-          >
-            <ArrowLeftIcon className="h-[18px] w-[18px]" />
-          </Link>
+    <div className="mx-auto min-w-0 max-w-6xl px-3 pb-6 pt-4 text-[#231f1b] sm:px-6 sm:pt-6 dark:text-neutral-100">
+      <header className="mb-4 flex min-w-0 items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Link to="/seller/growth" aria-label="Retour à Croissance" className="grid size-11 shrink-0 place-items-center rounded-full border border-[#e6e1da] bg-white text-[#6d665e]"><ArrowLeftIcon className="size-5" /></Link>
           <div className="min-w-0">
-            <h1 className="text-base font-black">{t('analytics.title', 'Statistiques')}</h1>
-            <p className="truncate text-[11px] font-bold text-[#8a8378]">
-              {isAssistant ? assistantShop?.shopName : user?.shopName || user?.name}
-              {isAssistant ? ' · Assistant' : ''}
-            </p>
+            <h1 className="break-words text-xl font-bold leading-tight sm:text-2xl">{t('analytics.title', 'Statistiques')}</h1>
+            <p className="truncate text-xs text-[#6d665e] dark:text-neutral-300">{isAssistant ? assistantShop?.shopName : user?.shopName || user?.name}{isAssistant ? ' · Assistant' : ''}</p>
           </div>
         </div>
+        {canView && <button type="button" disabled={current.refreshing} aria-label="Actualiser les statistiques" onClick={() => current.refresh()} className="grid size-11 shrink-0 place-items-center rounded-full border border-[#e6e1da] bg-white text-[#6d665e] disabled:opacity-50"><ArrowPathIcon className={`size-5 ${current.refreshing ? 'animate-spin motion-reduce:animate-none' : ''}`} /></button>}
       </header>
-
-      {/* Tabs — flat underline style */}
-      <div className="mx-auto flex max-w-6xl gap-2 px-3 pt-3 sm:px-6">
-        {TABS.map((t) => {
-          const Icon = t.icon;
-          const active = tab === t.key;
-          return (
-            <button
-              key={t.key}
-              onClick={() => setTab(t.key)}
-              className={`inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-black transition sm:flex-none sm:px-5 ${
-                active
-                  ? 'bg-[#231f1b] text-white shadow-sm'
-                  : 'bg-white text-[#6b6459] ring-1 ring-[#e2dcd2] active:scale-95'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="mx-auto max-w-6xl px-3 pt-4 sm:px-6">
-        {/* ── Assistant info banner ── */}
-        {isAssistant && (
-          <div className="mb-4 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-bold text-sky-800">
-            <span>Vue boutique :</span> vous consultez les statistiques de <span className="font-black">{assistantShop?.shopName}</span>.
-            <Link to="/stats" className="ml-2 text-xs font-black text-sky-600 underline">
-              Voir mes statistiques personnelles →
-            </Link>
+      {checkingAssistant ? <p role="status" className="text-sm text-[#6d665e]">Vérification de l’accès…</p> : !canView ? <AnalyticsEmpty>Réservé aux boutiques et assistants.</AnalyticsEmpty> : (
+        <>
+          {isAssistant && <p className="mb-3 rounded-xl border border-[#e6e1da] bg-white p-3 text-xs leading-relaxed">Vue boutique : <strong>{assistantShop.shopName}</strong>. <Link to="/stats" className="font-semibold text-[#ad4600] underline">Mes statistiques personnelles</Link></p>}
+          <div className="mb-4 grid grid-cols-3 gap-1 rounded-xl border border-[#e6e1da] bg-[#f2eee9] p-1" role="group" aria-label="Sections statistiques">
+            {TABS.map(({ key, label, icon: Icon }) => <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)} className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-xs font-semibold sm:flex-row sm:gap-2 ${tab === key ? 'bg-white text-[#ad4600] shadow-sm' : 'text-[#6d665e]'}`}><Icon aria-hidden="true" className="size-4 shrink-0" />{label}</button>)}
           </div>
-        )}
-        {!isAssistant && <AiReportPanel />}
-        {/* ── OVERVIEW ── */}
-        {tab === 'overview' && overview && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <StatCard label="Revenu (30j)" value={formatPrice(overview.revenue.current)} change={overview.revenue.change} icon={CurrencyDollarIcon} />
-              <StatCard label="Commandes (30j)" value={overview.orders.current} change={overview.orders.change} icon={ShoppingCartIcon} />
-              <StatCard label="Vues mesurées (30j)" value={overview.views.current ?? '—'} change={overview.views.change} icon={EyeIcon} />
-              <StatCard label="Commandes / vues" value={overview.conversion.current == null ? '—' : `${overview.conversion.current}%`} icon={ArrowTrendingUpIcon} />
+          {current.error && <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><span>{data ? 'Dernières données disponibles. Actualisation impossible.' : current.errorObject?.response?.data?.message || 'Impossible de charger les statistiques.'}</span><button onClick={() => current.refresh()} className="min-h-10 font-semibold underline">Réessayer</button></div>}
+          {!current.loading && !current.error && !data && <AnalyticsEmpty>Statistiques indisponibles. Actualisez pour réessayer.</AnalyticsEmpty>}
+          {current.loading && !data && !current.error ? (
+            <div role="status" aria-label="Chargement des statistiques" className="grid grid-cols-2 gap-3 motion-safe:animate-pulse">
+              {[1,2,3,4].map(i => <div key={i} className="h-24 rounded-2xl bg-[#e9e3db]" />)}
+              <div className="col-span-2 h-48 rounded-2xl bg-[#e9e3db]" />
             </div>
-            <p className="text-xs leading-5 text-[#8a8378]">Commandes avec paiement confirmé (acompte ou intégralité), hors annulations. Revenus : valeur des articles après remises, hors livraison. Le ratio commandes/vues utilise la même période de mesure ; ce n’est pas un taux par visiteur unique.
-              {overview.measurement?.partial ? ` Historique des vues incomplet${overview.measurement.since ? ` : mesure depuis le ${new Date(overview.measurement.since).toLocaleDateString('fr-FR')}` : ' : en attente des premières vues'}.` : ''}
-            </p>
-
-            {/* Sales Chart */}
-            <div className="rounded-2xl bg-white p-4 ring-1 ring-[#e2dcd2]">
-              <h3 className="mb-3 flex items-center gap-2 text-sm font-black">
-                <ArrowTrendingUpIcon className="h-4 w-4 text-[#e85d00]" /> Ventes — 14 derniers jours
-              </h3>
-              <div className="flex items-end gap-1" style={{ height: '120px' }}>
-                {(overview.dailySales || []).map((day) => {
-                  const maxRev = Math.max(...(overview.dailySales || []).map(d => d.revenue), 1);
-                  const h = Math.max(4, (day.revenue / maxRev) * 100);
-                  return (
-                    <div key={day.date} className="flex flex-1 flex-col items-center justify-end" style={{ height: '100%' }}>
-                      <span className="mb-0.5 text-[9px] text-[#8a8378]">{day.orders > 0 ? day.orders : ''}</span>
-                      <div
-                        className="w-full rounded-t bg-[#e85d00] transition-all"
-                        style={{ height: `${h}%` }}
-                        title={`${day.date}: ${formatPrice(day.revenue)} (${day.orders} cmd)`}
-                      />
-                      <span className="mt-1 text-[8px] text-[#8a8378]">
-                        {day.date.slice(5)}
-                      </span>
-                    </div>
-                  );
-                })}
+          ) : null}
+          {tab === 'overview' && data && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-bold">30 derniers jours</h2><span className="text-xs text-[#6d665e] dark:text-neutral-300">Statistiques de vente</span></div>
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                <StatCard featured label="Revenu" value={formatPrice(data.revenue.current)} change={data.revenue.change} icon={CurrencyDollarIcon} />
+                <StatCard label="Commandes" value={data.orders.current} change={data.orders.change} icon={ShoppingCartIcon} />
+                <StatCard label="Vues mesurées" value={data.views.current ?? '—'} change={data.views.change} icon={EyeIcon} />
+                <StatCard label="Commandes / vues" value={data.conversion.current == null ? '—' : `${data.conversion.current}%`} icon={ArrowTrendingUpIcon} />
+              </div>
+              <AnalyticsPanel title="Évolution des ventes" icon={ArrowTrendingUpIcon}><SalesChart days={data.dailySales || []} formatPrice={formatPrice} /></AnalyticsPanel>
+              <details className="rounded-xl border border-[#e6e1da] bg-white px-3 py-2 text-xs leading-relaxed text-[#6d665e]">
+                <summary className="min-h-10 cursor-pointer py-2 font-semibold text-[#4d4842]">Comment les indicateurs sont-ils calculés ?</summary>
+                Commandes avec paiement confirmé (acompte ou intégralité), hors annulations. Revenus : valeur des articles après remises, hors livraison. Le ratio commandes/vues utilise la même période de mesure ; ce n’est pas un taux par visiteur unique.
+              </details>
+              {data.measurement?.partial && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">Historique des vues incomplet{data.measurement.since ? ` : mesure depuis le ${new Date(data.measurement.since).toLocaleDateString('fr-FR')}` : ' : en attente des premières vues'}.</p>}
+              {!isAssistant && <AiReportPanel />}
+            </div>
+          )}
+          {tab === 'products' && data && (
+            <AnalyticsPanel title="Performance des annonces" icon={CubeIcon} subtitle={`${data.total} produits analysés · 20 premiers affichés`}>
+              <AnalyticsRankedTable items={(data.items || []).slice(0,20)} columns={productColumns} title="Performance des annonces" rank={false} getKey={p => p._id} getTitle={p => p.title} empty="Aucun produit à analyser." />
+            </AnalyticsPanel>
+          )}
+          {tab === 'customers' && data && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                <StatCard label="Clients uniques" value={data.totalCustomers} icon={UsersIcon} />
+                <StatCard label="Clients fidèles" value={`${data.repeatCustomers} (${data.repeatRate}%)`} icon={ArrowTrendingUpIcon} />
+                <StatCard label="Panier moyen" value={formatPrice(data.aov)} icon={ShoppingCartIcon} />
+                <StatCard label="Total commandes" value={data.totalOrders} icon={CubeIcon} />
+              </div>
+              <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+                <AnalyticsPanel title="Villes des acheteurs" icon={MapPinIcon}><HorizontalBreakdown rows={data.topCities || []} labelKey="name" valueKey="count" empty="Aucune ville enregistrée." /></AnalyticsPanel>
+                <AnalyticsPanel title="Jours d’achat" icon={CalendarDaysIcon}><HorizontalBreakdown rows={data.peakDays || []} labelKey="day" valueKey="count" empty="Aucune commande enregistrée." /></AnalyticsPanel>
+                <AnalyticsPanel title="Heures d’achat" icon={ClockIcon} subtitle="Heures indiquées en UTC." className="lg:col-span-2"><HorizontalBreakdown rows={data.peakHours || []} labelKey="hour" valueKey="count" empty="Aucune commande enregistrée." /></AnalyticsPanel>
               </div>
             </div>
-          </div>
-        )}
-
-        {/* ── PRODUCTS ── */}
-        {tab === 'products' && products && (
-          <div className="space-y-3">
-            <p className="text-xs font-bold text-[#8a8378]">{products.total} produits analysés</p>
-            <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-[#e2dcd2]">
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b border-[#e2dcd2] bg-[#faf7f2] text-left">
-                      <th className="px-3 py-2 font-black text-[#8a8378]">Produit</th>
-                      <th className="px-3 py-2 text-right font-black text-[#8a8378]">Prix</th>
-                      <th className="px-3 py-2 text-right font-black text-[#8a8378]">Ventes</th>
-                      <th className="px-3 py-2 text-right font-black text-[#8a8378]">Vues</th>
-                      <th className="px-3 py-2 text-right font-black text-[#8a8378]">Cmd/vues (30j mesurés)</th>
-                      <th className="px-3 py-2 text-right font-black text-[#8a8378]">Revenu 30j</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {products.items.slice(0, 20).map((p) => (
-                      <tr key={p._id} className="border-b border-[#f3ede6] last:border-0 hover:bg-[#faf7f2]">
-                        <td className="max-w-[140px] truncate px-3 py-2 font-bold">{p.title}</td>
-                        <td className="px-3 py-2 text-right">{formatPrice(p.price)}</td>
-                        <td className="px-3 py-2 text-right">{p.salesCount}</td>
-                        <td className="px-3 py-2 text-right">{p.views}</td>
-                        <td className="px-3 py-2 text-right">{p.conversionRate == null ? '—' : `${p.conversionRate}%`}</td>
-                        <td className="px-3 py-2 text-right font-black text-[#e85d00]">{formatPrice(p.revenue30)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ── CUSTOMERS ── */}
-        {tab === 'customers' && customers && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <StatCard label="Clients uniques" value={customers.totalCustomers} icon={UsersIcon} />
-              <StatCard label="Clients fidèles" value={`${customers.repeatCustomers} (${customers.repeatRate}%)`} icon={ArrowTrendingUpIcon} />
-              <StatCard label="Panier moyen" value={formatPrice(customers.aov)} icon={ShoppingCartIcon} />
-              <StatCard label="Total commandes" value={customers.totalOrders} icon={CubeIcon} />
-            </div>
-
-            {/* Top Cities */}
-            <div className="rounded-2xl bg-white p-4 ring-1 ring-[#e2dcd2]">
-              <h3 className="mb-3 text-sm font-black">Villes des acheteurs</h3>
-              <div className="space-y-2">
-                {customers.topCities.map((city) => {
-                  const maxCount = customers.topCities[0]?.count || 1;
-                  return (
-                    <div key={city.name} className="flex items-center gap-2">
-                      <span className="w-20 truncate text-xs font-bold text-[#6b6459]">{city.name}</span>
-                      <div className="flex-1"><MiniBar value={city.count} max={maxCount} /></div>
-                      <span className="text-xs font-bold text-[#8a8378]">{city.count}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Peak Hours */}
-            <div className="rounded-2xl bg-white p-4 ring-1 ring-[#e2dcd2]">
-              <h3 className="mb-3 text-sm font-black">Heures d'achat</h3>
-              <div className="flex items-end gap-1" style={{ height: '80px' }}>
-                {(customers.peakHours || []).map((h) => {
-                  const maxVal = Math.max(...(customers.peakHours || []).map(d => d.count), 1);
-                  const height = Math.max(4, (h.count / maxVal) * 100);
-                  return (
-                    <div key={h.hour} className="flex flex-1 flex-col items-center justify-end" style={{ height: '100%' }}>
-                      <div className="w-full rounded-t bg-[#e85d00]" style={{ height: `${height}%` }} title={`${h.count} commandes`} />
-                      <span className="mt-1 text-[9px] text-[#8a8378]">{h.hour}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Peak Days */}
-            <div className="rounded-2xl bg-white p-4 ring-1 ring-[#e2dcd2]">
-              <h3 className="mb-3 text-sm font-black">Jours d'achat</h3>
-              <div className="space-y-2">
-                {(customers.peakDays || []).map((d) => {
-                  const maxDay = Math.max(...(customers.peakDays || []).map(dd => dd.count), 1);
-                  return (
-                    <div key={d.day} className="flex items-center gap-2">
-                      <span className="w-10 text-xs font-black text-[#6b6459]">{d.day}</span>
-                      <div className="flex-1"><MiniBar value={d.count} max={maxDay} color="#22C55E" /></div>
-                      <span className="text-xs font-bold text-[#8a8378]">{d.count}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

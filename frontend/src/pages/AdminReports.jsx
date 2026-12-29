@@ -1,9 +1,7 @@
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { ArrowDownTrayIcon, ArrowPathIcon, ArrowTrendingUpIcon, BoltIcon, BuildingStorefrontIcon, CalendarIcon, ChatBubbleLeftRightIcon, CheckIcon, CubeIcon, CurrencyDollarIcon, DocumentDuplicateIcon, DocumentTextIcon, ReceiptPercentIcon, ShieldCheckIcon, ShieldExclamationIcon, SparklesIcon, Square2StackIcon, StopIcon, TrashIcon, TrophyIcon, TruckIcon, UsersIcon } from '@heroicons/react/24/outline';
+import { ArrowDownTrayIcon, ArrowPathIcon, ArrowTrendingUpIcon, BoltIcon, BuildingStorefrontIcon, CalendarIcon, ChatBubbleLeftRightIcon, CheckIcon, CubeIcon, CurrencyDollarIcon, DocumentDuplicateIcon, DocumentTextIcon, ReceiptPercentIcon, ShieldCheckIcon, ShieldExclamationIcon, SparklesIcon, StopIcon, TrashIcon, TrophyIcon, TruckIcon, UsersIcon } from '@heroicons/react/24/outline';
 import {
   ResponsiveContainer,
-  BarChart,
-  Bar,
   LineChart,
   Line,
   XAxis,
@@ -161,9 +159,9 @@ const getSectionChartConfig = (report, id) => {
     case 'metrics':
       return makeLine(
         [
-          ['Approval', report.metrics?.approvalRate || 0],
-          ['Verify', report.metrics?.verificationRate || 0],
-          ['Shop conv', report.metrics?.shopConversionRate || 0],
+          ['Approbation', report.metrics?.approvalRate || 0],
+          ['Vérification', report.metrics?.verificationRate || 0],
+          ['Conversion', report.metrics?.shopConversionRate || 0],
           ['Delivery', report.metrics?.deliveryCompletionRate || 0],
           ['Agents', report.metrics?.activeDeliveryGuysRate || 0],
           ['Moderation', report.metrics?.contentReportsResolutionRate || 0]
@@ -173,10 +171,10 @@ const getSectionChartConfig = (report, id) => {
     case 'growth':
       return makeLine(
         [
-          ['UsersIcon', report.growth?.monthlyGrowthRate?.users || 0],
-          ['Products', report.growth?.monthlyGrowthRate?.products || 0],
-          ['Orders', report.growth?.monthlyGrowthRate?.orders || 0],
-          ['Payments', report.growth?.monthlyGrowthRate?.payments || 0]
+          ['Utilisateurs', report.growth?.monthlyGrowthRate?.users || 0],
+          ['Produits', report.growth?.monthlyGrowthRate?.products || 0],
+          ['Commandes', report.growth?.monthlyGrowthRate?.orders || 0],
+          ['Paiements', report.growth?.monthlyGrowthRate?.payments || 0]
         ],
         '#0f766e'
       );
@@ -193,6 +191,46 @@ const getSectionChartConfig = (report, id) => {
     default:
       return null;
   }
+};
+
+// A labelled horizontal comparison stays legible at phone width without
+// squeezing or truncating category names on an SVG axis. Rate charts retain
+// their desktop line view, and expose every exact data point on mobile.
+const ReportChart = ({ config, sectionId }) => {
+  const data = config?.data || [];
+  if (!data.length) return null;
+  const isRate = config.type === 'line';
+  const formatValue = value => isRate ? formatPercent(value) : sectionId === 'content' ? formatCurrency(value) : formatNumber(value);
+  const max = Math.max(1, ...data.map(row => Math.abs(Number(row.value) || 0)));
+  return (
+    <figure className="mt-4 min-w-0 rounded-xl border border-neutral-100 bg-neutral-50 p-3 dark:border-neutral-800 dark:bg-neutral-800/40">
+      <figcaption className="mb-3 text-xs font-semibold text-neutral-600 dark:text-neutral-300">{isRate ? 'Taux détaillés' : 'Répartition'}</figcaption>
+      <ul className={`min-w-0 space-y-3 ${isRate ? 'sm:hidden' : ''}`}>
+        {data.map((row, index) => (
+          <li key={`${row.label}-${index}`} className="min-w-0">
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.7fr)] items-start gap-2 text-xs">
+              <span className="min-w-0 break-words [overflow-wrap:anywhere] text-neutral-700 dark:text-neutral-200">{row.label}</span>
+              <span className="min-w-0 break-words [overflow-wrap:anywhere] text-right font-bold tabular-nums text-neutral-900 dark:text-white">{formatValue(row.value)}</span>
+            </div>
+            {!isRate ? <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"><div className="h-full rounded-full bg-[#e85d00]" style={{width: `${Math.min(100, Math.abs(Number(row.value) || 0) / max * 100)}%`}} /></div> : null}
+          </li>
+        ))}
+      </ul>
+      {isRate ? (
+        <div className="hidden min-w-0 sm:block">
+          <ResponsiveContainer width="100%" height={230} minWidth={0}>
+            <LineChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+              <XAxis dataKey="label" stroke="#6b7280" fontSize={10} minTickGap={18} />
+              <YAxis stroke="#6b7280" fontSize={10} width={44} tickFormatter={value => `${value}%`} />
+              <Tooltip formatter={value => formatValue(value)} contentStyle={{ backgroundColor: 'white', border: '1px solid #e5e7eb', borderRadius: 8 }} />
+              <Line type="monotone" dataKey="value" name="Taux" stroke="#e85d00" strokeWidth={2.5} dot={{ r: 3 }} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      ) : null}
+    </figure>
+  );
 };
 
 const hasSectionData = (report, id) => {
@@ -774,16 +812,16 @@ export default function AdminReports() {
   }, [activeSections, report]);
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="mx-auto w-full max-w-7xl px-4 py-6 md:py-8 space-y-6">
-        <header className="rounded-2xl bg-white border border-gray-200 p-4 md:p-6 shadow-sm">
+    <div className="min-h-screen min-w-0" data-admin-reports>
+      <div className="mx-auto w-full min-w-0 max-w-7xl space-y-5 px-3 py-4 sm:px-5 md:py-6">
+        <header className="min-w-0 rounded-2xl border border-[#e7e2dc] bg-white p-3.5 md:p-5 dark:border-neutral-800 dark:bg-neutral-900">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <div className="inline-flex items-center gap-2 rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-600">
+              <div className="inline-flex items-center gap-2 rounded-full bg-[#fff1e5] px-3 py-1 text-xs font-semibold text-[#b44c07]">
                 <DocumentTextIcon className="w-3.5 h-3.5" />
-                Report Builder
+                Créateur de rapports
               </div>
-              <h1 className="mt-3 text-2xl md:text-3xl font-black text-gray-900">Rapports Administratifs</h1>
+              <h1 className="mt-3 break-words text-xl font-bold tracking-tight text-neutral-950 md:text-2xl dark:text-white">Rapports Administratifs</h1>
               <p className="mt-1 text-sm text-gray-600">
                 Sélectionnez les blocs à inclure, puis générez un rapport à jour avec les nouveaux modules.
               </p>
@@ -794,14 +832,14 @@ export default function AdminReports() {
           </div>
         </header>
 
-        <section className="rounded-2xl bg-white border border-gray-200 p-4 md:p-6 shadow-sm space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <section className="min-w-0 rounded-2xl border border-[#e7e2dc] bg-white p-3.5 md:p-5 dark:border-neutral-800 dark:bg-neutral-900 space-y-4">
+          <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-3">
             <div>
               <label className="block text-xs font-semibold uppercase text-gray-500 mb-2">Période</label>
               <select
                 value={period}
                 onChange={(event) => setPeriod(event.target.value)}
-                className="w-full rounded-xl border border-gray-300 px-3 py-2.5 text-sm bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-800/10"
+                className="w-full min-w-0 max-w-full rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-orange-500/25 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100"
               >
                 {PERIOD_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -818,7 +856,7 @@ export default function AdminReports() {
                     type="date"
                     value={startDate}
                     onChange={(event) => setStartDate(event.target.value)}
-                    className="w-full rounded-xl border border-gray-300 px-3 py-2.5 text-sm bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-800/10"
+                    className="w-full min-w-0 max-w-full rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-orange-500/25 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100"
                   />
                 </div>
                 <div>
@@ -827,22 +865,22 @@ export default function AdminReports() {
                     type="date"
                     value={endDate}
                     onChange={(event) => setEndDate(event.target.value)}
-                    className="w-full rounded-xl border border-gray-300 px-3 py-2.5 text-sm bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-800/10"
+                    className="w-full min-w-0 max-w-full rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-orange-500/25 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100"
                   />
                 </div>
               </>
             ) : null}
           </div>
 
-          <div className="rounded-xl border border-gray-200 bg-white p-3 md:p-4">
+          <div className="min-w-0 rounded-xl border border-neutral-200 bg-white p-3 md:p-4 dark:border-neutral-700 dark:bg-neutral-950">
             <p className="text-sm font-semibold text-gray-900 mb-3">Templates de rapport</p>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
+            <div className="mb-3 grid min-w-0 grid-cols-1 gap-3 md:grid-cols-3">
               <div>
                 <label className="block text-xs font-semibold uppercase text-gray-500 mb-2">Template</label>
                 <select
                   value={selectedTemplateId}
                   onChange={(event) => setSelectedTemplateId(event.target.value)}
-                  className="w-full rounded-xl border border-gray-300 px-3 py-2.5 text-sm bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-800/10"
+                  className="w-full min-w-0 max-w-full rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-orange-500/25 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100"
                 >
                   <option value="">Choisir un template</option>
                   {templates.map((item) => (
@@ -859,7 +897,7 @@ export default function AdminReports() {
                   value={templateName}
                   onChange={(event) => setTemplateName(event.target.value)}
                   placeholder="Ex: Opérations hebdo"
-                  className="w-full rounded-xl border border-gray-300 px-3 py-2.5 text-sm bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-800/10"
+                  className="w-full min-w-0 max-w-full rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-orange-500/25 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100"
                 />
               </div>
               <div className="flex items-end">
@@ -903,10 +941,10 @@ export default function AdminReports() {
             </div>
           </div>
 
-          <div className="rounded-xl bg-gray-50 border border-gray-200 p-3 md:p-4">
+          <div className="min-w-0 rounded-xl border border-neutral-200 bg-neutral-50 p-3 md:p-4 dark:border-neutral-800 dark:bg-neutral-950">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <p className="text-sm font-semibold text-gray-900">Informations à inclure</p>
-              <div className="flex gap-2">
+              <div className="flex min-w-0 flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={setCoreSelection}
@@ -923,7 +961,7 @@ export default function AdminReports() {
                 </button>
               </div>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+            <div className="grid min-w-0 grid-cols-2 gap-2 xl:grid-cols-3">
               {SECTION_CONFIG.map((section) => {
                 const Icon = section.icon;
                 const selected = Boolean(selectedSections[section.id]);
@@ -932,18 +970,19 @@ export default function AdminReports() {
                     key={section.id}
                     type="button"
                     onClick={() => toggleSection(section.id)}
-                    className={`text-left rounded-xl border p-3 transition-all ${
+                    aria-pressed={selected}
+                    className={`min-w-0 text-left rounded-xl border p-2.5 transition-colors ${
                       selected
-                        ? 'border-gray-900 bg-gray-900 text-white shadow-sm'
-                        : 'border-gray-200 bg-white text-gray-800 hover:bg-gray-100'
+                        ? 'border-orange-300 bg-orange-50 text-[#9c4208] dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-300'
+                        : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200'
                     }`}
                   >
-                    <div className="flex items-center gap-2">
-                      {selected ? <Square2StackIcon className="w-4 h-4" /> : <StopIcon className="w-4 h-4" />}
-                      <Icon className="w-4 h-4" />
-                      <span className="text-sm font-semibold">{section.label}</span>
+                    <div className="flex min-w-0 items-start gap-1.5">
+                      {selected ? <CheckIcon className="h-4 w-4 shrink-0" /> : <StopIcon className="h-4 w-4 shrink-0" />}
+                      <Icon className="hidden h-4 w-4 shrink-0 sm:block" />
+                      <span className="min-w-0 break-words text-xs font-semibold leading-snug sm:text-sm">{section.label}</span>
                     </div>
-                    <p className={`mt-1 text-xs ${selected ? 'text-gray-200' : 'text-gray-500'}`}>
+                    <p className={`mt-1 break-words text-[11px] leading-snug ${selected ? 'text-[#9c4208] dark:text-orange-300' : 'text-neutral-500 dark:text-neutral-400'}`}>
                       {section.description}
                     </p>
                   </button>
@@ -961,7 +1000,7 @@ export default function AdminReports() {
               type="button"
               onClick={generateReport}
               disabled={loading}
-              className="inline-flex items-center gap-2 rounded-xl bg-gray-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-black disabled:opacity-60"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#e85d00] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#b44c07] disabled:opacity-60 sm:w-auto"
             >
               {loading ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <CalendarIcon className="w-4 h-4" />}
               {loading ? 'Génération...' : 'Générer le rapport'}
@@ -970,7 +1009,7 @@ export default function AdminReports() {
               type="button"
               onClick={exportPDF}
               disabled={!report || activeSections.length === 0}
-              className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+              className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-50 sm:flex-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
             >
               <ArrowDownTrayIcon className="w-4 h-4" />
               Export PDF
@@ -979,7 +1018,7 @@ export default function AdminReports() {
               type="button"
               onClick={exportExcel}
               disabled={!report || activeSections.length === 0}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-50 sm:flex-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
             >
               <ArrowDownTrayIcon className="w-4 h-4" />
               Export Excel
@@ -989,94 +1028,53 @@ export default function AdminReports() {
 
         {report ? (
           <>
-            <section className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-              {summaryCards.map((card) => {
-                const Icon = card.icon;
-                return (
-                  <div key={card.title} className="rounded-2xl bg-white border border-gray-200 p-4 shadow-sm">
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{card.title}</p>
-                      <Icon className="w-4 h-4 text-gray-500" />
+            <section className="min-w-0 space-y-3" aria-labelledby="report-summary-title">
+              <div className="flex min-w-0 flex-wrap items-end justify-between gap-2">
+                <h2 id="report-summary-title" className="text-lg font-bold text-neutral-950 dark:text-white">Vue d’ensemble</h2>
+                <p className="min-w-0 break-words text-xs text-neutral-500 dark:text-neutral-400">{report.period?.label || 'Période du rapport'}</p>
+              </div>
+              {summaryCards.length ? <dl className="grid min-w-0 grid-cols-2 gap-px overflow-hidden rounded-2xl border border-[#e7e2dc] bg-[#e7e2dc] sm:grid-cols-3 dark:border-neutral-800 dark:bg-neutral-800">
+                {summaryCards.map(card => {
+                  const Icon = card.icon;
+                  return (
+                    <div key={card.title} className="min-w-0 bg-white p-3 sm:p-4 dark:bg-neutral-900">
+                      <dt className="flex min-w-0 items-center gap-2 text-xs font-medium text-neutral-600 dark:text-neutral-300">
+                        <Icon className="h-4 w-4 shrink-0 text-[#b44c07] dark:text-orange-300" aria-hidden="true" />
+                        <span className="min-w-0 break-words">{card.title}</span>
+                      </dt>
+                      <dd className="mt-2 min-w-0 break-words [overflow-wrap:anywhere] text-xl font-bold leading-tight tabular-nums tracking-tight text-neutral-950 dark:text-white">{card.value}</dd>
+                      <p className="mt-1 min-w-0 break-words text-xs leading-snug text-neutral-500 dark:text-neutral-400">{card.sub}</p>
                     </div>
-                    <p className="mt-2 text-xl font-black text-gray-900">{card.value}</p>
-                    <p className="text-xs text-gray-500">{card.sub}</p>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </dl> : <p className="text-sm text-neutral-500">Aucun indicateur sélectionné pour cette synthèse.</p>}
             </section>
 
-            <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {activeSections.map((section) => {
+            <section className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2" aria-label="Sections du rapport">
+              {activeSections.map(section => {
                 const Icon = section.icon;
                 const rows = getSectionRows(report, section.id);
-                const chartConfig = getSectionChartConfig(report, section.id);
                 if (!rows.length) return null;
                 return (
-                  <article key={section.id} className="rounded-2xl bg-white border border-gray-200 p-4 md:p-5 shadow-sm">
-                    <div className="flex items-center gap-2 mb-3">
-                      <div className="rounded-lg bg-gray-100 p-2">
-                        <Icon className="w-4 h-4 text-gray-700" />
+                  <article key={section.id} aria-labelledby={`report-section-${section.id}`} className="min-w-0 rounded-2xl border border-[#e7e2dc] bg-white p-3.5 md:p-5 dark:border-neutral-800 dark:bg-neutral-900">
+                    <div className="mb-4 flex min-w-0 items-center gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#fff1e5] text-[#b44c07] dark:bg-orange-950/50 dark:text-orange-300">
+                        <Icon className="h-5 w-5" aria-hidden="true" />
                       </div>
-                      <h3 className="text-base font-bold text-gray-900">{section.label}</h3>
+                      <div className="min-w-0">
+                        <h3 id={`report-section-${section.id}`} className="break-words text-base font-bold text-neutral-950 dark:text-white">{section.label}</h3>
+                        <p className="mt-0.5 break-words text-xs text-neutral-500 dark:text-neutral-400">{section.description}</p>
+                      </div>
                     </div>
-                    <div className="space-y-2">
-                      {rows.map(([label, value]) => (
-                        <div key={`${section.id}-${label}`} className="flex items-start justify-between gap-3 border-b border-gray-100 pb-2">
-                          <span className="text-sm text-gray-600">{label}</span>
-                          <span className="text-sm font-semibold text-gray-900 text-right">{value}</span>
+                    <dl className="min-w-0 divide-y divide-neutral-100 dark:divide-neutral-800">
+                      {rows.map(([label, value], index) => (
+                        <div key={`${section.id}-${index}`} className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)] items-start gap-3 py-2.5 text-sm">
+                          <dt className="min-w-0 break-words [overflow-wrap:anywhere] text-neutral-600 dark:text-neutral-300">{label}</dt>
+                          <dd className="min-w-0 break-words [overflow-wrap:anywhere] text-right font-semibold tabular-nums text-neutral-950 dark:text-white">{value}</dd>
                         </div>
                       ))}
-                    </div>
-                    {chartConfig?.data?.length ? (
-                      <div className="mt-4 rounded-xl border border-gray-100 bg-gray-50 p-3">
-                        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
-                          Graphique
-                        </p>
-                        <ResponsiveContainer width="100%" height={220}>
-                          {chartConfig.type === 'line' ? (
-                            <LineChart data={chartConfig.data} margin={{ top: 8, right: 8, left: 8, bottom: 4 }}>
-                              <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                              <XAxis dataKey="label" stroke="#6b7280" fontSize={11} />
-                              <YAxis stroke="#6b7280" fontSize={11} />
-                              <Tooltip
-                                contentStyle={{
-                                  backgroundColor: 'white',
-                                  border: '1px solid #e5e7eb',
-                                  borderRadius: '8px'
-                                }}
-                              />
-                              <Line
-                                type="monotone"
-                                dataKey={chartConfig.series?.[0]?.key || 'value'}
-                                name={chartConfig.series?.[0]?.name || 'Valeur'}
-                                stroke={chartConfig.series?.[0]?.color || '#111827'}
-                                strokeWidth={2.5}
-                                dot={{ r: 3 }}
-                              />
-                            </LineChart>
-                          ) : (
-                            <BarChart data={chartConfig.data} margin={{ top: 8, right: 8, left: 8, bottom: 4 }}>
-                              <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                              <XAxis dataKey="label" stroke="#6b7280" fontSize={11} />
-                              <YAxis stroke="#6b7280" fontSize={11} />
-                              <Tooltip
-                                contentStyle={{
-                                  backgroundColor: 'white',
-                                  border: '1px solid #e5e7eb',
-                                  borderRadius: '8px'
-                                }}
-                              />
-                              <Bar
-                                dataKey={chartConfig.series?.[0]?.key || 'value'}
-                                name={chartConfig.series?.[0]?.name || 'Valeur'}
-                                fill={chartConfig.series?.[0]?.color || '#111827'}
-                                radius={[6, 6, 0, 0]}
-                              />
-                            </BarChart>
-                          )}
-                        </ResponsiveContainer>
-                      </div>
-                    ) : null}
+                    </dl>
+                    <ReportChart config={getSectionChartConfig(report, section.id)} sectionId={section.id} />
                   </article>
                 );
               })}

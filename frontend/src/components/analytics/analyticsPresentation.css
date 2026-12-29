@@ -1,0 +1,17 @@
+.hd-analytics-responsive {
+  container-type: inline-size;
+  min-width: 0;
+}
+.hd-analytics-desktop-table {
+  display: none;
+}
+.hd-analytics-panel, .hd-analytics-row-metrics dd, .hd-analytics-desktop-table td, .hd-analytics-desktop-table th {
+  overflow-wrap: anywhere;
+}
+@container (min-width: 760px) {
+  .hd-analytics-mobile-list { display: none; }
+  .hd-analytics-desktop-table { display: block; }
+}
+@container (min-width: 300px) {
+  .hd-analytics-row-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

@@ -107,14 +107,14 @@ const FEATURE_CARD_ACCENTS = {
 
 function FeatureEngagementCard({ icon: Icon, title, accent = 'orange', metrics, link, loading }) {
   return (
-    <article className="flex flex-col rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
+    <article className="flex min-w-0 flex-col rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
       <div className="flex items-center gap-2.5">
         <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${FEATURE_CARD_ACCENTS[accent] || FEATURE_CARD_ACCENTS.orange}`}>
           <Icon strokeWidth={2.2} className="h-[17px] w-[17px]" />
         </span>
-        <h4 className="text-sm font-bold text-gray-900 dark:text-neutral-100">{title}</h4>
+        <h4 className="min-w-0 break-words text-sm font-bold text-gray-900 dark:text-neutral-100">{title}</h4>
         {link && (
-          <Link to={link} className="ml-auto text-gray-300 transition hover:text-gray-500" title="Voir le détail">
+          <Link to={link} className="ml-auto shrink-0 text-gray-300 transition hover:text-gray-500" title="Voir le détail">
             <ChevronRightIcon className="h-4 w-4" />
           </Link>
         )}
@@ -127,13 +127,75 @@ function FeatureEngagementCard({ icon: Icon, title, accent = 'orange', metrics, 
       ) : (
         <dl className="mt-3 space-y-1.5">
           {metrics.map((metric) => (
-            <div key={metric.label} className="flex items-baseline justify-between gap-2">
-              <dt className="text-xs text-gray-500 dark:text-neutral-400">{metric.label}</dt>
-              <dd className="text-sm font-bold text-gray-900 dark:text-neutral-100">{metric.value}</dd>
+            <div key={metric.label} className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)] items-start gap-2">
+              <dt className="min-w-0 break-words text-xs text-gray-500 dark:text-neutral-400">{metric.label}</dt>
+              <dd className="min-w-0 break-words text-sm font-bold text-gray-900 dark:text-neutral-100">{metric.value}</dd>
             </div>
           ))}
         </dl>
       )}
+    </article>
+  );
+}
+
+// Analytics-only display helpers: compact lists on phones, aligned columns
+// on larger displays. The numeric formatting and source rows are unchanged.
+const ANALYTICS_CARD = 'min-w-0 overflow-hidden rounded-2xl border border-[#e7e2dc] bg-white p-3.5 sm:p-4 dark:border-neutral-800 dark:bg-neutral-900';
+const ANALYTICS_VALUE = 'min-w-0 break-words [overflow-wrap:anywhere] font-semibold tabular-nums text-neutral-950 dark:text-white';
+const compactAnalyticsTick = value => new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(value || 0));
+
+function AnalyticsBreakdown({ title, description, rows, labelKey, countLabel, total }) {
+  return (
+    <article className={ANALYTICS_CARD}>
+      <h2 className="text-base font-bold text-neutral-950 dark:text-white">{title}</h2>
+      <p className="mb-3 mt-1 text-xs leading-snug text-neutral-500 dark:text-neutral-400">{description}</p>
+      <ul className="divide-y divide-neutral-100 dark:divide-neutral-800">
+        {rows.map((item, index) => (
+          <li key={item[labelKey] || index} className="min-w-0 py-2.5">
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)] items-start gap-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+              <span className="min-w-0 break-words [overflow-wrap:anywhere] text-sm font-medium text-neutral-700 dark:text-neutral-200">{item[labelKey]}</span>
+              <span className={`${ANALYTICS_VALUE} text-right text-sm`}>{formatNumber(item.count)} <span className="font-normal text-[11px] text-neutral-500 dark:text-neutral-400">{countLabel.toLowerCase()}</span></span>
+            </div>
+            <div className="mt-1.5 flex min-w-0 items-center gap-3">
+              <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-neutral-100 dark:bg-neutral-800" aria-hidden="true">
+                <div className="h-full rounded-full bg-[#e85d00]" style={{width: `${Math.min(100, Math.max(0, Number(item.count || 0) / Math.max(1, Number(total || 0)) * 100))}%`}} />
+              </div>
+              <span className="text-xs font-medium tabular-nums text-neutral-500 dark:text-neutral-400">{formatPercent(item.count, total)}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </article>
+  );
+}
+
+function AnalyticsMonthlyRows({ rows = [] }) {
+  return (
+    <article className={ANALYTICS_CARD}>
+      <h2 className="text-base font-bold text-neutral-950 dark:text-white">Tendances des 6 derniers mois</h2>
+      <p className="mb-3 mt-1 text-xs leading-snug text-neutral-500 dark:text-neutral-400">Nouveaux utilisateurs, annonces créées et revenus vérifiés par mois.</p>
+      {rows.length ? (
+        <div className="min-w-0">
+          <div className="hidden grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,1.5fr)] gap-2 border-b border-neutral-100 pb-2 text-right text-xs font-semibold text-neutral-500 sm:grid dark:border-neutral-800 dark:text-neutral-400" aria-hidden="true">
+            <span className="text-left">Mois</span><span>Utilisateurs</span><span>Annonces</span><span>Revenus</span>
+          </div>
+          <ul className="divide-y divide-neutral-100 dark:divide-neutral-800">
+            {rows.map(row => (
+              <li key={row.month} className="min-w-0 py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,1.5fr)] sm:items-center sm:gap-2">
+                <p className="min-w-0 break-words text-sm font-semibold capitalize text-neutral-800 dark:text-neutral-100">{formatMonthLabel(row.month)}</p>
+                <dl className="mt-2 grid min-w-0 grid-cols-2 gap-2 text-left sm:contents sm:text-right">
+                  {[['Utilisateurs', formatNumber(row.newUsers)], ['Annonces', formatNumber(row.newProducts)], ['Revenus', formatMoneyTotals(row.revenues)]].map(([label, value]) => (
+                    <div key={label} className={`min-w-0 rounded-lg bg-neutral-50 p-2 sm:bg-transparent sm:p-0 dark:bg-neutral-800/70 sm:dark:bg-transparent ${label === 'Revenus' ? 'col-span-2 sm:col-span-1' : ''}`}>
+                      <dt className="text-[11px] text-neutral-500 sm:sr-only dark:text-neutral-400">{label}</dt>
+                      <dd className={`${ANALYTICS_VALUE} mt-0.5 text-sm leading-snug sm:mt-0`}>{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : <p className="text-sm text-neutral-500 dark:text-neutral-400">Aucune donnée disponible pour le moment.</p>}
     </article>
   );
 }
@@ -2372,13 +2434,13 @@ export default function AdminDashboard() {
       {canViewStats && shouldShowSection('analytics') && (
         <>
           {/* Analytics Charts Section */}
-          <section className="space-y-6">
+          <section className="min-w-0 space-y-5" data-admin-dashboard-analytics>
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-neutral-100">
-                <ChartBarIcon className="text-neutral-600 h-5 w-5" />
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#fff1e5] text-[#b44c07] dark:bg-orange-950/50">
+                <ChartBarIcon className="h-5 w-5 text-[#b44c07] dark:text-orange-300" />
               </div>
               <div>
-                <h3 className="text-lg font-bold text-gray-900 dark:text-neutral-100">Analytics en Temps Réel</h3>
+                <h3 className="min-w-0 break-words [overflow-wrap:anywhere] text-right text-lg font-bold tabular-nums text-gray-900 dark:text-neutral-100">Analytics en Temps Réel</h3>
                 <p className="text-xs text-gray-600 dark:text-neutral-300 mt-0.5">
                   Graphiques interactifs et analyses détaillées de l'activité
                 </p>
@@ -2386,10 +2448,10 @@ export default function AdminDashboard() {
             </div>
 
             {/* Sales Trends Chart */}
-            <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
-              <div className="flex items-center justify-between mb-4">
+            <div className={ANALYTICS_CARD}>
+              <div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <h4 className="text-base font-semibold text-gray-900 dark:text-neutral-100">Tendances de Vente</h4>
-                <div className="flex gap-2">
+                <div className="flex min-w-0 flex-wrap gap-1.5">
                   {[7, 30, 90].map((days) => (
                     <button
                       key={days}
@@ -2398,9 +2460,10 @@ export default function AdminDashboard() {
                         setSalesTrendsPeriod(days);
                         loadSalesTrends();
                       }}
-                      className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
+                      aria-pressed={salesTrendsPeriod === days}
+                      className={`min-h-9 px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
                         salesTrendsPeriod === days
-                          ? 'bg-neutral-600 text-white'
+                          ? 'bg-[#e85d00] text-white'
                           : 'bg-gray-100 dark:bg-neutral-800 text-gray-600 dark:text-neutral-300 hover:bg-gray-200'
                       }`}
                     >
@@ -2414,12 +2477,12 @@ export default function AdminDashboard() {
                   <div className="h-8 w-8 animate-spin rounded-full border-4 border-neutral-200 border-t-neutral-600" />
                 </div>
               ) : salesTrends?.trends?.length ? (
-                <ResponsiveContainer width="100%" height={300}>
-                  <LineChart data={salesTrends.trends}>
+                <ResponsiveContainer width="100%" height={270} minWidth={0}>
+                  <LineChart data={salesTrends.trends} margin={{left: 0, right: 0, bottom: 0, top: 8}}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                    <XAxis dataKey="label" stroke="#6b7280" fontSize={12} />
-                    <YAxis yAxisId="left" stroke="#6b7280" fontSize={12} />
-                    <YAxis yAxisId="right" orientation="right" stroke="#10b981" fontSize={12} />
+                    <XAxis dataKey="label" stroke="#6b7280" fontSize={10} minTickGap={20} />
+                    <YAxis yAxisId="left" stroke="#6b7280" fontSize={10} width={40} tickFormatter={compactAnalyticsTick} />
+                    <YAxis yAxisId="right" orientation="right" stroke="#10b981" fontSize={10} width={48} tickFormatter={compactAnalyticsTick} />
                     <Tooltip
                       contentStyle={{
                         backgroundColor: 'white',
@@ -2460,18 +2523,19 @@ export default function AdminDashboard() {
             </div>
 
             {/* Order Heatmap */}
-            <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
+            <div className={ANALYTICS_CARD}>
               <h4 className="text-base font-semibold text-gray-900 dark:text-neutral-100 mb-4">Heatmap des Heures de Pointe</h4>
               {orderHeatmapLoading ? (
                 <div className="h-64 flex items-center justify-center">
                   <div className="h-8 w-8 animate-spin rounded-full border-4 border-neutral-200 border-t-neutral-600" />
                 </div>
               ) : orderHeatmap?.heatmap?.length ? (
-                <ResponsiveContainer width="100%" height={300}>
+                <>
+                <ResponsiveContainer width="100%" height={270} minWidth={0}>
                   <BarChart data={orderHeatmap.heatmap}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                    <XAxis dataKey="label" stroke="#6b7280" fontSize={12} />
-                    <YAxis stroke="#6b7280" fontSize={12} />
+                    <XAxis dataKey="label" stroke="#6b7280" fontSize={10} minTickGap={20} />
+                    <YAxis stroke="#6b7280" fontSize={10} width={40} tickFormatter={compactAnalyticsTick} />
                     <Tooltip
                       contentStyle={{
                         backgroundColor: 'white',
@@ -2515,42 +2579,53 @@ export default function AdminDashboard() {
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
+                <details className="mt-3 rounded-xl border border-neutral-100 px-3 py-2 sm:hidden dark:border-neutral-800">
+                  <summary className="cursor-pointer text-xs font-semibold text-neutral-700 dark:text-neutral-200">Voir les heures de commande</summary>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    {orderHeatmap.heatmap.map(entry => (
+                      <button key={entry.hour} type="button" onClick={() => loadOrdersByHour(entry.hour)} aria-pressed={selectedHour === entry.hour} className="flex min-w-0 flex-wrap items-baseline justify-between gap-1 rounded-lg bg-neutral-50 p-2 text-xs text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200">
+                        <span>{entry.label}</span><span className="font-bold tabular-nums">{formatNumber(entry.count)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </details>
+                </>
               ) : (
                 <p className="text-sm text-gray-500 dark:text-neutral-400 text-center py-12">Aucune donnée disponible</p>
               )}
             </div>
 
             {/* Conversion Metrics */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
+            <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
+              <div className={ANALYTICS_CARD}>
                 <h4 className="text-base font-semibold text-gray-900 dark:text-neutral-100 mb-4">Métriques de Conversion</h4>
                 {conversionLoading ? (
                   <div className="h-48 flex items-center justify-center">
                     <div className="h-8 w-8 animate-spin rounded-full border-4 border-neutral-200 border-t-neutral-600" />
                   </div>
                 ) : conversionMetrics ? (
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between p-3 bg-neutral-50 rounded-lg">
+                  <div className="min-w-0 space-y-3">
+                    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 p-3 bg-neutral-50 rounded-lg">
                       <span className="text-sm text-gray-700 dark:text-neutral-200">Visiteurs uniques</span>
-                      <span className="text-lg font-bold text-neutral-600">
+                      <span className="min-w-0 break-words [overflow-wrap:anywhere] text-right text-lg font-bold tabular-nums text-neutral-600">
                         {conversionMetrics.metrics.uniqueVisitors.toLocaleString()}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between p-3 bg-green-50 rounded-lg">
+                    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 p-3 bg-green-50 rounded-lg">
                       <span className="text-sm text-gray-700 dark:text-neutral-200">Clients uniques</span>
-                      <span className="text-lg font-bold text-green-600">
+                      <span className="min-w-0 break-words [overflow-wrap:anywhere] text-right text-lg font-bold tabular-nums text-green-600">
                         {conversionMetrics.metrics.uniqueCustomers.toLocaleString()}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between p-3 bg-neutral-50 rounded-lg">
+                    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 p-3 bg-neutral-50 rounded-lg">
                       <span className="text-sm text-gray-700 dark:text-neutral-200">Taux de conversion</span>
-                      <span className="text-lg font-bold text-neutral-600">
+                      <span className="min-w-0 break-words [overflow-wrap:anywhere] text-right text-lg font-bold tabular-nums text-neutral-600">
                         {conversionMetrics.metrics.visitorToOrderRate}%
                       </span>
                     </div>
-                    <div className="flex items-center justify-between p-3 bg-amber-50 rounded-lg">
+                    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 p-3 bg-amber-50 rounded-lg">
                       <span className="text-sm text-gray-700 dark:text-neutral-200">Vues totales</span>
-                      <span className="text-lg font-bold text-amber-600">
+                      <span className="min-w-0 break-words [overflow-wrap:anywhere] text-right text-lg font-bold tabular-nums text-amber-600">
                         {conversionMetrics.metrics.totalViews.toLocaleString()}
                       </span>
                     </div>
@@ -2561,23 +2636,23 @@ export default function AdminDashboard() {
               </div>
 
               {/* Cohort Analysis */}
-              <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
+              <div className={ANALYTICS_CARD}>
                 <h4 className="text-base font-semibold text-gray-900 dark:text-neutral-100 mb-4">Analyse de Cohort</h4>
                 {cohortLoading ? (
                   <div className="h-48 flex items-center justify-center">
                     <div className="h-8 w-8 animate-spin rounded-full border-4 border-neutral-200 border-t-neutral-600" />
                   </div>
                 ) : cohortAnalysis?.cohorts?.length ? (
-                  <div className="space-y-3 max-h-64 overflow-y-auto">
+                  <div className="divide-y divide-neutral-100 dark:divide-neutral-800">
                     {cohortAnalysis.cohorts.slice(-6).map((cohort) => (
-                      <div key={cohort.cohort} className="p-3 bg-gray-50 dark:bg-neutral-900/70 rounded-lg">
-                        <div className="flex items-center justify-between mb-2">
+                      <div key={cohort.cohort} className="min-w-0 py-3">
+                        <div className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-2">
                           <span className="text-sm font-semibold text-gray-900 dark:text-neutral-100">{cohort.label}</span>
                           <span className="text-xs text-gray-500 dark:text-neutral-400">
                             {cohort.retentionRate}% rétention
                           </span>
                         </div>
-                        <div className="flex items-center gap-4 text-xs text-gray-600 dark:text-neutral-300">
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600 dark:text-neutral-300">
                           <span>{cohort.totalUsers} utilisateurs</span>
                           <span>{cohort.activeUsers} actifs</span>
                         </div>
@@ -2594,13 +2669,13 @@ export default function AdminDashboard() {
           {/* Feature Engagement — the newer, non-order-centric features (group
               buying, HDPoints, referrals, Q&A, notification campaigns,
               onboarding) that the charts above don't cover at all. */}
-          <section className="space-y-4">
+          <section className="min-w-0 space-y-3">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-neutral-100">
-                <SparklesIcon className="text-neutral-600 h-5 w-5" />
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#fff1e5] text-[#b44c07] dark:bg-orange-950/50">
+                <SparklesIcon className="h-5 w-5 text-[#b44c07] dark:text-orange-300" />
               </div>
               <div>
-                <h3 className="text-lg font-bold text-gray-900 dark:text-neutral-100">Engagement des fonctionnalités</h3>
+                <h3 className="min-w-0 break-words [overflow-wrap:anywhere] text-right text-lg font-bold tabular-nums text-gray-900 dark:text-neutral-100">Engagement des fonctionnalités</h3>
                 <p className="text-xs text-gray-600 dark:text-neutral-300 mt-0.5">
                   Achats groupés, points de fidélité, parrainage, Q&amp;R produits, campagnes et onboarding — 30 derniers jours
                 </p>
@@ -2679,157 +2754,18 @@ export default function AdminDashboard() {
           </section>
 
           {(cityStats.length > 0 || genderStats.length > 0 || productCityStats.length > 0 || productGenderStats.length > 0) && (
-            <section className="grid grid-cols-1 gap-4 2xl:grid-cols-2">
-          {cityStats.length > 0 && (
-            <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-neutral-100">Répartition des utilisateurs par ville</h2>
-              <p className="text-xs text-gray-500 dark:text-neutral-400 mb-3">Principales localisations des membres enregistrés.</p>
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-left text-sm">
-                  <thead className="bg-gray-50 dark:bg-neutral-900/70">
-                    <tr>
-                      <th className="p-2 font-medium text-gray-600 dark:text-neutral-300">Ville</th>
-                      <th className="p-2 font-medium text-gray-600 dark:text-neutral-300 text-right">Utilisateurs</th>
-                      <th className="p-2 font-medium text-gray-600 dark:text-neutral-300 text-right">Part</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {cityStats.slice(0, 8).map((item) => (
-                      <tr key={item.city} className="border-b last:border-b-0">
-                        <td className="p-2 text-gray-700 dark:text-neutral-200">{item.city}</td>
-                        <td className="p-2 text-gray-900 dark:text-neutral-100 text-right">{formatNumber(item.count)}</td>
-                        <td className="p-2 text-gray-500 dark:text-neutral-400 text-right">{formatPercent(item.count, totalUserCount)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {genderStats.length > 0 && (
-            <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-neutral-100">Répartition des utilisateurs par genre</h2>
-              <p className="text-xs text-gray-500 dark:text-neutral-400 mb-3">Déclaration lors de l’inscription.</p>
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-left text-sm">
-                  <thead className="bg-gray-50 dark:bg-neutral-900/70">
-                    <tr>
-                      <th className="p-2 font-medium text-gray-600 dark:text-neutral-300">Genre</th>
-                      <th className="p-2 font-medium text-gray-600 dark:text-neutral-300 text-right">Utilisateurs</th>
-                      <th className="p-2 font-medium text-gray-600 dark:text-neutral-300 text-right">Part</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {genderStats.map((item) => (
-                      <tr key={item.gender} className="border-b last:border-b-0">
-                        <td className="p-2 text-gray-700 dark:text-neutral-200">{item.gender}</td>
-                        <td className="p-2 text-gray-900 dark:text-neutral-100 text-right">{formatNumber(item.count)}</td>
-                        <td className="p-2 text-gray-500 dark:text-neutral-400 text-right">{formatPercent(item.count, totalUserCount)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {productCityStats.length > 0 && (
-            <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-neutral-100">Annonces par ville</h2>
-              <p className="text-xs text-gray-500 dark:text-neutral-400 mb-3">Localisation déclarée des vendeurs au moment de la publication.</p>
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-left text-sm">
-                  <thead className="bg-gray-50 dark:bg-neutral-900/70">
-                    <tr>
-                      <th className="p-2 font-medium text-gray-600 dark:text-neutral-300">Ville</th>
-                      <th className="p-2 font-medium text-gray-600 dark:text-neutral-300 text-right">Annonces</th>
-                      <th className="p-2 font-medium text-gray-600 dark:text-neutral-300 text-right">Part</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {productCityStats.slice(0, 8).map((item) => (
-                      <tr key={item.city} className="border-b last:border-b-0">
-                        <td className="p-2 text-gray-700 dark:text-neutral-200">{item.city}</td>
-                        <td className="p-2 text-gray-900 dark:text-neutral-100 text-right">{formatNumber(item.count)}</td>
-                        <td className="p-2 text-gray-500 dark:text-neutral-400 text-right">{formatPercent(item.count, totalProductCount)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {productGenderStats.length > 0 && (
-            <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-neutral-100">Annonces par genre</h2>
-              <p className="text-xs text-gray-500 dark:text-neutral-400 mb-3">Répartition selon le genre des vendeurs.</p>
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-left text-sm">
-                  <thead className="bg-gray-50 dark:bg-neutral-900/70">
-                    <tr>
-                      <th className="p-2 font-medium text-gray-600 dark:text-neutral-300">Genre</th>
-                      <th className="p-2 font-medium text-gray-600 dark:text-neutral-300 text-right">Annonces</th>
-                      <th className="p-2 font-medium text-gray-600 dark:text-neutral-300 text-right">Part</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {productGenderStats.map((item) => (
-                      <tr key={item.gender} className="border-b last:border-b-0">
-                        <td className="p-2 text-gray-700 dark:text-neutral-200">{item.gender}</td>
-                        <td className="p-2 text-gray-900 dark:text-neutral-100 text-right">{formatNumber(item.count)}</td>
-                        <td className="p-2 text-gray-500 dark:text-neutral-400 text-right">{formatPercent(item.count, totalProductCount)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+            <section className="grid min-w-0 grid-cols-1 gap-4 2xl:grid-cols-2">
+              {cityStats.length > 0 && <AnalyticsBreakdown title="Répartition des utilisateurs par ville" description="Principales localisations des membres enregistrés." rows={cityStats.slice(0, 8)} labelKey="city" countLabel="Utilisateurs" total={totalUserCount} />}
+              {genderStats.length > 0 && <AnalyticsBreakdown title="Répartition des utilisateurs par genre" description="Déclaration lors de l’inscription." rows={genderStats} labelKey="gender" countLabel="Utilisateurs" total={totalUserCount} />}
+              {productCityStats.length > 0 && <AnalyticsBreakdown title="Annonces par ville" description="Localisation déclarée des vendeurs au moment de la publication." rows={productCityStats.slice(0, 8)} labelKey="city" countLabel="Annonces" total={totalProductCount} />}
+              {productGenderStats.length > 0 && <AnalyticsBreakdown title="Annonces par genre" description="Répartition selon le genre des vendeurs." rows={productGenderStats} labelKey="gender" countLabel="Annonces" total={totalProductCount} />}
             </section>
           )}
 
+          <section className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
+            <AnalyticsMonthlyRows rows={stats?.monthly || []} />
 
-          <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-neutral-100">Tendances des 6 derniers mois</h2>
-          <p className="text-xs text-gray-500 dark:text-neutral-400 mb-3">
-            Nouveaux utilisateurs, annonces créées et revenus vérifiés par mois.
-          </p>
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-left text-sm">
-              <thead className="bg-gray-50 dark:bg-neutral-900/70">
-                <tr>
-                  <th className="p-2 font-medium text-gray-600 dark:text-neutral-300">Mois</th>
-                  <th className="p-2 font-medium text-gray-600 dark:text-neutral-300">Utilisateurs</th>
-                  <th className="p-2 font-medium text-gray-600 dark:text-neutral-300">Annonces</th>
-                  <th className="p-2 font-medium text-gray-600 dark:text-neutral-300">Revenus</th>
-                </tr>
-              </thead>
-              <tbody>
-                {stats?.monthly?.length ? (
-                  stats.monthly.map((row) => (
-                    <tr key={row.month} className="border-t">
-                      <td className="p-2 capitalize">{formatMonthLabel(row.month)}</td>
-                      <td className="p-2">{formatNumber(row.newUsers)}</td>
-                      <td className="p-2">{formatNumber(row.newProducts)}</td>
-                      <td className="p-2">{formatMoneyTotals(row.revenues)}</td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td className="p-2 text-sm text-gray-500 dark:text-neutral-400" colSpan={4}>
-                      Aucune donnée disponible pour le moment.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900 space-y-4">
+        <div className={`${ANALYTICS_CARD} space-y-3`}>
           <div>
             <h2 className="text-lg font-semibold text-gray-900 dark:text-neutral-100">Catégories les plus actives</h2>
             <p className="text-xs text-gray-500 dark:text-neutral-400">Top 5 des catégories par nombre d&apos;annonces approuvées.</p>
@@ -2837,12 +2773,12 @@ export default function AdminDashboard() {
           {stats?.topCategories?.length ? (
             <ul className="space-y-3">
               {stats.topCategories.map((cat) => (
-                <li key={cat.category} className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-gray-900 dark:text-neutral-100">{cat.category}</p>
-                    <p className="text-xs text-gray-500 dark:text-neutral-400">Prix moyen&nbsp;: {formatCurrency(cat.avgPrice)}</p>
+                <li key={cat.category} className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,0.65fr)] items-start gap-3">
+                  <div className="min-w-0">
+                    <p className="break-words [overflow-wrap:anywhere] text-sm font-medium text-gray-900 dark:text-neutral-100">{cat.category}</p>
+                    <p className="break-words [overflow-wrap:anywhere] text-xs text-gray-500 dark:text-neutral-400">Prix moyen&nbsp;: {formatCurrency(cat.avgPrice)}</p>
                   </div>
-                  <span className="text-sm font-semibold text-neutral-600">
+                  <span className="min-w-0 break-words [overflow-wrap:anywhere] text-right text-sm font-semibold tabular-nums text-neutral-600 dark:text-neutral-300">
                     {formatNumber(cat.listings)} annonces
                   </span>
                 </li>

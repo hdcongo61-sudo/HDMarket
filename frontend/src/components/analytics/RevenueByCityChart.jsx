@@ -1,38 +1,29 @@
 import React from 'react';
 import { MapPinIcon } from '@heroicons/react/24/outline';
+import { AnalyticsPanel, AnalyticsEmpty } from './AnalyticsPresentation';
 
 export default function RevenueByCityChart({ data = [], formatCurrency, formatNumber }) {
-  const maxRevenue = Math.max(1, ...data.map((item) => Number(item?.revenue || 0)));
-
+  const maxRevenue = Math.max(1, ...data.map(item => Number(item?.revenue || 0)));
   return (
-    <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-      <div className="mb-4 flex items-center gap-2">
-        <MapPinIcon className="h-4 w-4 text-neutral-600" />
-        <h3 className="text-sm font-semibold text-gray-900">Revenu par ville</h3>
-      </div>
-      {!data.length ? (
-        <p className="text-sm text-gray-500">Aucune vente sur la période.</p>
-      ) : (
-        <div className="space-y-4">
-          {data.slice(0, 8).map((item) => {
+    <AnalyticsPanel title="Revenu par ville" icon={MapPinIcon}>
+      {!data.length ? <AnalyticsEmpty>Aucune vente sur la période.</AnalyticsEmpty> : (
+        <ul className="space-y-4">
+          {data.slice(0, 8).map(item => {
             const revenue = Number(item?.revenue || 0);
-            const width = Math.max(4, Math.round((revenue / maxRevenue) * 100));
+            const width = Math.max(0, Math.min(100, revenue / maxRevenue * 100));
             return (
-              <div key={`${item.city}-${item.orders}`} className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-gray-800">{item.city || 'Non précisée'}</span>
-                  <span className="text-gray-500">
-                    {formatCurrency(revenue)} · {formatNumber(item.orders || 0)} cmd
-                  </span>
+              <li key={`${item.city}-${item.orders}`} className="space-y-2">
+                <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                  <span className="min-w-0 break-words text-sm font-semibold text-[#231f1b]">{item.city || 'Non précisée'}</span>
+                  <span className="min-w-0 break-words text-sm font-bold tabular-nums text-[#231f1b]">{formatCurrency(revenue)}</span>
                 </div>
-                <div className="h-2.5 overflow-hidden rounded-full bg-gray-100">
-                  <div className="h-full rounded-full bg-neutral-900" style={{ width: `${Math.min(width, 100)}%` }} />
-                </div>
-              </div>
+                <div className="h-2 overflow-hidden rounded-full bg-[#f1ece5]" aria-hidden="true"><div className="h-full rounded-full bg-[#e85d00]" style={{ width: `${width}%` }} /></div>
+                <p className="text-xs text-[#6d665e]">{formatNumber(item.orders || 0)} commandes</p>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
-    </div>
+    </AnalyticsPanel>
   );
 }

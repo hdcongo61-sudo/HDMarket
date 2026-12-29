@@ -117,7 +117,7 @@ export default function SellerSocialCommerce() {
           <ShareIcon className="h-5 w-5" />
         </span>
         <div>
-          <p className="text-[11px] font-black uppercase tracking-wide text-[#e85d00]">Ce mois-ci</p>
+          <p className="text-[11px] font-black uppercase tracking-wide text-[#e85d00]">30 derniers jours</p>
           <h1 className="text-xl font-black text-[#141210]">Social Commerce</h1>
         </div>
       </header>
@@ -130,19 +130,23 @@ export default function SellerSocialCommerce() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3">
-            {[
-              { label: 'Visites sociales', value: analytics?.clicks ?? 0 },
-              { label: 'Conversations', value: analytics?.conversations ?? 0 },
-              { label: 'Commandes', value: analytics?.orders ?? 0 },
-              { label: 'Conversion', value: `${analytics?.conversionRate ?? 0}%` }
-            ].map((stat) => (
-              <div key={stat.label} className="rounded-2xl border border-neutral-100 bg-white p-4">
-                <p className="text-2xl font-black text-[#141210]">{stat.value}</p>
-                <p className="mt-0.5 text-[11px] font-bold text-neutral-400">{stat.label}</p>
-              </div>
-            ))}
-          </div>
+          <section aria-label="Performance des liens sociaux" className="min-w-0 rounded-2xl border border-[#e6e1da] bg-white p-3 sm:p-4">
+            <h2 className="mb-3 text-base font-bold">Performance des liens sociaux</h2>
+            {!analytics && <p role="status" className="mb-3 text-xs text-neutral-600">Statistiques indisponibles.</p>}
+            <div className="grid min-w-0 grid-cols-2 gap-2 lg:grid-cols-4">
+              {[
+                { label: 'Visites sociales', value: analytics?.clicks ?? '—' },
+                { label: 'Conversations', value: analytics?.conversations ?? '—' },
+                { label: 'Commandes', value: analytics?.orders ?? '—' },
+                { label: 'Conversion', value: analytics?.conversionRate == null ? '—' : `${analytics.conversionRate}%` }
+              ].map((stat) => (
+                <div key={stat.label} className="min-w-0 rounded-xl bg-[#f7f5f2] p-3">
+                  <p className="break-words text-xs font-medium text-[#6d665e]">{stat.label}</p>
+                  <p className="mt-1.5 break-words text-xl font-bold tabular-nums text-[#231f1b]">{stat.value}</p>
+                </div>
+              ))}
+            </div>
+          </section>
 
           {analytics?.topChannels?.length > 0 && (
             <div className="rounded-2xl border border-neutral-100 bg-white p-4">
@@ -151,9 +155,12 @@ export default function SellerSocialCommerce() {
               </p>
               <div className="space-y-2">
                 {analytics.topChannels.map((row) => (
-                  <div key={row.channel} className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-neutral-600">{row.channel}</span>
-                    <span className="font-black text-[#141210]">{row.count}</span>
+                  <div key={row.channel} className="space-y-1.5">
+                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-sm">
+                      <span className="min-w-0 break-words font-medium text-neutral-600">{row.channel}</span>
+                      <span className="font-semibold tabular-nums text-[#141210]">{row.count}</span>
+                    </div>
+                    <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-[#f1ece5]"><div className="h-full rounded-full bg-[#e85d00]" style={{width: `${Math.max(0, Math.min(100, Number(row.count || 0) / Math.max(1, ...analytics.topChannels.map(channel => Number(channel.count || 0))) * 100))}%`}} /></div>
                   </div>
                 ))}
               </div>

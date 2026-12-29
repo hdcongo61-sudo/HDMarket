@@ -172,9 +172,9 @@ const StatCard = ({ icon: Icon, label, value, subtitle, accent = 'default', tren
   };
 
   return (
-    <div className="stats-kpi min-w-0 rounded-2xl border border-neutral-200 bg-white p-4 transition-colors hover:border-orange-200 sm:p-5">
+    <div className="stats-kpi min-w-0 rounded-xl border border-neutral-200 bg-white p-3 sm:p-4">
       <div className="flex items-start justify-between gap-3">
-        <div className={`flex h-10 w-10 items-center justify-center rounded-2xl ${accentMap[accent] || accentMap.default}`}>
+        <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${accentMap[accent] || accentMap.default}`}>
           <Icon className="h-4 w-4" />
         </div>
         {trend ? (
@@ -184,25 +184,23 @@ const StatCard = ({ icon: Icon, label, value, subtitle, accent = 'default', tren
           </span>
         ) : null}
       </div>
-      <div className="mt-3">
-        <p className="text-[13px] font-medium text-neutral-500">{label}</p>
-        <p className="mt-1 break-words text-xl font-black tracking-tight text-neutral-950 sm:text-2xl">{value}</p>
-        {subtitle ? <p className="mt-2 text-xs leading-5 text-neutral-500">{subtitle}</p> : null}
+      <div className="mt-2">
+        <p className="break-words text-xs font-semibold text-neutral-600">{label}</p>
+        <p className="mt-1 break-words text-lg font-bold tabular-nums tracking-tight text-neutral-950 sm:text-2xl">{value}</p>
+        {subtitle ? <p className="mt-1 break-words text-[11px] leading-4 text-neutral-500">{subtitle}</p> : null}
       </div>
     </div>
   );
 };
 
 const MetricCard = ({ title, value, subtitle, icon: Icon }) => (
-  <div className="rounded-2xl border border-neutral-200 bg-neutral-50 p-4">
-    <div className="mb-4 flex items-center justify-between gap-3">
-      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-neutral-800 shadow-sm">
-        <Icon className="h-4 w-4" />
-      </div>
-      <span className="text-right text-xl font-semibold text-neutral-950">{value}</span>
+  <div className="min-w-0 rounded-xl border border-neutral-100 bg-neutral-50 p-3 sm:p-4">
+    <div className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-neutral-600">
+      <Icon className="h-4 w-4 shrink-0 text-[#e85d00]" aria-hidden="true" />
+      <span className="break-words">{title}</span>
     </div>
-    <p className="text-xs font-semibold uppercase text-neutral-500">{title}</p>
-    {subtitle ? <p className="mt-1 text-xs leading-5 text-neutral-500">{subtitle}</p> : null}
+    <p className="mt-2 break-words text-base font-bold tabular-nums tracking-tight text-neutral-950 sm:text-lg">{value}</p>
+    {subtitle ? <p className="mt-1 break-words text-[11px] leading-4 text-neutral-500">{subtitle}</p> : null}
   </div>
 );
 
@@ -216,11 +214,11 @@ const ProgressRow = ({ label, value, helper, tone = 'neutral' }) => {
   };
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between gap-3 text-sm">
-        <span className="font-medium text-neutral-700">{label}</span>
-        <span className="font-semibold text-neutral-950">{parsed.toFixed(0)}%</span>
+      <div className="flex min-w-0 items-center justify-between gap-2 text-xs">
+        <span className="min-w-0 break-words font-medium text-neutral-700">{label}</span>
+        <span className="shrink-0 font-semibold tabular-nums text-neutral-950">{parsed.toFixed(parsed % 1 === 0 ? 0 : 1)}%</span>
       </div>
-      <div className="h-2 overflow-hidden rounded-full bg-neutral-100">
+      <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={parsed} className="h-1.5 overflow-hidden rounded-full bg-neutral-100">
         <div className={`h-full rounded-full ${toneMap[tone] || toneMap.neutral}`} style={{ width: `${parsed}%` }} />
       </div>
       {helper ? <p className="text-xs leading-5 text-neutral-500">{helper}</p> : null}
@@ -229,9 +227,9 @@ const ProgressRow = ({ label, value, helper, tone = 'neutral' }) => {
 };
 
 const InsightCard = ({ icon: Icon, title, children, actionLabel, to }) => (
-  <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
+  <div className="min-w-0 rounded-2xl border border-neutral-200 bg-white p-4">
     <div className="mb-4 flex items-center gap-3">
-      <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-neutral-950 text-white">
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-neutral-950 text-white">
         <Icon className="h-4 w-4" />
       </div>
       <h3 className="text-base font-semibold text-neutral-950">{title}</h3>
@@ -245,7 +243,12 @@ const InsightCard = ({ icon: Icon, title, children, actionLabel, to }) => (
   </div>
 );
 
-export default function UserStats({ embedded = false }) {
+export default function UserStats(props) {
+  const { user } = useContext(AuthContext);
+  return <UserStatsContent key={JSON.stringify([user?._id || user?.id || 'guest', user?.role || '', user?.selectedCountryId || ''])} {...props} />;
+}
+
+function UserStatsContent({ embedded = false }) {
   const { user } = useContext(AuthContext);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -269,12 +272,14 @@ export default function UserStats({ embedded = false }) {
   const [soldLoading, setSoldLoading] = useState(false);
   const [soldError, setSoldError] = useState('');
   const [sellerAnalytics, setSellerAnalytics] = useState(DEFAULT_SELLER_ANALYTICS);
-  const [sellerAnalyticsLoading, setSellerAnalyticsLoading] = useState(false);
+  const [sellerAnalyticsLoading, setSellerAnalyticsLoading] = useState(true);
+  const [sellerAnalyticsReady, setSellerAnalyticsReady] = useState(false);
   const [sellerAnalyticsRefreshing, setSellerAnalyticsRefreshing] = useState(false);
   const [sellerAnalyticsError, setSellerAnalyticsError] = useState('');
   const [deliveryStatsOverview, setDeliveryStatsOverview] = useState(DEFAULT_DELIVERY_STATS_OVERVIEW);
   const [deliveryStatsProducts, setDeliveryStatsProducts] = useState([]);
-  const [deliveryStatsLoading, setDeliveryStatsLoading] = useState(false);
+  const [deliveryStatsLoading, setDeliveryStatsLoading] = useState(true);
+  const [deliveryStatsReady, setDeliveryStatsReady] = useState(false);
   const [deliveryStatsError, setDeliveryStatsError] = useState('');
   const [downloadingSellerReport, setDownloadingSellerReport] = useState(false);
   const [analyticsRange, setAnalyticsRange] = useState(() => {
@@ -288,6 +293,8 @@ export default function UserStats({ embedded = false }) {
   const userShopLink = user?.accountType === 'shop' ? buildShopPath(user) : null;
   const isMountedRef = useRef(true);
   const statsRequestInFlightRef = useRef(false);
+  const sellerRequestRef = useRef(0);
+  const deliveryRequestRef = useRef(0);
   const isSellerAnalyticsEnabled = Boolean(
     user && (user.accountType === 'shop' || ['boutique_owner', 'vendeur'].includes(String(user.role || '').toLowerCase()))
   );
@@ -340,7 +347,6 @@ export default function UserStats({ embedded = false }) {
     }
 
     const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    setLastFetchAt(new Date().toISOString());
     setLastFetchStatus('pending');
     setLastFetchError('');
     setLastFetchMs('—');
@@ -363,6 +369,7 @@ export default function UserStats({ embedded = false }) {
       });
       const { data, status } = await Promise.race([requestPromise, timeoutPromise]);
       if (!isMountedRef.current) return;
+      if (!data?.listings || !data?.engagement || !data?.performance || !data?.orders) throw new Error('Les statistiques sont indisponibles.');
       setStats((prev) => ({
         ...DEFAULT_STATS,
         ...data,
@@ -409,7 +416,7 @@ export default function UserStats({ embedded = false }) {
       if (!isMountedRef.current) return;
       const isClientTimeout = err?.code === 'CLIENT_TIMEOUT';
       const msg = isClientTimeout
-        ? 'La requête des statistiques a expiré (timeout client).'
+        ? 'Impossible de charger les statistiques. Réessayez.'
         : err.response?.data?.message || err.message || 'Impossible de charger les statistiques.';
       const status = isClientTimeout
         ? 'timeout'
@@ -448,13 +455,18 @@ export default function UserStats({ embedded = false }) {
 
   const fetchSellerAnalytics = useCallback(
     async ({ showLoading = false } = {}) => {
+      const requestId = ++sellerRequestRef.current;
+      const isCurrent = () => isMountedRef.current && sellerRequestRef.current === requestId;
       if (!isSellerAnalyticsEnabled) {
         setSellerAnalytics(DEFAULT_SELLER_ANALYTICS);
+        setSellerAnalyticsReady(false);
+        setSellerAnalyticsLoading(false);
         setSellerAnalyticsError('');
         return;
       }
 
       if (showLoading) {
+        setSellerAnalyticsReady(false);
         setSellerAnalyticsLoading(true);
       } else {
         setSellerAnalyticsRefreshing(true);
@@ -469,7 +481,8 @@ export default function UserStats({ embedded = false }) {
           },
           timeout: 20000
         });
-        if (!isMountedRef.current) return;
+        if (!isCurrent()) return;
+        if (!data?.summary || data.summary.revenue == null || data.summary.orders == null || data.summary.views == null) throw new Error("Aucun résumé reçu");
         setSellerAnalytics({
           ...DEFAULT_SELLER_ANALYTICS,
           ...(data || {}),
@@ -482,18 +495,17 @@ export default function UserStats({ embedded = false }) {
             ...(data?.comparison || {})
           }
         });
+        setSellerAnalyticsReady(true);
       } catch (err) {
-        if (!isMountedRef.current) return;
+        if (!isCurrent()) return;
+        if ([401, 403].includes(Number(err?.response?.status))) setSellerAnalyticsReady(false);
         setSellerAnalyticsError(
           err.response?.data?.message || 'Impossible de charger les analytics vendeur.'
         );
       } finally {
-        if (!isMountedRef.current) return;
-        if (showLoading) {
-          setSellerAnalyticsLoading(false);
-        } else {
-          setSellerAnalyticsRefreshing(false);
-        }
+        if (!isCurrent()) return;
+        setSellerAnalyticsLoading(false);
+        setSellerAnalyticsRefreshing(false);
       }
     },
     [analyticsRange.dateFrom, analyticsRange.dateTo, directGet, isSellerAnalyticsEnabled]
@@ -505,14 +517,18 @@ export default function UserStats({ embedded = false }) {
 
   const fetchDeliveryStats = useCallback(
     async ({ showLoading = false } = {}) => {
+      const requestId = ++deliveryRequestRef.current;
+      const isCurrent = () => isMountedRef.current && deliveryRequestRef.current === requestId;
       if (!isSellerAnalyticsEnabled) {
         setDeliveryStatsOverview(DEFAULT_DELIVERY_STATS_OVERVIEW);
         setDeliveryStatsProducts([]);
+        setDeliveryStatsReady(false);
+        setDeliveryStatsLoading(false);
         setDeliveryStatsError('');
         return;
       }
 
-      if (showLoading) setDeliveryStatsLoading(true);
+      if (showLoading) { setDeliveryStatsReady(false); setDeliveryStatsLoading(true); }
       setDeliveryStatsError('');
 
       try {
@@ -524,7 +540,8 @@ export default function UserStats({ embedded = false }) {
           directGet('/orders/seller/delivery-stats/overview', { params, timeout: 15000 }),
           directGet('/orders/seller/delivery-stats/products', { params, timeout: 15000 })
         ]);
-        if (!isMountedRef.current) return;
+        if (!isCurrent()) return;
+        if (!overviewRes?.data || overviewRes.data.ordersTotal == null || !Array.isArray(productsRes?.data)) throw new Error("Données livraison indisponibles");
         setDeliveryStatsOverview({
           ...DEFAULT_DELIVERY_STATS_OVERVIEW,
           ...(overviewRes?.data || {}),
@@ -533,15 +550,17 @@ export default function UserStats({ embedded = false }) {
             ...(overviewRes?.data?.revenueByDeliverySource || {})
           }
         });
-        setDeliveryStatsProducts(Array.isArray(productsRes?.data) ? productsRes.data : []);
+        setDeliveryStatsProducts(productsRes.data);
+        setDeliveryStatsReady(true);
       } catch (err) {
-        if (!isMountedRef.current) return;
+        if (!isCurrent()) return;
+        if ([401, 403].includes(Number(err?.response?.status))) setDeliveryStatsReady(false);
         setDeliveryStatsError(
           err.response?.data?.message || 'Impossible de charger les stats de livraison.'
         );
       } finally {
-        if (!isMountedRef.current) return;
-        if (showLoading) setDeliveryStatsLoading(false);
+        if (!isCurrent()) return;
+        setDeliveryStatsLoading(false);
       }
     },
     [analyticsRange.dateFrom, analyticsRange.dateTo, directGet, isSellerAnalyticsEnabled]
@@ -899,10 +918,10 @@ export default function UserStats({ embedded = false }) {
 
   if (loading) {
     return (
-      <div className={embedded ? "rounded-2xl bg-[#f7f5f0]" : "min-h-screen bg-[#f7f5f0]"}>
+      <div role="status" aria-label="Chargement des statistiques" className={embedded ? "rounded-2xl bg-[#f7f5f0]" : "min-h-screen bg-[#f7f5f0]"}>
         <div className="border-b border-neutral-200 bg-[#f7f5f0]/90">
           <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 items-center gap-2">
               <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-neutral-200 animate-pulse" />
               <div>
                 <div className="h-3 w-28 rounded bg-neutral-200 animate-pulse mb-2" />
@@ -913,7 +932,7 @@ export default function UserStats({ embedded = false }) {
         </div>
         <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
           {/* KPI cards */}
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4">
             {Array.from({ length: 4 }).map((_, i) => (
               <div key={i} className="rounded-2xl border border-gray-100 bg-white p-5 animate-pulse">
                 <div className="flex items-start justify-between">
@@ -953,7 +972,7 @@ export default function UserStats({ embedded = false }) {
 
   if (error) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4 py-16">
+      <div className={`profile-statistics min-w-0 flex items-center justify-center px-3 py-8 ${embedded ? "" : "min-h-screen"}`}>
         <DebugPanel />
         <div className="max-w-md w-full bg-white rounded-2xl border border-neutral-200 shadow-sm p-8 text-center">
           <div className="mx-auto w-16 h-16 rounded-full bg-neutral-100 flex items-center justify-center mb-4">
@@ -962,7 +981,7 @@ export default function UserStats({ embedded = false }) {
           <h2 className="text-xl font-bold text-gray-900 mb-2">Erreur de chargement</h2>
           <p className="text-sm text-gray-600 mb-6">{error}</p>
           <button
-            onClick={() => window.location.reload()}
+            onClick={() => fetchStats({ showLoading: true })}
             className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-neutral-600 text-white font-semibold hover:bg-neutral-700 transition-colors"
           >
             Réessayer
@@ -973,32 +992,29 @@ export default function UserStats({ embedded = false }) {
   }
 
   return (
-    <div className="profile-statistics min-w-0 space-y-5">
+    <div className="profile-statistics min-w-0 max-w-full space-y-4">
       <DebugPanel />
-      <header className="stats-overview relative overflow-hidden rounded-3xl border border-orange-100 bg-white p-5 sm:p-7">
-        <div className="pointer-events-none absolute -right-12 -top-16 h-52 w-52 rounded-full border-[32px] border-orange-100/50" aria-hidden="true" />
-        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-[#c94e00]"><ChartBarIcon className="h-4 w-4" /> Mon activité</span>
-            <h2 className="mt-2 text-2xl font-black tracking-tight text-neutral-950 sm:text-3xl">Vos chiffres, en un coup d’œil</h2>
-            <p className="mt-2 max-w-lg text-sm leading-6 text-neutral-600">Suivez vos résultats et repérez vos prochaines opportunités.</p>
-            <p className="mt-3 text-xs text-neutral-500">{lastFetchAt ? `Mis à jour ${formatRelativeTime(lastFetchAt)}` : 'Vue d’ensemble de votre activité'}</p>
+      <header className="stats-overview min-w-0 rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-[#c94e00]"><ChartBarIcon className="h-4 w-4 shrink-0" aria-hidden="true" /> Mon activité</p>
+            <h2 className="mt-1 text-xl font-bold tracking-tight text-neutral-950 sm:text-2xl">Mes statistiques</h2>
+            <p className="mt-1 text-xs leading-5 text-neutral-500">{lastFetchAt ? `Mis à jour ${formatRelativeTime(lastFetchAt)}` : 'Vue d’ensemble de votre activité'}</p>
           </div>
-          <div className="flex shrink-0 flex-wrap gap-2">
-            <button type="button" onClick={handleRefresh} disabled={refreshing} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-orange-200 bg-white px-4 text-sm font-bold text-neutral-800 transition hover:bg-orange-50 disabled:opacity-50">
-              <ArrowPathIcon className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />{refreshing ? 'Actualisation…' : 'Actualiser'}
-            </button>
-            <Link to="/seller/products" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#e85d00] px-4 text-sm font-bold text-white transition hover:bg-[#c94e00]"><CubeIcon className="h-4 w-4" />Mes annonces</Link>
-          </div>
+          <button type="button" onClick={handleRefresh} disabled={refreshing} aria-label={refreshing ? 'Actualisation en cours' : 'Actualiser les statistiques'} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-neutral-200 bg-white px-3 text-sm font-semibold text-neutral-800 disabled:opacity-50">
+            <ArrowPathIcon className={`h-4 w-4 ${refreshing ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" /> <span className="hidden sm:inline">{refreshing ? 'Actualisation…' : 'Actualiser'}</span>
+          </button>
         </div>
+        {lastFetchError && !error ? <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">Actualisation impossible. Les dernières données reçues restent affichées.</p> : null}
       </header>
-      <nav aria-label="Sections des statistiques" className="flex gap-2 overflow-x-auto pb-1">
-        {[['stats-summary', 'Vue d’ensemble'], ...(isSellerAnalyticsEnabled ? [['stats-analytics', 'Analyse des ventes']] : []), ['stats-orders', 'Achats & ventes'], ['stats-activity', 'Activité']].map(([id, label]) => <a key={id} href={`#${id}`} className="shrink-0 rounded-full border border-neutral-200 bg-white px-4 py-2 text-xs font-bold text-neutral-600 transition hover:border-orange-300 hover:text-[#e85d00]">{label}</a>)}
+      <nav aria-label="Sections des statistiques" className="flex min-w-0 flex-wrap gap-1.5">
+        {[['stats-summary', 'Vue d’ensemble'], ...(isSellerAnalyticsEnabled ? [['stats-analytics', 'Analyse des ventes']] : []), ['stats-orders', 'Achats & ventes'], ['stats-activity', 'Activité']].map(([id, label]) => <a key={id} href={`#${id}`} className="inline-flex min-h-11 items-center rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-700 hover:border-orange-300 hover:text-[#c94e00]">{label}</a>)}
+        <Link to="/seller/products" className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-orange-200 bg-orange-50 px-3 text-xs font-semibold text-[#c94e00]"><CubeIcon className="h-4 w-4 shrink-0" aria-hidden="true" />Mes annonces</Link>
       </nav>
       <div className="min-w-0 pb-6">
         <section id="stats-summary" className="scroll-mt-28">
           <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-sm font-bold text-neutral-900">L’essentiel</h3><span className="rounded-full bg-neutral-100 px-3 py-1 text-[11px] font-medium text-neutral-500">Depuis le début</span></div>
-        <div className="mb-8 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="mb-5 grid min-w-0 grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
           <StatCard
             icon={CubeIcon}
             label="Annonces"
@@ -1029,20 +1045,20 @@ export default function UserStats({ embedded = false }) {
           />
         </div>
         </section>
-        <section className="mb-6 grid grid-cols-1 gap-4 xl:grid-cols-[1.25fr_0.75fr]">
-          <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm sm:p-6">
-            <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+        <section className="mb-5 grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)]">
+          <div className="min-w-0 rounded-2xl border border-neutral-200 bg-white p-4 sm:p-6">
+            <div className="flex min-w-0 flex-col gap-4">
               <div>
                 <p className="text-sm font-semibold text-neutral-500">Santé de votre activité</p>
-                <div className="mt-2 flex items-end gap-3">
-                  <span className="text-4xl font-black tracking-tight text-neutral-950">{performanceModel.healthScore}</span>
+                <div className="mt-1 flex items-end gap-2">
+                  <span className="text-3xl font-bold tabular-nums tracking-tight text-neutral-950">{performanceModel.healthScore}</span>
                   <span className="pb-2 text-sm font-medium text-neutral-500">/100</span>
                 </div>
-                <p className="mt-3 max-w-xl text-sm leading-6 text-neutral-600">
+                <p className="mt-1 max-w-xl text-xs leading-5 text-neutral-600">
                   Score basé sur validation des annonces, conversion, commandes livrées et annulations.
                 </p>
               </div>
-              <div className="grid min-w-0 flex-1 grid-cols-1 gap-4 sm:grid-cols-3 lg:max-w-xl">
+              <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
                 <ProgressRow
                   label="Validation"
                   value={performanceModel.approvalRate}
@@ -1051,12 +1067,12 @@ export default function UserStats({ embedded = false }) {
                 />
                 <ProgressRow
                   label="Conversion"
-                  value={Math.min(100, performanceModel.conversionRate * 10)}
+                  value={performanceModel.conversionRate}
                   helper={`${Number(performanceModel.conversionRate || 0).toFixed(2)}% réel`}
                   tone={performanceModel.conversionRate >= 3 ? 'good' : 'warning'}
                 />
                 <ProgressRow
-                  label="Annulations"
+                  label="Non annulées"
                   value={Math.max(0, 100 - performanceModel.cancellationRate)}
                   helper={`${Number(performanceModel.cancellationRate || 0).toFixed(1)}% annulées`}
                   tone={performanceModel.cancellationRate <= 10 ? 'good' : 'danger'}
@@ -1065,11 +1081,11 @@ export default function UserStats({ embedded = false }) {
             </div>
           </div>
 
-          <InsightCard icon={SparklesIcon} title="Prochaine meilleure action" to="/seller/products" actionLabel="Ouvrir mes annonces">
+          <InsightCard icon={SparklesIcon} title="Actions prioritaires" to="/seller/products" actionLabel="Ouvrir mes annonces">
             {performanceModel.priorities.length ? (
               <div className="space-y-3">
                 {performanceModel.priorities.slice(0, 2).map((item) => (
-                  <div key={item.title} className="rounded-2xl border border-neutral-200 bg-neutral-50 p-3">
+                  <div key={item.title} className="rounded-xl border border-neutral-100 bg-neutral-50 p-3">
                     <p className="font-semibold text-neutral-950">{item.title}</p>
                     <p className="mt-1 text-xs leading-5 text-neutral-500">{item.detail}</p>
                   </div>
@@ -1083,17 +1099,17 @@ export default function UserStats({ embedded = false }) {
 
 
         {isSellerAnalyticsEnabled && (
-          <section id="stats-analytics" className="mb-8 scroll-mt-28 space-y-5">
-            <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
-              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <section id="stats-analytics" className="mb-5 min-w-0 scroll-mt-28 space-y-3">
+            <div className="min-w-0 rounded-2xl border border-neutral-200 bg-white p-4">
+              <div className="flex min-w-0 flex-col gap-3">
                 <div>
-                  <h2 className="text-lg font-bold text-gray-900">Analyse des ventes</h2>
+                  <h2 className="text-base font-bold text-gray-900">Analyse des ventes</h2>
                   <p className="text-sm text-gray-500">
                     Choisissez une période pour explorer vos ventes et vos revenus.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-end gap-2">
-                  <div className="flex gap-1 rounded-lg border border-gray-200 bg-gray-50 p-1">
+                <div className="grid min-w-0 grid-cols-2 items-end gap-2 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))]">
+                  <div className="col-span-2 grid grid-cols-4 gap-1 rounded-xl border border-neutral-200 bg-neutral-50 p-1 sm:col-span-full">
                     {[
                       { label: '7j', days: 7 },
                       { label: '30j', days: 30 },
@@ -1115,7 +1131,8 @@ export default function UserStats({ embedded = false }) {
                               dateTo: formatInputDate(today)
                             })
                           }
-                          className={`rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
+                          aria-pressed={isActive}
+                          className={`min-h-10 min-w-0 rounded-lg px-1 py-2 text-xs font-semibold transition-all ${
                             isActive
                               ? 'bg-[#e85d00] text-white shadow-sm'
                               : 'text-gray-500 hover:bg-white hover:text-gray-700'
@@ -1126,7 +1143,7 @@ export default function UserStats({ embedded = false }) {
                       );
                     })}
                   </div>
-                  <label className="text-xs text-gray-600">
+                  <label className="min-w-0 text-xs font-semibold text-gray-600">
                     Du
                     <input
                       type="date"
@@ -1134,10 +1151,10 @@ export default function UserStats({ embedded = false }) {
                       onChange={(event) =>
                         setAnalyticsRange((prev) => ({ ...prev, dateFrom: event.target.value }))
                       }
-                      className="mt-1 block rounded-lg border border-gray-200 px-3 py-2 text-sm"
+                      className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-neutral-200 bg-white px-2 py-2 text-xs text-neutral-800"
                     />
                   </label>
-                  <label className="text-xs text-gray-600">
+                  <label className="min-w-0 text-xs font-semibold text-gray-600">
                     Au
                     <input
                       type="date"
@@ -1145,14 +1162,14 @@ export default function UserStats({ embedded = false }) {
                       onChange={(event) =>
                         setAnalyticsRange((prev) => ({ ...prev, dateTo: event.target.value }))
                       }
-                      className="mt-1 block rounded-lg border border-gray-200 px-3 py-2 text-sm"
+                      className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-neutral-200 bg-white px-2 py-2 text-xs text-neutral-800"
                     />
                   </label>
                   <button
                     type="button"
-                    onClick={() => fetchSellerAnalytics({ showLoading: true })}
+                    onClick={() => { fetchSellerAnalytics(); fetchDeliveryStats(); }}
                     disabled={sellerAnalyticsLoading || sellerAnalyticsRefreshing}
-                    className="inline-flex h-10 items-center gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3 text-sm font-semibold text-neutral-700 transition hover:bg-neutral-100 disabled:opacity-60"
+                    className="inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-2 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-100 disabled:opacity-60"
                   >
                     {sellerAnalyticsRefreshing || sellerAnalyticsLoading ? (
                       <ArrowPathIcon className="h-4 w-4 animate-spin" />
@@ -1165,7 +1182,7 @@ export default function UserStats({ embedded = false }) {
                     type="button"
                     onClick={handleDownloadSellerReport}
                     disabled={downloadingSellerReport}
-                    className="inline-flex h-10 items-center gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3 text-sm font-semibold text-neutral-700 transition hover:bg-neutral-100 disabled:opacity-60"
+                    className="inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-2 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-100 disabled:opacity-60"
                   >
                     {downloadingSellerReport ? (
                       <ArrowPathIcon className="h-4 w-4 animate-spin" />
@@ -1177,7 +1194,7 @@ export default function UserStats({ embedded = false }) {
                 </div>
               </div>
               {sellerAnalyticsError ? (
-                <p className="mt-3 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-700">
+                <p role="status" className="mt-3 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-700">
                   {sellerAnalyticsError}
                 </p>
               ) : null}
@@ -1189,6 +1206,8 @@ export default function UserStats({ embedded = false }) {
                 <div className="h-40 animate-pulse rounded-2xl border border-gray-100 bg-white" />
                 <div className="h-64 animate-pulse rounded-2xl border border-gray-100 bg-white lg:col-span-2" />
               </div>
+            ) : !sellerAnalyticsReady ? (
+              <div role="status" className="rounded-xl border border-neutral-200 bg-white p-4 text-sm text-neutral-600">Statistiques vendeur indisponibles pour cette période.</div>
             ) : (
               <>
                 <SellerAnalyticsKpiCards
@@ -1198,8 +1217,8 @@ export default function UserStats({ embedded = false }) {
                   formatNumber={formatNumber}
                 />
 
-                <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-                  <div className="space-y-5 xl:col-span-2">
+                <div className="min-w-0 space-y-3">
+                  <div className="min-w-0 space-y-3" data-user-analytics-primary="">
                     <RevenueByCityChart
                       data={sellerAnalytics.revenueByCity}
                       formatCurrency={formatCurrency}
@@ -1210,9 +1229,9 @@ export default function UserStats({ embedded = false }) {
                       formatCurrency={formatCurrency}
                     />
                   </div>
-                  <div className="space-y-5">
-                    <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
-                      <h3 className="mb-4 text-sm font-semibold text-gray-900">Boost performance</h3>
+                  <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3">
+                    <div className="min-w-0 rounded-2xl border border-neutral-200 bg-white p-4">
+                      <h3 className="mb-4 text-sm font-semibold text-gray-900">Performance des boosts</h3>
                       <div className="space-y-2 text-sm text-gray-700">
                         <p>
                           Dépense: <span className="font-semibold">{formatCurrency(sellerAnalytics.boost.totalBoostSpend)}</span>
@@ -1224,10 +1243,10 @@ export default function UserStats({ embedded = false }) {
                           Clics: <span className="font-semibold">{formatNumber(sellerAnalytics.boost.clicks)}</span>
                         </p>
                         <p>
-                          CTR: <span className="font-semibold">{Number(sellerAnalytics.boost.ctr || 0).toFixed(2)}%</span>
+                          Taux de clic : <span className="font-semibold">{Number(sellerAnalytics.boost.ctr || 0).toFixed(2)}%</span>
                         </p>
                         <p>
-                          Click-to-order:{' '}
+                          Clics convertis en commandes :{' '}
                           <span className="font-semibold">
                             {Number(sellerAnalytics.boost.clickToOrderConversion || 0).toFixed(2)}%
                           </span>
@@ -1235,8 +1254,8 @@ export default function UserStats({ embedded = false }) {
                       </div>
                     </div>
 
-                    <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
-                      <h3 className="mb-4 text-sm font-semibold text-gray-900">Promo impact</h3>
+                    <div className="min-w-0 rounded-2xl border border-neutral-200 bg-white p-4">
+                      <h3 className="mb-4 text-sm font-semibold text-gray-900">Impact des promotions</h3>
                       <div className="space-y-2 text-sm text-gray-700">
                         <p>
                           Usages: <span className="font-semibold">{formatNumber(sellerAnalytics.promo.usageCount)}</span>
@@ -1256,7 +1275,7 @@ export default function UserStats({ embedded = false }) {
                       formatNumber={formatNumber}
                     />
 
-                    <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+                    <div className="min-w-0 rounded-2xl border border-neutral-200 bg-white p-4">
                       <h3 className="mb-4 text-sm font-semibold text-gray-900">Livraison vs retrait</h3>
                       {deliveryStatsLoading ? (
                         <div className="space-y-2">
@@ -1264,6 +1283,8 @@ export default function UserStats({ embedded = false }) {
                           <div className="h-4 w-4/5 animate-pulse rounded bg-gray-100" />
                           <div className="h-4 w-3/5 animate-pulse rounded bg-gray-100" />
                         </div>
+                      ) : !deliveryStatsReady || deliveryStatsError ? (
+                        <p className="text-sm text-neutral-500">Données livraison indisponibles.</p>
                       ) : (
                         <div className="space-y-2 text-sm text-gray-700">
                           <p>
@@ -1298,11 +1319,11 @@ export default function UserStats({ embedded = false }) {
 
                 <SmartSuggestionsPanel suggestions={sellerAnalytics.suggestions} />
 
-                <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+                <div className="min-w-0 rounded-2xl border border-neutral-200 bg-white p-4">
                   <h3 className="mb-4 text-sm font-semibold text-gray-900">Impact par source de frais</h3>
-                  {deliveryStatsError ? (
+                  {deliveryStatsLoading ? <div className="h-20 rounded-xl bg-neutral-50 motion-safe:animate-pulse" role="status" aria-label="Chargement des frais" /> : !deliveryStatsReady || deliveryStatsError ? (
                     <p className="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-700">
-                      {deliveryStatsError}
+                      {deliveryStatsError || "Données indisponibles."}
                     </p>
                   ) : (
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -1328,45 +1349,30 @@ export default function UserStats({ embedded = false }) {
                   )}
                 </div>
 
-                <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
-                  <h3 className="mb-4 text-sm font-semibold text-gray-900">Produits pickup-only / delivery</h3>
-                  {deliveryStatsProducts.length === 0 ? (
+                <div className="min-w-0 rounded-2xl border border-neutral-200 bg-white p-4">
+                  <h3 className="mb-3 text-sm font-bold text-gray-900">Retrait et livraison par produit</h3>
+                  {deliveryStatsLoading ? (
+                    <div role="status" aria-label="Chargement des produits" className="h-20 rounded-xl bg-neutral-50 motion-safe:animate-pulse" />
+                  ) : !deliveryStatsReady || deliveryStatsError ? (
+                    <p className="text-sm text-neutral-500">Données produit indisponibles.</p>
+                  ) : deliveryStatsProducts.length === 0 ? (
                     <p className="text-sm text-gray-500">Aucune donnée produit pour cette période.</p>
                   ) : (
-                    <div className="overflow-x-auto">
-                      <table className="min-w-full text-sm">
-                        <thead>
-                          <tr className="border-b border-gray-100 text-left text-xs uppercase text-gray-500">
-                            <th className="py-2 pr-3">Produit</th>
-                            <th className="py-2 pr-3">Retrait</th>
-                            <th className="py-2 pr-3">Livraison</th>
-                            <th className="py-2 pr-3">Revenu</th>
-                            <th className="py-2">Mode</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {deliveryStatsProducts.slice(0, 10).map((row) => (
-                            <tr key={row.productId || row.name} className="border-b border-gray-50">
-                              <td className="py-2 pr-3 font-medium text-gray-900">{row.name}</td>
-                              <td className="py-2 pr-3">{formatNumber(row.ordersCountPickup)}</td>
-                              <td className="py-2 pr-3">{formatNumber(row.ordersCountDelivery)}</td>
-                              <td className="py-2 pr-3">{formatCurrency(row.revenue || 0)}</td>
-                              <td className="py-2">
-                                {row.pickupOnly ? (
-                                  <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-semibold text-neutral-700">
-                                    Pickup only
-                                  </span>
-                                ) : (
-                                  <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-semibold text-neutral-700">
-                                    Livraison active
-                                  </span>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                    <ul className="divide-y divide-neutral-100" data-delivery-product-list="">
+                      {deliveryStatsProducts.slice(0, 10).map(row => (
+                        <li key={row.productId || row.name} className="grid min-w-0 gap-2 py-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] sm:items-center">
+                          <div className="min-w-0">
+                            <p className="break-words text-sm font-semibold text-neutral-950">{row.name}</p>
+                            <span className="mt-1 inline-block rounded-md bg-neutral-100 px-2 py-1 text-[11px] font-medium text-neutral-700">{row.pickupOnly ? 'Retrait uniquement' : 'Livraison active'}</span>
+                          </div>
+                          <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs sm:grid-cols-3">
+                            <div className="min-w-0"><dt className="text-neutral-500">Retrait</dt><dd className="mt-1 break-words font-bold tabular-nums text-neutral-950">{formatNumber(row.ordersCountPickup)}</dd></div>
+                            <div className="min-w-0"><dt className="text-neutral-500">Livraison</dt><dd className="mt-1 break-words font-bold tabular-nums text-neutral-950">{formatNumber(row.ordersCountDelivery)}</dd></div>
+                            <div className="col-span-2 min-w-0 sm:col-span-1"><dt className="text-neutral-500">Revenu</dt><dd className="mt-1 break-words font-bold tabular-nums text-neutral-950">{formatCurrency(row.revenue || 0)}</dd></div>
+                          </dl>
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </div>
               </>
@@ -1375,17 +1381,17 @@ export default function UserStats({ embedded = false }) {
         )}
 
         {/* Orders & Sales Section */}
-        <div id="stats-orders" className="scroll-mt-28 grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+        <div id="stats-orders" className="scroll-mt-28 grid min-w-0 grid-cols-1 xl:grid-cols-2 gap-3 mb-5">
           {/* Purchases */}
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-            <div className="bg-neutral-50 border-b border-gray-100 px-6 py-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg bg-neutral-600">
-                    <ShoppingBagIcon className="w-5 h-5 text-white" />
+          <div className="min-w-0 bg-white rounded-2xl border border-neutral-200">
+            <div className="rounded-t-2xl bg-neutral-50 border-b border-neutral-100 px-3 py-3 sm:px-4">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="shrink-0 p-2 rounded-lg bg-orange-50 text-[#e85d00]">
+                    <ShoppingBagIcon className="w-5 h-5" />
                   </div>
                   <div>
-                    <h2 className="text-lg font-bold text-gray-900">Mes commandes</h2>
+                    <h2 className="text-base font-bold text-gray-900">Mes commandes</h2>
                     <p className="text-sm text-gray-600">{formatNumber(purchaseStats.totalCount)} commande(s)</p>
                   </div>
                 </div>
@@ -1393,15 +1399,15 @@ export default function UserStats({ embedded = false }) {
                   <button
                     type="button"
                     onClick={() => setShowOrdersModal(true)}
-                    className="text-xs font-semibold text-neutral-600 hover:text-neutral-700"
+                    className="inline-flex min-h-11 items-center text-xs font-semibold text-[#c94e00] hover:text-neutral-700"
                   >
                     Voir détails
                   </button>
                 )}
               </div>
             </div>
-            <div className="p-6">
-              <div className="grid grid-cols-2 gap-4 mb-4">
+            <div className="min-w-0 p-3 sm:p-4">
+              <div className="grid min-w-0 grid-cols-2 gap-2 mb-2">
                 <MetricCard
                   title="Total dépensé"
                   value={formatCurrency(purchaseStats.totalAmount)}
@@ -1415,33 +1421,33 @@ export default function UserStats({ embedded = false }) {
                   color="emerald"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid min-w-0 grid-cols-2 gap-2">
                 <MetricCard
                   title="Reste à payer"
                   value={formatCurrency(purchaseStats.remainingAmount)}
                   icon={ViewfinderCircleIcon}
                   color="amber"
                 />
-                <div className="rounded-xl border border-gray-100 bg-gray-50 p-4">
+                <div className="min-w-0 rounded-xl border border-gray-100 bg-gray-50 p-3">
                   <p className="text-xs font-semibold text-gray-700 uppercase tracking-wide mb-2">Statuts</p>
                   <div className="space-y-1 text-xs text-gray-600">
-                    <div className="flex justify-between">
+                    <div className="flex min-w-0 justify-between gap-1">
                       <span>En attente:</span>
                       <span className="font-semibold">{formatNumber(purchaseStats.byStatus?.pending?.count || 0)}</span>
                     </div>
-                    <div className="flex justify-between">
+                    <div className="flex min-w-0 justify-between gap-1">
                       <span>Confirmées:</span>
                       <span className="font-semibold">{formatNumber(purchaseStats.byStatus?.confirmed?.count || 0)}</span>
                     </div>
-                    <div className="flex justify-between">
+                    <div className="flex min-w-0 justify-between gap-1">
                       <span>En cours:</span>
                       <span className="font-semibold">{formatNumber(purchaseStats.byStatus?.delivering?.count || 0)}</span>
                     </div>
-                    <div className="flex justify-between">
+                    <div className="flex min-w-0 justify-between gap-1">
                       <span>Livrées:</span>
                       <span className="font-semibold">{formatNumber(purchaseStats.byStatus?.delivered?.count || 0)}</span>
                     </div>
-                    <div className="flex justify-between pt-1 border-t border-gray-200">
+                    <div className="flex min-w-0 justify-between gap-1 pt-1 border-t border-gray-200">
                       <span className="text-neutral-800">Annulées:</span>
                       <span className="font-semibold text-neutral-800">{formatNumber(purchaseStats.byStatus?.cancelled?.count || 0)}</span>
                     </div>
@@ -1452,15 +1458,15 @@ export default function UserStats({ embedded = false }) {
           </div>
 
           {/* Sales */}
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-            <div className="bg-neutral-50 border-b border-gray-100 px-6 py-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg bg-neutral-600">
-                    <ArrowTrendingUpIcon className="w-5 h-5 text-white" />
+          <div className="min-w-0 bg-white rounded-2xl border border-neutral-200">
+            <div className="rounded-t-2xl bg-neutral-50 border-b border-neutral-100 px-3 py-3 sm:px-4">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="shrink-0 p-2 rounded-lg bg-orange-50 text-[#e85d00]">
+                    <ArrowTrendingUpIcon className="w-5 h-5" />
                   </div>
                   <div>
-                    <h2 className="text-lg font-bold text-gray-900">Mes ventes</h2>
+                    <h2 className="text-base font-bold text-gray-900">Mes ventes</h2>
                     <p className="text-sm text-gray-600">{formatNumber(salesStats.totalCount)} commande(s)</p>
                   </div>
                 </div>
@@ -1468,15 +1474,15 @@ export default function UserStats({ embedded = false }) {
                   <button
                     type="button"
                     onClick={() => setShowSalesModal(true)}
-                    className="text-xs font-semibold text-neutral-600 hover:text-neutral-700"
+                    className="inline-flex min-h-11 items-center text-xs font-semibold text-[#c94e00] hover:text-neutral-700"
                   >
                     Voir détails
                   </button>
                 )}
               </div>
             </div>
-            <div className="p-6">
-              <div className="grid grid-cols-2 gap-4 mb-4">
+            <div className="min-w-0 p-3 sm:p-4">
+              <div className="grid min-w-0 grid-cols-2 gap-2 mb-2">
                 <MetricCard
                   title="Gains estimés"
                   value={formatCurrency(salesStats.totalAmount)}
@@ -1490,26 +1496,26 @@ export default function UserStats({ embedded = false }) {
                   color="purple"
                 />
               </div>
-              <div className="rounded-xl border border-gray-100 bg-gray-50 p-4">
+              <div className="min-w-0 rounded-xl border border-gray-100 bg-gray-50 p-3">
                 <p className="text-xs font-semibold text-gray-700 uppercase tracking-wide mb-3">Répartition par statut</p>
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div className="flex justify-between items-center p-2 rounded-lg bg-white">
+                <div className="grid min-w-0 grid-cols-1 gap-2 text-xs min-[400px]:grid-cols-2">
+                  <div className="flex min-w-0 justify-between gap-1 items-center p-2 rounded-lg bg-white">
                     <span className="text-gray-600">En attente</span>
                     <span className="font-bold text-gray-900">{formatNumber(salesStats.byStatus?.pending?.count || 0)}</span>
                   </div>
-                  <div className="flex justify-between items-center p-2 rounded-lg bg-white">
+                  <div className="flex min-w-0 justify-between gap-1 items-center p-2 rounded-lg bg-white">
                     <span className="text-gray-600">Confirmées</span>
                     <span className="font-bold text-gray-900">{formatNumber(salesStats.byStatus?.confirmed?.count || 0)}</span>
                   </div>
-                  <div className="flex justify-between items-center p-2 rounded-lg bg-white">
+                  <div className="flex min-w-0 justify-between gap-1 items-center p-2 rounded-lg bg-white">
                     <span className="text-gray-600">En cours</span>
                     <span className="font-bold text-gray-900">{formatNumber(salesStats.byStatus?.delivering?.count || 0)}</span>
                   </div>
-                  <div className="flex justify-between items-center p-2 rounded-lg bg-white">
+                  <div className="flex min-w-0 justify-between gap-1 items-center p-2 rounded-lg bg-white">
                     <span className="text-gray-600">Livrées</span>
                     <span className="font-bold text-gray-900">{formatNumber(salesStats.byStatus?.delivered?.count || 0)}</span>
                   </div>
-                  <div className="flex justify-between items-center p-2 rounded-lg bg-neutral-50 border border-neutral-200 col-span-2">
+                  <div className="flex min-w-0 justify-between gap-1 items-center p-2 rounded-lg bg-neutral-50 border border-neutral-200 min-[400px]:col-span-2">
                     <span className="text-neutral-800 font-semibold">Annulées</span>
                     <span className="font-bold text-red-700">{formatNumber(salesStats.byStatus?.cancelled?.count || 0)}</span>
                   </div>
@@ -1520,17 +1526,17 @@ export default function UserStats({ embedded = false }) {
         </div>
 
         {/* Engagement & Performance */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+        <div className="grid min-w-0 grid-cols-1 xl:grid-cols-2 gap-3 mb-5">
           {/* Followed Shops */}
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-            <div className="bg-neutral-50 border-b border-gray-100 px-6 py-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg bg-neutral-600">
-                    <BuildingStorefrontIcon className="w-5 h-5 text-white" />
+          <div className="min-w-0 bg-white rounded-2xl border border-neutral-200">
+            <div className="rounded-t-2xl bg-neutral-50 border-b border-neutral-100 px-3 py-3 sm:px-4">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="shrink-0 p-2 rounded-lg bg-orange-50 text-[#e85d00]">
+                    <BuildingStorefrontIcon className="w-5 h-5" />
                   </div>
                   <div>
-                    <h2 className="text-lg font-bold text-gray-900">Boutiques suivies</h2>
+                    <h2 className="text-base font-bold text-gray-900">Boutiques suivies</h2>
                     <p className="text-sm text-gray-600">{formatNumber(stats.engagement.shopsFollowed)} boutique(s)</p>
                   </div>
                 </div>
@@ -1538,14 +1544,14 @@ export default function UserStats({ embedded = false }) {
                   <button
                     type="button"
                     onClick={() => setShowFollowedModal(true)}
-                    className="text-xs font-semibold text-neutral-600 hover:text-neutral-700"
+                    className="inline-flex min-h-11 items-center text-xs font-semibold text-[#c94e00] hover:text-neutral-700"
                   >
                     Voir toutes
                   </button>
                 )}
               </div>
             </div>
-            <div className="p-6">
+            <div className="min-w-0 p-3 sm:p-4">
               {loading ? (
                 <div className="space-y-3">
                   {[1, 2].map((item) => (
@@ -1570,7 +1576,7 @@ export default function UserStats({ embedded = false }) {
                         )}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="font-semibold text-gray-900 group-hover:text-neutral-600 transition-colors truncate">{shop.shopName || shop.name}</p>
+                        <p className="font-semibold text-gray-900 group-hover:text-neutral-600 transition-colors break-words">{shop.shopName || shop.name}</p>
                         <p className="text-xs text-gray-500">
                           {formatNumber(shop.followersCount || 0)} abonné(s)
                         </p>
@@ -1607,20 +1613,20 @@ export default function UserStats({ embedded = false }) {
           </div>
 
           {/* Performance Metrics */}
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-            <div className="bg-neutral-50 border-b border-gray-100 px-6 py-4">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-neutral-600">
-                  <ChartBarIcon className="w-5 h-5 text-white" />
+          <div className="min-w-0 bg-white rounded-2xl border border-neutral-200">
+            <div className="rounded-t-2xl bg-neutral-50 border-b border-neutral-100 px-3 py-3 sm:px-4">
+              <div className="flex min-w-0 items-center gap-2">
+                <div className="shrink-0 p-2 rounded-lg bg-orange-50 text-[#e85d00]">
+                  <ChartBarIcon className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-bold text-gray-900">Performance</h2>
+                  <h2 className="text-base font-bold text-gray-900">Performance</h2>
                   <p className="text-sm text-gray-600">Indicateurs clés</p>
                 </div>
               </div>
             </div>
-            <div className="p-6">
-              <div className="grid grid-cols-2 gap-4">
+            <div className="min-w-0 p-3 sm:p-4">
+              <div className="grid min-w-0 grid-cols-2 gap-2">
                 <MetricCard
                   title="Taux de conversion"
                   value={`${stats.performance.conversion}%`}
@@ -1642,9 +1648,9 @@ export default function UserStats({ embedded = false }) {
                   icon={HeartIcon}
                   color="rose"
                 />
-                <div className="rounded-xl border border-neutral-100 bg-neutral-50 p-4">
+                <div className="min-w-0 rounded-xl border border-neutral-100 bg-neutral-50 p-3">
                   <div className="flex items-center justify-between mb-2">
-                    <div className="p-2 rounded-lg bg-neutral-600">
+                    <div className="shrink-0 p-2 rounded-lg bg-orange-50 text-[#e85d00]">
                       <BoltIcon className="w-4 h-4 text-white" />
                     </div>
                   </div>
@@ -1662,13 +1668,13 @@ export default function UserStats({ embedded = false }) {
         </div>
 
         {/* Categories & Timeline */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+        <div className="grid min-w-0 grid-cols-1 xl:grid-cols-2 gap-3 mb-5">
           {/* Categories */}
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-            <div className="bg-neutral-50 border-b border-gray-100 px-6 py-4">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-neutral-600">
-                  <ChartBarIcon className="w-5 h-5 text-white" />
+          <div className="min-w-0 bg-white rounded-2xl border border-neutral-200">
+            <div className="rounded-t-2xl bg-neutral-50 border-b border-neutral-100 px-3 py-3 sm:px-4">
+              <div className="flex min-w-0 items-center gap-2">
+                <div className="shrink-0 p-2 rounded-lg bg-orange-50 text-[#e85d00]">
+                  <ChartBarIcon className="w-5 h-5" />
                 </div>
                 <div>
                   <h2 id="stats-activity" className="scroll-mt-28 text-lg font-bold text-gray-900">Catégories actives</h2>
@@ -1676,7 +1682,7 @@ export default function UserStats({ embedded = false }) {
                 </div>
               </div>
             </div>
-            <div className="p-6">
+            <div className="min-w-0 p-3 sm:p-4">
               {stats.breakdown.categories.length === 0 ? (
                 <div className="text-center py-8">
                   <ChartBarIcon className="w-12 h-12 text-gray-300 mx-auto mb-3" />
@@ -1687,12 +1693,12 @@ export default function UserStats({ embedded = false }) {
                   {stats.breakdown.categories.map((cat) => (
                     <div key={cat.category} className="space-y-2">
                       <div className="flex items-center justify-between text-sm">
-                        <span className="font-semibold text-gray-900 capitalize">{cat.category}</span>
-                        <span className="text-gray-600 font-bold">{formatNumber(cat.count)}</span>
+                        <span className="min-w-0 break-words font-semibold text-gray-900 capitalize">{cat.category}</span>
+                        <span className="shrink-0 text-gray-600 font-bold tabular-nums">{formatNumber(cat.count)}</span>
                       </div>
                       <div className="h-2.5 rounded-full bg-gray-100 overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-neutral-600 transition-all duration-500"
+                          className="h-full rounded-full bg-[#e85d00]"
                           style={{ width: `${Math.min((cat.count / categoryMax) * 100, 100)}%` }}
                         ></div>
                       </div>
@@ -1704,31 +1710,31 @@ export default function UserStats({ embedded = false }) {
           </div>
 
           {/* Timeline */}
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-            <div className="bg-neutral-50 border-b border-gray-100 px-6 py-4">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-neutral-600">
-                  <CalendarIcon className="w-5 h-5 text-white" />
+          <div className="min-w-0 bg-white rounded-2xl border border-neutral-200">
+            <div className="rounded-t-2xl bg-neutral-50 border-b border-neutral-100 px-3 py-3 sm:px-4">
+              <div className="flex min-w-0 items-center gap-2">
+                <div className="shrink-0 p-2 rounded-lg bg-orange-50 text-[#e85d00]">
+                  <CalendarIcon className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-bold text-gray-900">Activité mensuelle</h2>
+                  <h2 className="text-base font-bold text-gray-900">Activité mensuelle</h2>
                   <p className="text-sm text-gray-600">Publications récentes</p>
                 </div>
               </div>
             </div>
-            <div className="p-6">
+            <div className="min-w-0 p-3 sm:p-4">
               {timeline.length === 0 ? (
                 <div className="text-center py-8">
                   <CalendarIcon className="w-12 h-12 text-gray-300 mx-auto mb-3" />
                   <p className="text-sm text-gray-500">Publiez vos premières annonces</p>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-2">
                   {timeline.map((item) => (
-                    <div key={`${item.year}-${item.month}`} className="rounded-xl border border-gray-100 bg-white p-4 text-center hover:border-neutral-200 transition-colors">
-                      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{item.label}</p>
-                      <p className="text-2xl font-bold text-gray-900 mb-1">{formatNumber(item.count)}</p>
-                      <div className="flex items-center justify-center gap-3 text-[10px] text-gray-500">
+                    <div key={`${item.year}-${item.month}`} className="min-w-0 rounded-xl border border-gray-100 bg-white p-3 text-left">
+                      <p className="text-[11px] font-semibold text-gray-500 mb-1 break-words">{item.label}</p>
+                      <p className="text-xl font-bold tabular-nums text-gray-900 mb-1 break-words">{formatNumber(item.count)}</p>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-gray-500">
                         <span className="flex items-center gap-1">
                           <HeartIcon className="w-3 h-3 text-neutral-500" />
                           {formatNumber(item.favorites)}
@@ -1748,48 +1754,48 @@ export default function UserStats({ embedded = false }) {
 
         {/* Top Products */}
         {stats.topProducts.length > 0 && (
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-            <div className="bg-neutral-50 border-b border-gray-100 px-6 py-4">
-              <div className="flex items-center gap-3">
-                    <div className="p-2 rounded-lg bg-neutral-600">
-                  <StarIcon className="w-5 h-5 text-white" />
+          <div className="min-w-0 bg-white rounded-2xl border border-neutral-200">
+            <div className="rounded-t-2xl bg-neutral-50 border-b border-neutral-100 px-3 py-3 sm:px-4">
+              <div className="flex min-w-0 items-center gap-2">
+                    <div className="shrink-0 p-2 rounded-lg bg-orange-50 text-[#e85d00]">
+                  <StarIcon className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-bold text-gray-900">Meilleures annonces</h2>
+                  <h2 className="text-base font-bold text-gray-900">Meilleures annonces</h2>
                   <p className="text-sm text-gray-600">Vos produits les plus performants</p>
                 </div>
               </div>
             </div>
-            <div className="p-6">
+            <div className="min-w-0 p-3 sm:p-4">
               <div className="space-y-4">
                 {stats.topProducts.map((product, index) => (
                   <div
                     key={product._id}
-                    className="flex items-center gap-4 p-4 rounded-xl border border-gray-100 hover:border-neutral-200 hover:bg-neutral-50/30 transition-all group"
+                    className="grid min-w-0 grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-2 rounded-xl border border-gray-100 p-2.5 sm:grid-cols-[auto_auto_minmax(0,1fr)_auto] sm:gap-3 group"
                   >
                     <div className="flex-shrink-0">
-                      <div className="w-12 h-12 rounded-lg bg-neutral-600 flex items-center justify-center text-white font-bold text-sm">
+                      <div className="w-7 h-7 rounded-md bg-neutral-100 flex items-center justify-center text-neutral-700 font-semibold text-xs tabular-nums">
                         #{index + 1}
                       </div>
                     </div>
                     <img
                       src={product.image || '/api/placeholder/80/80'}
                       alt={product.title}
-                      className="w-16 h-16 rounded-xl object-cover border border-gray-200"
+                      className="h-12 w-12 shrink-0 rounded-lg object-cover border border-gray-200 sm:h-14 sm:w-14"
                     />
                     <div className="flex-1 min-w-0">
                       <Link
                         to={buildProductPath(product)}
-                        className="font-semibold text-gray-900 hover:text-neutral-600 transition-colors block truncate"
+                        className="font-semibold text-gray-900 hover:text-neutral-600 transition-colors block break-words"
                       >
                         {product.title}
                       </Link>
-                      <p className="text-sm text-gray-500 capitalize truncate">{product.category || 'Sans catégorie'}</p>
-                      <p className="text-sm font-bold text-gray-900 mt-1">
+                      <p className="text-xs text-gray-500 capitalize break-words">{product.category || 'Sans catégorie'}</p>
+                      <p className="break-words text-sm font-bold tabular-nums text-gray-900 mt-1">
                         {formatCurrency(product.price || 0)}
                       </p>
                     </div>
-                    <div className="flex items-center gap-4 text-sm">
+                    <div className="col-start-3 flex min-w-0 flex-wrap items-center gap-3 text-xs sm:col-start-auto">
                       <div className="flex items-center gap-1 text-neutral-600">
                         <HeartIcon className="w-4 h-4" />
                         <span className="font-semibold">{formatNumber(product.favorites)}</span>
@@ -1814,18 +1820,18 @@ export default function UserStats({ embedded = false }) {
         size="xl"
         mobileSheet
         ariaLabel="Boutiques suivies"
-        panelClassName="sm:max-w-3xl max-h-[90vh]"
+        panelClassName="profile-statistics sm:max-w-3xl max-h-[90vh]" swipeToDismiss
       >
             {/* Modal Header */}
-            <div className="bg-neutral-600 text-white px-6 py-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <div className="p-3 rounded-xl bg-white/20">
+            <div className="bg-white border-b border-neutral-200 text-neutral-950 px-3 py-3 sm:px-5 sm:py-4">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="shrink-0 p-2.5 rounded-xl bg-orange-50 text-[#e85d00]">
                     <BuildingStorefrontIcon className="w-6 h-6" />
                   </div>
                   <div>
-                    <p className="text-xs font-medium text-white/80 uppercase tracking-wide">Boutiques suivies</p>
-                    <h3 className="text-xl font-bold mt-1">
+                    <p className="text-xs font-semibold text-neutral-600">Boutiques suivies</p>
+                    <h3 className="text-base font-bold break-words mt-1">
                       {followedShops.length ? `${followedShops.length} boutique(s)` : 'Aucune boutique suivie'}
                     </h3>
                   </div>
@@ -1833,7 +1839,7 @@ export default function UserStats({ embedded = false }) {
                 <button
                   type="button"
                   onClick={() => setShowFollowedModal(false)}
-                  className="h-10 w-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center text-white hover:bg-white/20 transition-all"
+                  className="h-11 w-11 shrink-0 rounded-xl bg-neutral-50 border border-neutral-200 flex items-center justify-center text-neutral-700 hover:bg-neutral-100"
                   aria-label="Fermer"
                 >
                   <XMarkIcon className="h-5 w-5" />
@@ -1842,7 +1848,7 @@ export default function UserStats({ embedded = false }) {
             </div>
 
             {/* Modal Content */}
-            <div className="flex-1 overflow-y-auto p-6">
+            <div className="min-w-0 flex-1 overflow-y-auto p-3 sm:p-5">
               {loading ? (
                 <div className="space-y-4">
                   {[1, 2, 3, 4].map((item) => (
@@ -1855,11 +1861,11 @@ export default function UserStats({ embedded = false }) {
                     <Link
                       key={shop._id || shop.id}
                       to={buildShopPath(shop)}
-                      className="group flex items-center gap-4 rounded-xl border-2 border-gray-100 bg-white p-4 hover:border-neutral-300 hover:shadow-sm transition-all duration-200"
+                      className="group flex min-w-0 items-center gap-2 rounded-xl border border-gray-100 bg-white p-2.5 transition-colors hover:border-neutral-300"
                       onClick={() => setShowFollowedModal(false)}
                     >
                       <div className="relative flex-shrink-0">
-                        <div className="h-16 w-16 rounded-xl bg-gray-100 overflow-hidden ring-2 ring-gray-100 group-hover:ring-neutral-200 transition-all">
+                        <div className="h-12 w-12 rounded-lg bg-gray-100 overflow-hidden ring-2 ring-gray-100 group-hover:ring-neutral-200 transition-all">
                           {shop.shopLogo ? (
                             <img src={shop.shopLogo} alt={shop.shopName || shop.name} className="h-full w-full object-cover" />
                           ) : (
@@ -1875,7 +1881,7 @@ export default function UserStats({ embedded = false }) {
                         )}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="font-bold text-gray-900 truncate group-hover:text-neutral-600 transition-colors">{shop.shopName || shop.name}</p>
+                        <p className="font-bold text-gray-900 break-words group-hover:text-neutral-600 transition-colors">{shop.shopName || shop.name}</p>
                         <div className="flex items-center gap-3 mt-1 flex-wrap">
                           {shop.city && (
                             <div className="flex items-center gap-1">
@@ -1922,23 +1928,23 @@ export default function UserStats({ embedded = false }) {
         size="xl"
         mobileSheet
         ariaLabel="Produits commandés"
-        panelClassName="sm:max-w-4xl max-h-[90vh]"
+        panelClassName="profile-statistics sm:max-w-4xl max-h-[90vh]" swipeToDismiss
       >
             {/* Modal Header */}
-            <div className="bg-neutral-600 text-white px-6 py-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <div className="p-3 rounded-xl bg-white/20">
+            <div className="bg-white border-b border-neutral-200 text-neutral-950 px-3 py-3 sm:px-5 sm:py-4">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="shrink-0 p-2.5 rounded-xl bg-orange-50 text-[#e85d00]">
                     <ShoppingBagIcon className="w-6 h-6" />
                   </div>
                   <div>
-                    <p className="text-xs font-medium text-white/80 uppercase tracking-wide">Produits commandés</p>
-                    <h3 className="text-xl font-bold mt-1">
+                    <p className="text-xs font-semibold text-neutral-600">Produits commandés</p>
+                    <h3 className="text-base font-bold break-words mt-1">
                       {purchaseStats.totalItems
                         ? `${formatNumber(purchaseStats.totalItems)} produit(s)`
                         : 'Aucun produit commandé'}
                     </h3>
-                    <p className="text-sm text-white/80 mt-1">
+                    <p className="text-xs text-neutral-600 break-words mt-1">
                       Total dépensé: {formatCurrency(purchaseStats.totalAmount)}
                     </p>
                   </div>
@@ -1946,7 +1952,7 @@ export default function UserStats({ embedded = false }) {
                 <button
                   type="button"
                   onClick={() => setShowOrdersModal(false)}
-                  className="h-10 w-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center text-white hover:bg-white/20 transition-all"
+                  className="h-11 w-11 shrink-0 rounded-xl bg-neutral-50 border border-neutral-200 flex items-center justify-center text-neutral-700 hover:bg-neutral-100"
                   aria-label="Fermer"
                 >
                   <XMarkIcon className="h-5 w-5" />
@@ -1955,7 +1961,7 @@ export default function UserStats({ embedded = false }) {
             </div>
 
             {/* Modal Content */}
-            <div className="flex-1 overflow-y-auto p-6">
+            <div className="min-w-0 flex-1 overflow-y-auto p-3 sm:p-5">
               {orderedLoading ? (
                 <div className="space-y-4">
                   {[1, 2, 3, 4, 5].map((item) => (
@@ -1974,13 +1980,13 @@ export default function UserStats({ embedded = false }) {
                 <div className="space-y-3">
                   {orderedProducts.map((product, index) => {
                     const content = (
-                      <div className="group flex items-center gap-4 rounded-xl border-2 border-gray-100 bg-white p-4 hover:border-neutral-300 hover:shadow-sm transition-all duration-200">
+                      <div className="group flex min-w-0 items-center gap-2 rounded-xl border border-gray-100 bg-white p-2.5 transition-colors hover:border-neutral-300">
                         <div className="flex-shrink-0">
-                          <div className="w-12 h-12 rounded-lg bg-neutral-600 flex items-center justify-center text-white font-bold text-sm">
+                          <div className="w-7 h-7 rounded-md bg-neutral-100 flex items-center justify-center text-neutral-700 font-semibold text-xs tabular-nums">
                             #{index + 1}
                           </div>
                         </div>
-                        <div className="h-16 w-16 rounded-xl bg-gray-100 overflow-hidden flex-shrink-0 ring-2 ring-gray-100 group-hover:ring-neutral-200 transition-all">
+                        <div className="h-12 w-12 rounded-lg bg-gray-100 overflow-hidden flex-shrink-0 ring-2 ring-gray-100 group-hover:ring-neutral-200 transition-all">
                           {product.image ? (
                             <img src={product.image} alt={product.title} className="h-full w-full object-cover" />
                           ) : (
@@ -1990,8 +1996,8 @@ export default function UserStats({ embedded = false }) {
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm font-bold text-gray-900 truncate group-hover:text-neutral-600 transition-colors">{product.title}</p>
-                          <div className="flex items-center gap-4 mt-2 text-xs text-gray-500">
+                          <p className="text-sm font-bold text-gray-900 break-words group-hover:text-neutral-600 transition-colors">{product.title}</p>
+                          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-xs text-gray-500">
                             <span className="flex items-center gap-1">
                               <CubeIcon className="w-3 h-3" />
                               {formatNumber(product.quantity)} article(s)
@@ -2050,23 +2056,23 @@ export default function UserStats({ embedded = false }) {
         size="xl"
         mobileSheet
         ariaLabel="Produits vendus"
-        panelClassName="sm:max-w-4xl max-h-[90vh]"
+        panelClassName="profile-statistics sm:max-w-4xl max-h-[90vh]" swipeToDismiss
       >
             {/* Modal Header */}
-            <div className="bg-neutral-600 text-white px-6 py-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <div className="p-3 rounded-xl bg-white/20">
+            <div className="bg-white border-b border-neutral-200 text-neutral-950 px-3 py-3 sm:px-5 sm:py-4">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="shrink-0 p-2.5 rounded-xl bg-orange-50 text-[#e85d00]">
                     <ArrowTrendingUpIcon className="w-6 h-6" />
                   </div>
                   <div>
-                    <p className="text-xs font-medium text-white/80 uppercase tracking-wide">Produits vendus</p>
-                    <h3 className="text-xl font-bold mt-1">
+                    <p className="text-xs font-semibold text-neutral-600">Produits vendus</p>
+                    <h3 className="text-base font-bold break-words mt-1">
                       {salesStats.totalCount
                         ? `${formatNumber(salesStats.totalCount)} commande(s)`
                         : 'Aucune vente'}
                     </h3>
-                    <p className="text-sm text-white/80 mt-1">
+                    <p className="text-xs text-neutral-600 break-words mt-1">
                       Gains estimés: {formatCurrency(salesStats.totalAmount)}
                     </p>
                   </div>
@@ -2074,7 +2080,7 @@ export default function UserStats({ embedded = false }) {
                 <button
                   type="button"
                   onClick={() => setShowSalesModal(false)}
-                  className="h-10 w-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center text-white hover:bg-white/20 transition-all"
+                  className="h-11 w-11 shrink-0 rounded-xl bg-neutral-50 border border-neutral-200 flex items-center justify-center text-neutral-700 hover:bg-neutral-100"
                   aria-label="Fermer"
                 >
                   <XMarkIcon className="h-5 w-5" />
@@ -2083,7 +2089,7 @@ export default function UserStats({ embedded = false }) {
             </div>
 
             {/* Modal Content */}
-            <div className="flex-1 overflow-y-auto p-6">
+            <div className="min-w-0 flex-1 overflow-y-auto p-3 sm:p-5">
               {soldLoading ? (
                 <div className="space-y-4">
                   {[1, 2, 3, 4, 5].map((item) => (
@@ -2102,13 +2108,13 @@ export default function UserStats({ embedded = false }) {
                 <div className="space-y-3">
                   {soldProducts.map((product, index) => {
                     const content = (
-                      <div className="group flex items-center gap-4 rounded-xl border-2 border-gray-100 bg-white p-4 hover:border-neutral-300 hover:shadow-sm transition-all duration-200">
+                      <div className="group flex min-w-0 items-center gap-2 rounded-xl border border-gray-100 bg-white p-2.5 transition-colors hover:border-neutral-300">
                         <div className="flex-shrink-0">
-                          <div className="w-12 h-12 rounded-lg bg-neutral-600 flex items-center justify-center text-white font-bold text-sm">
+                          <div className="w-7 h-7 rounded-md bg-neutral-100 flex items-center justify-center text-neutral-700 font-semibold text-xs tabular-nums">
                             #{index + 1}
                           </div>
                         </div>
-                        <div className="h-16 w-16 rounded-xl bg-gray-100 overflow-hidden flex-shrink-0 ring-2 ring-gray-100 group-hover:ring-neutral-200 transition-all">
+                        <div className="h-12 w-12 rounded-lg bg-gray-100 overflow-hidden flex-shrink-0 ring-2 ring-gray-100 group-hover:ring-neutral-200 transition-all">
                           {product.image ? (
                             <img src={product.image} alt={product.title} className="h-full w-full object-cover" />
                           ) : (
@@ -2118,8 +2124,8 @@ export default function UserStats({ embedded = false }) {
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm font-bold text-gray-900 truncate group-hover:text-neutral-600 transition-colors">{product.title}</p>
-                          <div className="flex items-center gap-4 mt-2 text-xs text-gray-500">
+                          <p className="text-sm font-bold text-gray-900 break-words group-hover:text-neutral-600 transition-colors">{product.title}</p>
+                          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-xs text-gray-500">
                             <span className="flex items-center gap-1">
                               <CubeIcon className="w-3 h-3" />
                               {formatNumber(product.quantity)} article(s)

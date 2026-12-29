@@ -1,195 +1,165 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeftIcon, ArrowTrendingUpIcon, BuildingStorefrontIcon, ChatBubbleLeftIcon, EyeIcon, HeartIcon, TagIcon } from '@heroicons/react/24/outline';
+import {
+  ArrowLeftIcon, ArrowPathIcon, ArrowTrendingUpIcon, BuildingStorefrontIcon,
+  ChatBubbleLeftIcon, ChevronLeftIcon, ChevronRightIcon, EyeIcon,
+  HeartIcon, TagIcon
+} from '@heroicons/react/24/outline';
 import api from '../services/api';
 import { buildProductPath, buildShopPath } from '../utils/links';
 import { formatPriceWithStoredSettings } from '../utils/priceFormatter';
 
 const numberFormatter = new Intl.NumberFormat('fr-FR');
-const formatNumber = (value) => {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) return '0';
-  return numberFormatter.format(parsed);
-};
-const formatCurrency = (value) => formatPriceWithStoredSettings(value);
+const isAmount = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
+const formatNumber = value => isAmount(value) ? numberFormatter.format(Number(value)) : '—';
+const formatCurrency = value => isAmount(value) ? formatPriceWithStoredSettings(value) : '—';
+const formatPercent = value => isAmount(value) ? `${formatNumber(value)} %` : '—';
+const SHOPS_PER_PAGE = 6;
 
-const SummaryCard = ({ label, value, helper }) => (
-  <div className="rounded-2xl border border-gray-100 bg-white px-4 py-4">
-    <p className="text-[11px] font-black uppercase tracking-wide text-gray-400">{label}</p>
-    <p className="mt-1.5 text-2xl font-black leading-none text-gray-900">{value}</p>
-    {helper ? <p className="mt-1.5 text-xs font-medium text-gray-500">{helper}</p> : null}
+const panelClass = 'min-w-0 overflow-hidden rounded-2xl border border-[#e7e2dc] bg-white dark:border-neutral-800 dark:bg-neutral-900';
+const buttonClass = 'inline-flex min-h-11 min-w-0 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-50 active:scale-[0.98] disabled:opacity-40 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800';
+const valueClass = 'min-w-0 break-words [overflow-wrap:anywhere] font-bold tabular-nums tracking-tight text-neutral-950 dark:text-white';
+
+const Metric = ({ label, value, helper }) => (
+  <div className="min-w-0 bg-white p-3 sm:p-4 dark:bg-neutral-900">
+    <dt className="text-xs font-medium leading-snug text-neutral-600 dark:text-neutral-400">{label}</dt>
+    <dd className={`${valueClass} mt-1.5 text-xl leading-tight sm:text-2xl`}>{value}</dd>
+    {helper ? <p className="mt-1 text-[11px] leading-snug text-neutral-500 dark:text-neutral-400">{helper}</p> : null}
   </div>
 );
 
-const HighlightStat = ({ label, value, helper, icon: Icon }) => (
-  <div className="rounded-2xl border border-orange-200 bg-[#FFF7F0] px-4 py-4">
-    <div className="flex items-center justify-between">
-      <p className="text-[11px] font-black uppercase tracking-wide text-[#B45309]">{label}</p>
-      {Icon ? <Icon className="text-[#e85d00] h-4 w-4" /> : null}
+const PerformanceMetric = ({ label, value, helper, icon: Icon }) => (
+  <div className="grid min-w-0 grid-cols-[2.5rem_minmax(0,1fr)_minmax(0,0.9fr)] items-center gap-2 p-3 sm:flex sm:flex-col sm:items-start sm:gap-3 sm:p-4">
+    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#fff1e5] text-[#b44c07] dark:bg-orange-950/50 dark:text-orange-300">
+      <Icon className="h-5 w-5" aria-hidden="true" />
+    </span>
+    <div className="min-w-0">
+      <dt className="text-xs font-semibold leading-snug text-neutral-700 dark:text-neutral-200">{label}</dt>
+      {helper ? <p className="mt-0.5 text-[11px] leading-snug text-neutral-500 dark:text-neutral-400">{helper}</p> : null}
     </div>
-    <p className="mt-1.5 text-3xl font-black leading-none text-[#e85d00]">{value}</p>
-    {helper ? <p className="mt-1.5 text-xs font-medium text-gray-500">{helper}</p> : null}
+    <dd className={`${valueClass} text-right text-xl leading-tight text-[#b44c07] sm:text-left sm:text-3xl dark:text-orange-300`}>{value}</dd>
   </div>
 );
 
-const SectionTitle = ({ eyebrow, title, aside }) => (
-  <div className="flex items-end justify-between gap-3">
-    <div>
-      {eyebrow ? <p className="text-[11px] font-black uppercase tracking-[0.14em] text-[#e85d00]">{eyebrow}</p> : null}
-      <h2 className="mt-0.5 text-lg font-black tracking-tight text-gray-900">{title}</h2>
+const SectionTitle = ({ eyebrow, title, aside, id }) => (
+  <div className="flex min-w-0 flex-wrap items-end justify-between gap-x-3 gap-y-1">
+    <div className="min-w-0">
+      {eyebrow ? <p className="text-[11px] font-semibold uppercase tracking-wide text-[#b44c07] dark:text-orange-300">{eyebrow}</p> : null}
+      <h2 id={id} className="mt-0.5 break-words text-base font-bold tracking-tight text-neutral-950 sm:text-lg dark:text-white">{title}</h2>
     </div>
-    {aside ? <p className="text-xs font-semibold text-gray-400">{aside}</p> : null}
+    {aside ? <p className="text-xs font-medium leading-snug text-neutral-500 dark:text-neutral-400">{aside}</p> : null}
   </div>
 );
+
+const EmptyState = ({ children }) => (
+  <div className={`${panelClass} px-4 py-6 text-center text-sm text-neutral-500 dark:text-neutral-400`}>{children}</div>
+);
+
+const STATUS_LABELS = { approved: 'Publiée', pending: 'En attente', rejected: 'Rejetée', disabled: 'Désactivée', draft: 'Brouillon' };
+const ROLE_LABELS = { manager: 'Gestionnaire', admin: 'Administrateur', founder: 'Fondateur', helper: 'Assistant', user: 'Utilisateur' };
 
 export default function AdminUserStats() {
   const { id } = useParams();
-  const SHOPS_PER_PAGE = 6;
-  const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [result, setResult] = useState(null);
+  const [request, setRequest] = useState({ id: null, loading: false, error: '' });
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [shopPage, setShopPage] = useState(1);
+  const stats = result?.id === id ? result.data : null;
+  const error = request.id === id ? request.error : '';
+  const loading = Boolean(id) && (request.id !== id || request.loading);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id) return undefined;
     const controller = new AbortController();
     let isMounted = true;
-    setLoading(true);
-    setError('');
+    setRequest({ id, loading: true, error: '' });
 
     api
-      .get(`/admin/users/${id}/stats`, { signal: controller.signal })
-      .then((response) => {
+      .get(`/admin/users/${id}/stats`, {
+        signal: controller.signal,
+        ...(refreshVersion ? { skipCache: true } : {})
+      })
+      .then(({ data }) => {
         if (!isMounted) return;
-        setStats(response.data);
+        setResult({ id, data });
+        setRequest({ id, loading: false, error: '' });
       })
       .catch((err) => {
         if (!isMounted) return;
-        setError(
-          err.response?.data?.message || err.message || 'Impossible de charger les statistiques.'
-        );
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
+        if ([401, 403, 404].includes(Number(err.response?.status))) setResult(null);
+        setRequest({ id, loading: false, error: err.response?.data?.message || err.message || 'Impossible de charger les statistiques.' });
       });
 
     return () => {
       isMounted = false;
       controller.abort();
     };
-  }, [id]);
+  }, [id, refreshVersion]);
 
-  const timeline = useMemo(() => stats?.timeline || [], [stats]);
-  const categories = useMemo(() => stats?.breakdown?.categories || [], [stats]);
-  const topProducts = useMemo(() => stats?.topProducts || [], [stats]);
+  useEffect(() => { setShopPage(1); }, [id]);
+
+  const timeline = useMemo(() => Array.isArray(stats?.timeline) ? stats.timeline : [], [stats]);
+  const categories = useMemo(() => Array.isArray(stats?.breakdown?.categories) ? stats.breakdown.categories : [], [stats]);
+  const topProducts = useMemo(() => Array.isArray(stats?.topProducts) ? stats.topProducts : [], [stats]);
+  const followedShops = useMemo(() => Array.isArray(stats?.followedShops) ? stats.followedShops : [], [stats]);
+  const maxCategoryCount = Math.max(1, ...categories.map(entry => Math.max(0, Number(entry.count) || 0)));
+  const totalShopPages = Math.max(1, Math.ceil(followedShops.length / SHOPS_PER_PAGE));
+  const currentShopPage = Math.min(shopPage, totalShopPages);
+  const startShop = (currentShopPage - 1) * SHOPS_PER_PAGE;
+  const paginatedShops = followedShops.slice(startShop, startShop + SHOPS_PER_PAGE);
+  useEffect(() => { setShopPage(page => Math.min(page, totalShopPages)); }, [totalShopPages]);
 
   const summary = useMemo(() => {
     if (!stats) return [];
     return [
-      {
-        label: 'Annonces totales',
-        value: formatNumber(stats.listings.total),
-        helper: `${formatNumber(stats.listings.approved)} publiées`
-      },
-      {
-        label: 'Favoris reçus',
-        value: formatNumber(stats.engagement.favoritesReceived)
-      },
-      {
-        label: 'Commentaires reçus',
-        value: formatNumber(stats.engagement.commentsReceived)
-      },
-      {
-        label: 'Favoris enregistrés',
-        value: formatNumber(stats.engagement.favoritesSaved)
-      },
-      {
-        label: 'Boutiques suivies',
-        value: formatNumber(stats.engagement.shopsFollowed)
-      },
-      {
-        label: 'Budget annonces',
-        value: formatCurrency(stats.advertismentSpend)
-      }
+      { label: 'Annonces totales', value: formatNumber(stats.listings?.total), helper: isAmount(stats.listings?.approved) ? `${formatNumber(stats.listings.approved)} publiées` : undefined },
+      { label: 'Favoris reçus', value: formatNumber(stats.engagement?.favoritesReceived) },
+      { label: 'Commentaires reçus', value: formatNumber(stats.engagement?.commentsReceived) },
+      { label: 'Favoris enregistrés', value: formatNumber(stats.engagement?.favoritesSaved) },
+      { label: 'Boutiques suivies', value: formatNumber(stats.engagement?.shopsFollowed) },
+      { label: 'Budget annonces', value: formatCurrency(stats.advertismentSpend) }
     ];
   }, [stats]);
 
   const highlightStats = useMemo(() => {
     if (!stats) return [];
     return [
-      {
-        label: 'Contacts WhatsApp',
-        value: formatNumber(stats.performance.clicks),
-        helper: 'Nombre de clics générés',
-        icon: ChatBubbleLeftIcon
-      },
-      {
-        label: 'Vues totales',
-        value: formatNumber(stats.performance.views),
-        helper: 'Réponses aux annonces',
-        icon: EyeIcon
-      },
-      {
-        label: 'Conversion',
-        value: `${formatNumber(stats.performance.conversion)} %`,
-        helper: 'Annonces approuvées',
-        icon: ArrowTrendingUpIcon
-      }
+      { label: 'Contacts WhatsApp', value: formatNumber(stats.performance?.clicks), helper: 'Clics générés', icon: ChatBubbleLeftIcon },
+      { label: 'Vues totales', value: formatNumber(stats.performance?.views), helper: 'Sur les annonces', icon: EyeIcon },
+      { label: 'Conversion', value: formatPercent(stats.performance?.conversion), helper: 'Annonces approuvées', icon: ArrowTrendingUpIcon }
     ];
   }, [stats]);
 
-  const followedShops = useMemo(() => stats?.followedShops || [], [stats]);
-  const totalShopPages = Math.max(1, Math.ceil(followedShops.length / SHOPS_PER_PAGE));
-  const paginatedShops = useMemo(() => {
-    const start = (shopPage - 1) * SHOPS_PER_PAGE;
-    return followedShops.slice(start, start + SHOPS_PER_PAGE);
-  }, [followedShops, shopPage]);
-
-  useEffect(() => {
-    setShopPage((prev) => {
-      const maxPage = Math.max(1, Math.ceil(followedShops.length / SHOPS_PER_PAGE));
-      return Math.min(prev, maxPage);
-    });
-  }, [followedShops.length]);
-
-  if (loading) {
-    return (
-      <div className="max-w-6xl mx-auto px-4 py-6">
-        <div className="animate-pulse rounded-2xl border border-gray-100 bg-white p-6 text-center text-sm text-gray-500">
-          Chargement des statistiques…
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="max-w-6xl mx-auto px-4 py-6 space-y-6">
-      {/* ── Identité utilisateur ── */}
-      <header className="rounded-2xl border border-gray-100 bg-white p-4 sm:p-5">
-        <Link
-          to="/admin/users"
-          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 text-xs font-bold text-gray-600 transition hover:bg-gray-50 active:scale-[0.97]"
-        >
-          <ArrowLeftIcon className="h-3.5 w-3.5" />
-          Utilisateurs
-        </Link>
-        <div className="mt-3 flex items-center gap-3">
-          <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-[#FFF0E4] text-lg font-black uppercase text-[#e85d00]">
+    <div className="mx-auto w-full min-w-0 max-w-6xl space-y-6 px-3 py-4 pb-10 sm:space-y-7 sm:px-6 sm:py-6" data-admin-user-stats>
+      <header className={`${panelClass} p-3.5 sm:p-5`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Link to="/admin/users" className={buttonClass}>
+            <ArrowLeftIcon className="h-4 w-4 shrink-0" aria-hidden="true" /> Utilisateurs
+          </Link>
+          {id ? (
+            <button type="button" className={buttonClass} disabled={loading} onClick={() => setRefreshVersion(value => value + 1)} aria-label="Actualiser les statistiques">
+              <ArrowPathIcon className={`h-4 w-4 shrink-0 ${loading ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />
+              Actualiser
+            </button>
+          ) : null}
+        </div>
+        <div className="mt-4 flex min-w-0 items-start gap-3">
+          <div aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#fff1e5] text-xl font-bold uppercase text-[#b44c07] dark:bg-orange-950/50 dark:text-orange-300">
             {String(stats?.user?.name || 'U').charAt(0)}
           </div>
-          <div className="min-w-0">
-            <h1 className="truncate text-xl font-black tracking-tight text-gray-900">
-              {stats?.user ? `Statistiques de ${stats.user.name}` : 'Statistiques utilisateur'}
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">Statistiques utilisateur</p>
+            <h1 className="mt-0.5 break-words [overflow-wrap:anywhere] text-xl font-bold tracking-tight text-neutral-950 sm:text-2xl dark:text-white">
+              {stats?.user?.name ? `Statistiques de ${stats.user.name}` : 'Statistiques utilisateur'}
             </h1>
             {stats?.user ? (
-              <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                <span className="truncate text-xs font-medium text-gray-500">{stats.user.email}</span>
-                <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-black text-gray-600">
-                  {stats.user.accountType === 'shop' ? 'Boutique' : 'Particulier'}
-                </span>
-                <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-black text-gray-600">
-                  {stats.user.role === 'manager' ? 'Gestionnaire' : 'Utilisateur'}
-                </span>
+              <div className="mt-1.5 min-w-0 space-y-2">
+                {stats.user.email ? <p className="break-words [overflow-wrap:anywhere] text-xs text-neutral-500 dark:text-neutral-400">{stats.user.email}</p> : null}
+                <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+                  <span className="rounded-full bg-neutral-100 px-2.5 py-1 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200">{stats.user.accountType === 'shop' ? 'Boutique' : 'Particulier'}</span>
+                  <span className="rounded-full bg-neutral-100 px-2.5 py-1 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200">{ROLE_LABELS[stats.user.role] || stats.user.role || 'Utilisateur'}</span>
+                </div>
               </div>
             ) : null}
           </div>
@@ -197,176 +167,163 @@ export default function AdminUserStats() {
       </header>
 
       {error ? (
-        <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+          {stats ? 'Actualisation impossible. Dernières statistiques disponibles. ' : ''}{error}
         </div>
       ) : null}
 
-      {!stats && !error ? (
-        <p className="text-sm text-gray-500">Sélectionnez un utilisateur pour afficher ses statistiques.</p>
+      {loading && !stats ? (
+        <div role="status" className={`${panelClass} space-y-3 p-4 text-sm text-neutral-500`}>
+          <p>Chargement des statistiques…</p>
+          <div aria-hidden="true" className="grid grid-cols-2 gap-3 motion-safe:animate-pulse">
+            {Array.from({ length: 4 }, (_, index) => <div key={index} className="h-16 rounded-xl bg-neutral-100 dark:bg-neutral-800" />)}
+          </div>
+        </div>
       ) : null}
+      {!stats && !loading && !error ? <EmptyState>Sélectionnez un utilisateur pour afficher ses statistiques.</EmptyState> : null}
 
       {stats ? (
         <>
-          {/* Performances d'abord : les chiffres qui disent si ce vendeur marche */}
-          <div className="space-y-3">
-            <SectionTitle eyebrow="Performance" title="Ce que génèrent ses annonces" />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {highlightStats.map((item) => (
-                <HighlightStat key={item.label} {...item} />
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <SectionTitle eyebrow="Activité" title="Vue d’ensemble" />
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-              {summary.map((item) => (
-                <SummaryCard key={item.label} label={item.label} value={item.value} helper={item.helper} />
-              ))}
-            </div>
-          </div>
-
-          <section className="space-y-3">
-            <SectionTitle
-              eyebrow="Réseau"
-              title="Boutiques suivies"
-              aside={`${followedShops.length} boutique${followedShops.length > 1 ? 's' : ''}`}
-            />
-            {followedShops.length ? (
-              <>
-                <div className="space-y-2">
-                  {paginatedShops.map((shop) => (
-                    <Link
-                      key={shop.id}
-                      to={buildShopPath(shop)}
-                      className="flex items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-white px-4 py-3 transition hover:border-orange-200 hover:bg-[#FFF7F0]"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-500">
-                          <BuildingStorefrontIcon className="h-4 w-4" />
-                        </span>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-bold text-gray-900">{shop.name}</p>
-                          <p className="truncate text-[11px] font-medium text-gray-500">
-                            {shop.city || 'Localisation inconnue'}
-                          </p>
-                        </div>
-                      </div>
-                      <span className="flex-shrink-0 text-[11px] font-bold text-gray-400">
-                        {formatNumber(shop.followersCount)} abonnés
-                      </span>
-                    </Link>
-                  ))}
-                </div>
-                <div className="flex items-center justify-between text-[11px] font-semibold text-gray-500">
-                  <span>
-                    Affichage{' '}
-                    {Math.min((shopPage - 1) * SHOPS_PER_PAGE + 1, followedShops.length)}-
-                    {Math.min(shopPage * SHOPS_PER_PAGE, followedShops.length)} sur {followedShops.length}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShopPage((prev) => Math.max(1, prev - 1))}
-                      disabled={shopPage <= 1}
-                      className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 font-bold text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      Précédent
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShopPage((prev) => Math.min(totalShopPages, prev + 1))}
-                      disabled={shopPage >= totalShopPages}
-                      className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 font-bold text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      Suivant
-                    </button>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <p className="rounded-2xl border border-dashed border-gray-200 bg-white p-4 text-xs font-medium text-gray-500">
-                Aucune boutique suivie.
-              </p>
-            )}
+          <section className="min-w-0 space-y-3" aria-labelledby="admin-user-performance">
+            <SectionTitle id="admin-user-performance" eyebrow="Performance" title="Ce que génèrent ses annonces" />
+            <dl className={`${panelClass} grid grid-cols-1 divide-y divide-neutral-100 sm:grid-cols-3 sm:divide-x sm:divide-y-0 dark:divide-neutral-800`}>
+              {highlightStats.map(item => <PerformanceMetric key={item.label} {...item} />)}
+            </dl>
           </section>
 
-          <section className="space-y-3">
-            <SectionTitle eyebrow="Historique" title="Timeline" aside="6 derniers mois" />
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <section className="min-w-0 space-y-3" aria-labelledby="admin-user-activity">
+            <SectionTitle id="admin-user-activity" eyebrow="Activité" title="Vue d’ensemble" />
+            <dl className="grid min-w-0 grid-cols-2 gap-px overflow-hidden rounded-2xl border border-[#e7e2dc] bg-[#e7e2dc] sm:grid-cols-3 dark:border-neutral-800 dark:bg-neutral-800">
+              {summary.map(item => <Metric key={item.label} {...item} />)}
+            </dl>
+          </section>
+
+          <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+            <section className="min-w-0 space-y-3" aria-labelledby="admin-user-timeline">
+              <SectionTitle id="admin-user-timeline" eyebrow="Historique" title="Activité mensuelle" aside="6 dernières périodes" />
               {timeline.length ? (
-                timeline.map((entry) => (
-                  <div key={entry.label} className="rounded-2xl border border-gray-100 bg-white p-4">
-                    <p className="text-[11px] font-black uppercase tracking-wide text-gray-400">{entry.label}</p>
-                    <p className="mt-1 text-lg font-black text-gray-900">{formatNumber(entry.count)} annonces</p>
-                    <p className="mt-0.5 text-xs font-medium text-gray-500">
-                      {formatNumber(entry.favorites)} favoris · {formatNumber(entry.clicks)} contacts
-                    </p>
+                <div className={panelClass}>
+                  <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1.1fr)_repeat(3,minmax(0,1fr))] gap-3 border-b border-neutral-100 bg-neutral-50 px-4 py-3 text-right text-xs font-semibold text-neutral-600 sm:grid dark:border-neutral-800 dark:bg-neutral-800/60 dark:text-neutral-300">
+                    <span className="text-left">Mois</span><span>Annonces</span><span>Favoris</span><span>Contacts</span>
                   </div>
-                ))
-              ) : (
-                <div className="rounded-2xl border border-dashed border-gray-200 bg-white p-4 text-xs font-medium text-gray-500">
-                  Aucune activité récente.
+                  <ul className="divide-y divide-neutral-100 dark:divide-neutral-800">
+                    {timeline.map((entry, index) => (
+                      <li key={entry.label || index} className="min-w-0 px-3 py-3 sm:grid sm:grid-cols-[minmax(0,1.1fr)_repeat(3,minmax(0,1fr))] sm:items-center sm:gap-3 sm:px-4">
+                        <p className="min-w-0 break-words text-sm font-semibold capitalize text-neutral-800 dark:text-neutral-100">{entry.label}</p>
+                        <dl className="mt-2 grid grid-cols-3 gap-2 text-left sm:contents sm:text-right">
+                          {[['Annonces', entry.count], ['Favoris', entry.favorites], ['Contacts', entry.clicks]].map(([label, value]) => (
+                            <div key={label} className="min-w-0 rounded-lg bg-neutral-50 p-2 sm:rounded-none sm:bg-transparent sm:p-0 dark:bg-neutral-800/80 sm:dark:bg-transparent">
+                              <dt className="text-[10px] font-medium text-neutral-500 sm:sr-only dark:text-neutral-400">{label}</dt>
+                              <dd className={`${valueClass} mt-0.5 text-sm sm:mt-0`}>{formatNumber(value)}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-              )}
-            </div>
-          </section>
+              ) : <EmptyState>Aucune activité récente.</EmptyState>}
+            </section>
 
-          <section className="space-y-3">
-            <SectionTitle eyebrow="Catalogue" title="Répartition par catégorie" />
-            <div className="flex flex-wrap gap-2">
+            <section className="min-w-0 space-y-3" aria-labelledby="admin-user-categories">
+              <SectionTitle id="admin-user-categories" eyebrow="Catalogue" title="Répartition par catégorie" />
               {categories.length ? (
-                categories.map((category) => (
-                  <span
-                    key={category.category}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3.5 py-1.5 text-xs font-bold text-gray-600"
-                  >
-                    <TagIcon className="text-[#e85d00] h-3 w-3" />
-                    {category.category} · {formatNumber(category.count)}
-                  </span>
-                ))
-              ) : (
-                <p className="text-xs font-medium text-gray-500">Aucune donnée catégorielle disponible.</p>
-              )}
-            </div>
+                <ul className={`${panelClass} divide-y divide-neutral-100 dark:divide-neutral-800`}>
+                  {categories.map((category, index) => (
+                    <li key={category.category || index} className="min-w-0 px-3 py-3 sm:px-4">
+                      <div className="flex min-w-0 items-start justify-between gap-3">
+                        <span className="flex min-w-0 items-start gap-2 text-sm font-medium text-neutral-700 dark:text-neutral-200">
+                          <TagIcon className="mt-0.5 h-4 w-4 shrink-0 text-[#b44c07] dark:text-orange-300" aria-hidden="true" />
+                          <span className="min-w-0 break-words [overflow-wrap:anywhere]">{category.category}</span>
+                        </span>
+                        <span className={`${valueClass} shrink-0 text-right text-sm`}>{formatNumber(category.count)}</span>
+                      </div>
+                      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-neutral-100 dark:bg-neutral-800" aria-hidden="true">
+                        <div className="h-full rounded-full bg-orange-500" style={{ width: `${Math.min(100, Math.max(0, Number(category.count) || 0) / maxCategoryCount * 100)}%` }} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : <EmptyState>Aucune donnée catégorielle disponible.</EmptyState>}
+            </section>
+          </div>
+
+          <section className="min-w-0 space-y-3" aria-labelledby="admin-user-products">
+            <SectionTitle id="admin-user-products" eyebrow="Classement" title="Produits les plus engagés" aside="Favoris + clics" />
+            {topProducts.length ? (
+              <div className={panelClass}>
+                <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1.6fr)_minmax(0,0.65fr)_minmax(0,0.65fr)_minmax(0,1fr)] gap-3 border-b border-neutral-100 bg-neutral-50 px-4 py-3 text-right text-xs font-semibold text-neutral-600 sm:grid dark:border-neutral-800 dark:bg-neutral-800/60 dark:text-neutral-300">
+                  <span className="text-left">Produit</span><span>Favoris</span><span>Contacts</span><span>Prix</span>
+                </div>
+                <ol className="divide-y divide-neutral-100 dark:divide-neutral-800">
+                  {topProducts.map((product, index) => (
+                    <li key={product._id || index} className="min-w-0">
+                      <Link to={buildProductPath(product)} className="group block min-w-0 px-3 py-3 transition hover:bg-[#fff8f2] sm:grid sm:grid-cols-[minmax(0,1.6fr)_minmax(0,0.65fr)_minmax(0,0.65fr)_minmax(0,1fr)] sm:items-center sm:gap-3 sm:px-4 dark:hover:bg-neutral-800">
+                        <div className="flex min-w-0 items-start gap-2.5">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-sm font-semibold tabular-nums text-neutral-600 dark:bg-neutral-800 dark:text-neutral-200">#{index + 1}</span>
+                          <div className="min-w-0 flex-1">
+                            <p className="break-words [overflow-wrap:anywhere] text-sm font-semibold leading-snug text-neutral-950 group-hover:text-[#b44c07] dark:text-white dark:group-hover:text-orange-300">{product.title || 'Produit'}</p>
+                            <p className="mt-1 break-words [overflow-wrap:anywhere] text-[11px] leading-snug text-neutral-500 dark:text-neutral-400">{product.category || 'Catégorie inconnue'} · {STATUS_LABELS[product.status] || product.status || 'Statut inconnu'}</p>
+                          </div>
+                          <ChevronRightIcon aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-neutral-400 sm:hidden" />
+                        </div>
+                        <dl className="mt-3 grid min-w-0 grid-cols-[minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.4fr)] gap-2 text-left sm:contents sm:text-right">
+                          {[
+                            { label: 'Favoris', value: formatNumber(product.favorites), icon: HeartIcon },
+                            { label: 'Contacts', value: formatNumber(product.whatsappClicks), icon: ChatBubbleLeftIcon },
+                            { label: 'Prix', value: formatCurrency(product.price) }
+                          ].map(({ label, value, icon: Icon }) => (
+                            <div key={label} className="min-w-0 rounded-lg bg-neutral-50 p-2 sm:bg-transparent sm:p-0 dark:bg-neutral-800/80 sm:dark:bg-transparent">
+                              <dt className="flex min-w-0 items-center gap-1 text-[10px] font-medium text-neutral-500 sm:sr-only dark:text-neutral-400">
+                                {Icon ? <Icon className="h-3 w-3 shrink-0 text-[#b44c07] dark:text-orange-300" aria-hidden="true" /> : null}
+                                <span className="min-w-0 break-words">{label}</span>
+                              </dt>
+                              <dd className={`${valueClass} mt-0.5 text-xs leading-snug sm:mt-0 sm:text-sm`}>{value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </Link>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ) : <EmptyState>Aucun produit avec suffisamment d’engagement.</EmptyState>}
           </section>
 
-          <section className="space-y-3">
-            <SectionTitle eyebrow="Best-of" title="Produits les plus engagés" aside="Favoris + clics" />
-            <div className="space-y-2">
-              {topProducts.length ? (
-                topProducts.map((product) => (
-                  <Link
-                    key={product._id}
-                    to={buildProductPath(product)}
-                    className="flex flex-col gap-2 rounded-2xl border border-gray-100 bg-white p-4 transition hover:border-orange-200 hover:bg-[#FFF7F0] sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-gray-900">{product.title}</p>
-                      <p className="text-xs font-medium text-gray-500">
-                        {product.category || 'Catégorie inconnue'} · {product.status || 'Statut inconnu'}
-                      </p>
-                    </div>
-                    <div className="flex flex-shrink-0 items-center gap-4 text-xs font-semibold text-gray-500">
-                      <span className="flex items-center gap-1">
-                        <HeartIcon className="h-3.5 w-3.5 text-[#e85d00]" />
-                        {formatNumber(product.favorites)}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <ChatBubbleLeftIcon className="h-3.5 w-3.5 text-[#e85d00]" />
-                        {formatNumber(product.whatsappClicks)}
-                      </span>
-                      <span className="font-black text-gray-900">{formatCurrency(product.price)}</span>
-                    </div>
-                  </Link>
-                ))
-              ) : (
-                <div className="rounded-2xl border border-dashed border-gray-200 bg-white p-4 text-xs font-medium text-gray-500">
-                  Aucun produit avec suffisamment d'engagement.
+          <section className="min-w-0 space-y-3" aria-labelledby="admin-user-shops">
+            <SectionTitle id="admin-user-shops" eyebrow="Réseau" title="Boutiques suivies" aside={`${followedShops.length} boutique${followedShops.length > 1 ? 's' : ''}`} />
+            {followedShops.length ? (
+              <div className={panelClass}>
+                <ul className="grid min-w-0 grid-cols-1 gap-px bg-neutral-100 sm:grid-cols-2 lg:grid-cols-3 dark:bg-neutral-800">
+                  {paginatedShops.map(shop => (
+                    <li key={shop.id || shop._id} className="min-w-0 bg-white dark:bg-neutral-900">
+                      <Link to={buildShopPath(shop)} className="flex min-w-0 items-start gap-2.5 p-3 transition hover:bg-[#fff8f2] sm:p-4 dark:hover:bg-neutral-800">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+                          <BuildingStorefrontIcon className="h-5 w-5" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="break-words [overflow-wrap:anywhere] text-sm font-semibold text-neutral-950 dark:text-white">{shop.name || 'Boutique'}</p>
+                          <p className="mt-0.5 break-words [overflow-wrap:anywhere] text-xs text-neutral-500 dark:text-neutral-400">{shop.city || 'Localisation inconnue'}</p>
+                          <p className="mt-1 text-xs font-semibold tabular-nums text-neutral-600 dark:text-neutral-300">{formatNumber(shop.followersCount)} abonnés</p>
+                        </div>
+                        <ChevronRightIcon aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-neutral-400" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-neutral-100 px-3 py-2.5 sm:px-4 dark:border-neutral-800">
+                  <span className="text-xs font-medium leading-snug text-neutral-500 dark:text-neutral-400">Affichage {formatNumber(startShop + 1)}–{formatNumber(Math.min(currentShopPage * SHOPS_PER_PAGE, followedShops.length))} sur {formatNumber(followedShops.length)}</span>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <button type="button" onClick={() => setShopPage(Math.max(1, currentShopPage - 1))} disabled={currentShopPage <= 1} className={buttonClass}>
+                      <ChevronLeftIcon className="h-4 w-4 shrink-0" aria-hidden="true" /> Précédent
+                    </button>
+                    <button type="button" onClick={() => setShopPage(Math.min(totalShopPages, currentShopPage + 1))} disabled={currentShopPage >= totalShopPages} className={buttonClass}>
+                      Suivant <ChevronRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
-              )}
-            </div>
+              </div>
+            ) : <EmptyState>Aucune boutique suivie.</EmptyState>}
           </section>
         </>
       ) : null}

@@ -55,9 +55,9 @@ const readDuration = (file) =>
 
 function Metric({ icon: Icon, label, value, accent = 'text-neutral-900 dark:text-white' }) {
   return (
-    <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-neutral-900">
-      <div className="flex items-center gap-2 text-xs font-semibold text-neutral-500"><Icon className="h-[15px] w-[15px]" /> {label}</div>
-      <p className={`mt-2 text-2xl font-black ${accent}`}>{value}</p>
+    <div className="min-w-0 rounded-xl border border-[#e6e1da] bg-white p-3 dark:border-white/10 dark:bg-neutral-900">
+      <div className="flex min-w-0 items-start gap-2 text-xs font-medium leading-snug text-neutral-600 dark:text-neutral-300"><Icon aria-hidden="true" className="size-4 shrink-0 text-[#ad4600] dark:text-orange-400" /> <span className="min-w-0 break-words">{label}</span></div>
+      <p className={`mt-1.5 break-words text-xl font-bold tabular-nums sm:text-2xl ${accent}`}>{value}</p>
     </div>
   );
 }
@@ -546,13 +546,17 @@ export default function SellerProductVideos() {
         <button type="button" onClick={load} className="flex h-10 items-center gap-2 rounded-xl border border-neutral-200 px-4 text-sm font-bold dark:border-white/10"><ArrowPathIcon className="h-4 w-4" /> Actualiser</button>
       </div>
 
-      <section className="mt-7 grid grid-cols-2 gap-3 lg:grid-cols-6">
-        <Metric icon={PlayIcon} label="Vidéos" value={analytics?.videos || 0} />
-        <Metric icon={EyeIcon} label="Vues" value={analytics?.views || 0} />
-        <Metric icon={ClockIcon} label="Visionnage moyen" value={`${analytics?.averageWatchSeconds || 0}s`} />
-        <Metric icon={CheckCircleIcon} label="Complétion" value={`${analytics?.completionRate || 0}%`} />
-        <Metric icon={CursorArrowRaysIcon} label="CTR produit" value={`${analytics?.clickThroughRate || 0}%`} />
-        <Metric icon={ShoppingCartIcon} label="Ajouts panier" value={analytics?.addToCarts || 0} accent="text-emerald-600" />
+      <section aria-label="Performance des vidéos" className="mt-5 min-w-0 rounded-2xl border border-[#e6e1da] bg-white p-3 dark:border-white/10 dark:bg-neutral-900 sm:p-4">
+        <h2 className="mb-3 text-base font-bold">Performance des vidéos</h2>
+        {!analytics && <p className="mb-3 text-xs text-neutral-500" role="status">Statistiques indisponibles.</p>}
+        <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+          <Metric icon={PlayIcon} label="Vidéos" value={analytics?.videos ?? '—'} />
+          <Metric icon={EyeIcon} label="Vues" value={analytics?.views ?? '—'} />
+          <Metric icon={ClockIcon} label="Visionnage moyen" value={analytics?.averageWatchSeconds == null ? '—' : `${analytics.averageWatchSeconds} s`} />
+          <Metric icon={CheckCircleIcon} label="Visionnages complets" value={analytics?.completionRate == null ? '—' : `${analytics.completionRate}%`} />
+          <Metric icon={CursorArrowRaysIcon} label="Taux de clic produit" value={analytics?.clickThroughRate == null ? '—' : `${analytics.clickThroughRate}%`} />
+          <Metric icon={ShoppingCartIcon} label="Ajouts au panier" value={analytics?.addToCarts ?? '—'} accent="text-emerald-700 dark:text-emerald-400" />
+        </div>
       </section>
 
       <div className="mt-8 grid gap-7 lg:grid-cols-[380px_1fr]">
