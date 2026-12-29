@@ -16,6 +16,7 @@ import {
   accountPhoneCandidates,
   buildPhoneCandidates,
   checkVerificationCode,
+  consumeEmailRegistrationProof,
   isEmailConfigured,
   isCongoBrazzavillePhone,
   normalizePhone,
@@ -23,7 +24,6 @@ import {
 } from '../utils/firebaseVerification.js';
 import {
   checkPhoneVerificationCode,
-  consumeRegistrationProof,
   isPhoneOtpConfigured,
   sendPhoneVerificationCode
 } from '../utils/phoneVerification.js';
@@ -335,19 +335,14 @@ export const register = asyncHandler(async (req, res) => {
   }
   const normalizedName = capitalizeName(name);
 
-  // Email is optional — phone-first registration. When provided, it must
-  // still be well-formed and unique; when omitted, the account is created
-  // with email: null and can be added later from the profile.
-  const trimmedEmail = typeof email === 'string' ? email.trim() : '';
-  let normalizedEmail = null;
-  if (trimmedEmail) {
-    normalizedEmail = trimmedEmail.toLowerCase();
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(normalizedEmail)) {
-      return res.status(400).json({ message: 'Adresse email invalide.' });
-    }
-    const exists = await User.findOne({ email: normalizedEmail });
-    if (exists) return res.status(409).json({ code: 'EMAIL_ALREADY_USED', message: 'Email already used' });
+  // Password registration requires a verified email. Older accounts and social
+  // identities may still have no email, but this signup endpoint cannot bypass it.
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    return res.status(400).json({ message: 'Adresse e-mail valide obligatoire.' });
+  }
+  if (await User.findOne({ email: normalizedEmail })) {
+    return res.status(409).json({ code: 'EMAIL_ALREADY_USED', message: 'Email already used' });
   }
 
   // Validate phone
@@ -409,14 +404,10 @@ export const register = asyncHandler(async (req, res) => {
     requireCommuneWhenConfigured: false
   }) : { cityId: null, communeId: null, cityName: '', communeName: '' };
 
-  const smsRequired = toBoolean(
-    await getRuntimeConfig('registration_sms_verification_required', { fallback: true }), true
-  );
-  const phoneVerified = smsRequired && await consumeRegistrationProof(normalizedPhone, registrationProof);
-  if (smsRequired && !phoneVerified) {
+  if (!await consumeEmailRegistrationProof(normalizedEmail, registrationProof)) {
     return res.status(400).json({
-      code: 'PHONE_NOT_VERIFIED',
-      message: 'Veuillez vérifier votre numéro avec un nouveau code SMS.'
+      code: 'EMAIL_NOT_VERIFIED',
+      message: 'Veuillez vérifier votre adresse e-mail avec un nouveau code.'
     });
   }
 
@@ -425,7 +416,8 @@ export const register = asyncHandler(async (req, res) => {
     email: normalizedEmail,
     password,
     phone: normalizedPhone,
-    phoneVerified,
+    phoneVerified: false,
+    emailVerified: true,
     role: 'user',
     accountType: 'person',
     country: countryContext.country.officialName,
@@ -439,14 +431,18 @@ export const register = asyncHandler(async (req, res) => {
     commune: location.communeName,
     gender: gender || '',
     referredBy: referrer?._id || null,
-    legalAcceptance: { accepted: true, termsVersion: legalVersion, privacyVersion: legalVersion, jurisdiction: LEGAL_JURISDICTION, acceptedAt: new Date(), source: 'phone' }
+    legalAcceptance: { accepted: true, termsVersion: legalVersion, privacyVersion: legalVersion, jurisdiction: LEGAL_JURISDICTION, acceptedAt: new Date(), source: 'email' }
   }).catch(error => {
     // A concurrent signup may win after the uniqueness checks above.
+    if (error.code === 11000 && error.keyPattern?.email) {
+      return { duplicateEmail: true };
+    }
     if (error.code === 11000 && error.keyPattern?.phone) {
       return null;
     }
     throw error;
   });
+  if (user?.duplicateEmail) return res.status(409).json({ code: 'EMAIL_ALREADY_USED', message: 'Email already used' });
   if (!user) return res.status(409).json({ code: 'PHONE_ALREADY_USED', message: 'Téléphone déjà utilisé' });
   if (referrer) {
     createNotification({
@@ -693,84 +689,29 @@ export const sendRegisterCode = asyncHandler(async (req, res) => {
   // Check if email already exists
   const emailTaken = await User.findOne({ email: normalizedEmail });
   if (emailTaken) {
-    return res.status(400).json({ message: 'Email déjà utilisé' });
+    return res.status(409).json({ code: 'EMAIL_ALREADY_USED', message: 'Email déjà utilisé' });
   }
 
   await sendVerificationCode(normalizedEmail, 'registration');
   res.json({ message: 'Code de vérification envoyé par email.' });
 });
 
-export const sendRegisterPhoneCode = asyncHandler(async (req, res) => {
-  const { phone } = req.body;
-  if (!phone || !String(phone).trim()) {
-    return res.status(400).json({ message: 'Numéro de téléphone manquant.' });
+export const verifyRegisterEmailCode = asyncHandler(async (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  if (await User.findOne({ email })) {
+    return res.status(409).json({ code: 'EMAIL_ALREADY_USED', message: 'Email déjà utilisé' });
   }
-  if (!isPhoneOtpConfigured()) {
-    return res.status(503).json({
-      message: 'Le service SMS est temporairement indisponible.'
-    });
-  }
-
-  const countryContext = await resolveCountryContext({
-    requestedCountry: req.body?.countryId || req.body?.countryCode || null,
-    user: null
-  });
-  const normalizedPhone = normalizePhone(phone, countryContext.country.phoneCode);
-  if (!normalizedPhone) {
-    return res.status(400).json({ message: 'Numéro de téléphone invalide.' });
-  }
-  const registrationPhoneCgOnly = toBoolean(
-    await getRuntimeConfig('registration_phone_cg_only', { fallback: true }),
-    true
-  );
-  if (countryContext.country.code === 'CG' && registrationPhoneCgOnly && !isCongoBrazzavillePhone(normalizedPhone)) {
-    return res.status(400).json({
-      message: 'Inscription refusée: seuls les numéros de la République du Congo (+242) sont autorisés.',
-      code: 'REGISTRATION_PHONE_COUNTRY_BLOCKED'
-    });
-  }
-  if (!normalizedPhone.startsWith(countryContext.country.phoneCode)) {
-    return res.status(400).json({ message: `Le numéro doit correspondre à l'indicatif ${countryContext.country.phoneCode}.`, code: 'PHONE_COUNTRY_MISMATCH' });
-  }
-  const phoneCandidates = accountPhoneCandidates(phone, countryContext.country.phoneCode);
-  const phoneTaken = await User.findOne({ phone: { $in: phoneCandidates } });
-  if (phoneTaken) {
-    return res.status(409).json({ code: 'PHONE_ALREADY_USED', message: 'Téléphone déjà utilisé' });
-  }
-  const blacklistedPhone = await PhoneBlacklist.exists({
-    isActive: true,
-    $or: [
-      { phoneNormalized: normalizedPhone },
-      { phoneVariants: { $in: phoneCandidates } }
-    ]
-  });
-  if (blacklistedPhone) {
-    return res.status(403).json({
-      message: 'Ce numéro est blacklisté et ne peut plus créer de compte.',
-      code: 'PHONE_BLACKLISTED'
-    });
-  }
-
-  await sendPhoneVerificationCode(normalizedPhone, 'registration');
-  res.json({ message: 'Code de vérification envoyé par SMS.' });
-});
-
-export const verifyRegisterPhoneCode = asyncHandler(async (req, res) => {
-  const { phone, verificationCode } = req.body;
-  if (!phone || !String(phone).trim()) {
-    return res.status(400).json({ message: 'Numéro de téléphone manquant.' });
-  }
-  const countryContext = await resolveCountryContext({
-    requestedCountry: req.body?.countryId || req.body?.countryCode || null,
-    user: null
-  });
-  const normalizedPhone = normalizePhone(phone, countryContext.country.phoneCode);
-  const result = await checkPhoneVerificationCode(normalizedPhone, verificationCode, 'registration');
-  if (result?.status !== 'approved') {
+  const result = await checkVerificationCode(email, req.body.verificationCode, 'registration');
+  if (result?.status !== 'approved' || !result.registrationProof) {
     return res.status(400).json({ message: result?.message || 'Code de vérification invalide.' });
   }
-  res.json({ message: 'Numéro de téléphone vérifié.', registrationProof: result.registrationProof });
+  res.json({ message: 'Adresse e-mail vérifiée.', registrationProof: result.registrationProof });
 });
+
+// Older app builds must refresh rather than register using an unverified email.
+export const sendRegisterPhoneCode = asyncHandler(async (_req, res) =>
+  res.status(410).json({ code: 'REGISTRATION_EMAIL_REQUIRED', message: 'Actualisez HDMarket : l’inscription se confirme désormais par e-mail.' }));
+export const verifyRegisterPhoneCode = sendRegisterPhoneCode;
 
 export const sendPasswordResetCode = asyncHandler(async (req, res) => {
   const { email, phone } = req.body || {};
@@ -854,6 +795,9 @@ async function phoneRecoveryAccount({ phone, countryId, countryCode }) {
   const matches = await User.find({ phone: { $in: candidates } }).limit(2);
   if (matches.length !== 1) return null;
   const user = matches[0];
+  // Never let an unverified contact number reset an email-verified account.
+  // Preserve recovery for legacy phone-only accounts.
+  if (user.emailVerified && !user.phoneVerified) return null;
   const destination = normalizePhone(user.phone, '+242');
   return destination ? { user, destination } : null;
 }

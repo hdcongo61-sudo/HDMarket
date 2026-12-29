@@ -52,7 +52,7 @@ const strengthLabelOf = (score) => {
 export default function Register() {
   const { user, login } = useContext(AuthContext);
   const { showToast } = useToast();
-  const { language, runtime, getRuntimeValue } = useAppSettings();
+  const { language, runtime } = useAppSettings();
   const { country: selectedCountry, countries: availableCountries, changeCountry } = useCountry();
   const nav = useNavigate();
   const location = useLocation();
@@ -62,11 +62,6 @@ export default function Register() {
     .toLowerCase()
     .startsWith('fr');
   const authAvailability = useMemo(() => resolveAuthProviderAvailability(runtime), [runtime]);
-  // Admin-configurable in /admin/system-settings: lets HDMarket create
-  // accounts without SMS OTP proof when the provider is down or too costly.
-  const smsVerificationRequired = ['true', '1', 'yes', 'on'].includes(
-    String(getRuntimeValue('registration_sms_verification_required', true)).trim().toLowerCase()
-  );
   const hasProviderRegistration = authAvailability.google.registration || authAvailability.apple.registration;
   const hasRegistration = authAvailability.email.registration || hasProviderRegistration;
 
@@ -85,20 +80,20 @@ export default function Register() {
     country: isFrench ? 'Pays' : 'Country',
     phone: isFrench ? 'Téléphone' : 'Phone',
     phonePlaceholder: isFrench ? '060000000' : '060000000',
-    verificationTitle: isFrench ? 'Vérification du téléphone' : 'Phone verification',
-    verificationPlaceholder: isFrench ? 'Entrez le code reçu par SMS' : 'Enter the code you received by SMS',
-    sendCode: isFrench ? 'Recevoir le code SMS' : 'Send SMS code',
+    verificationTitle: isFrench ? 'Vérification de votre e-mail' : 'Email verification',
+    verificationPlaceholder: isFrench ? 'Entrez le code reçu par e-mail' : 'Enter the code you received by email',
+    sendCode: isFrench ? 'Recevoir le code par e-mail' : 'Send email code',
     sendingCode: isFrench ? 'Envoi...' : 'Sending...',
     resendCode: isFrench ? 'Renvoyer' : 'Resend',
     verifyCode: isFrench ? 'Vérifier le code' : 'Verify code',
     verifyingCode: isFrench ? 'Vérification...' : 'Verifying...',
     codeSentMessage: isFrench
-      ? 'Code envoyé par SMS. Vérifiez vos messages.'
-      : 'Code sent by SMS. CheckIcon your messages.',
-    phoneVerifiedMessage: isFrench ? 'Numéro de téléphone vérifié.' : 'Phone number verified.',
-    phoneNotVerifiedError: isFrench
-      ? 'Veuillez vérifier votre numéro de téléphone avant de continuer.'
-      : 'Please verify your phone number before continuing.',
+      ? 'Code envoyé par e-mail. Vérifiez votre boîte de réception et les indésirables.'
+      : 'Code sent by email. Check your inbox and spam folder.',
+    emailVerifiedMessage: isFrench ? 'Adresse e-mail vérifiée.' : 'Email address verified.',
+    emailNotVerifiedError: isFrench
+      ? 'Veuillez vérifier votre adresse e-mail avant de continuer.'
+      : 'Please verify your email address before continuing.',
     continueStep2: isFrench ? 'Continuer' : 'Continue',
     password: isFrench ? 'Mot de passe' : 'Password',
     passwordPlaceholder: isFrench ? 'Mot de passe' : 'Password',
@@ -134,8 +129,8 @@ export default function Register() {
     googleConnected: isFrench ? 'Compte Google vérifié' : 'Google account verified',
     appleConnected: isFrench ? 'Compte Apple vérifié' : 'Apple account verified',
     nextStepError: isFrench
-      ? 'Renseignez votre prénom, nom et téléphone vérifié pour continuer.'
-      : 'Enter your first name, last name and a verified phone to continue.',
+      ? 'Renseignez votre prénom, nom, téléphone et vérifiez votre e-mail pour continuer.'
+      : 'Enter your first name, last name, phone and verify your email to continue.',
     cityGenderRequired: isFrench
       ? 'Veuillez sélectionner votre ville et votre genre.'
       : 'Please select your city and gender.',
@@ -185,7 +180,9 @@ export default function Register() {
   const [codeSending, setCodeSending] = useState(false);
   const [codeVerifying, setCodeVerifying] = useState(false);
   const [proof, setProof] = useState(null);
-  const phoneVerified = Boolean(proof && proof.phone === form.phone &&
+  const normalizedEmail = form.email.trim().toLowerCase();
+  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail);
+  const emailVerified = Boolean(proof && proof.email === normalizedEmail &&
     proof.country === (selectedCountry?.id || selectedCountry?._id));
   const [codeMessage, setCodeMessage] = useState('');
   const [codeError, setCodeError] = useState('');
@@ -198,7 +195,7 @@ export default function Register() {
     setForm((previous) => ({ ...previous, country: selectedCountry.name }));
   }, [selectedCountry?.name]);
 
-  // Ignore responses for an earlier phone/country, including after navigation.
+  // Ignore responses for an earlier email/country, including after navigation.
   const otpAttempt = useRef(0);
   useEffect(() => {
     setProof(null);
@@ -211,7 +208,7 @@ export default function Register() {
     setCodeVerifying(false);
     lastOtpAttemptRef.current = '';
     return () => { otpAttempt.current += 1; };
-  }, [form.phone, selectedCountry?.id, selectedCountry?._id]);
+  }, [normalizedEmail, selectedCountry?.id, selectedCountry?._id]);
 
   useEffect(() => {
     storage.get(REFERRAL_CODE_STORAGE_KEY).then((value) => {
@@ -225,6 +222,7 @@ export default function Register() {
   const nameRef = useRef(null);
   const lastNameRef = useRef(null);
   const phoneRef = useRef(null);
+  const emailRef = useRef(null);
   const passwordRef = useRef(null);
   const confirmRef = useRef(null);
   const slowNetworkTimerRef = useRef(null);
@@ -273,17 +271,16 @@ export default function Register() {
     Fort: isFrench ? 'Fort' : 'Strong'
   }[passwordStrength.label] || passwordStrength.label;
 
-  // Provider (Google/Apple) sign-up already proves identity via the OAuth
-  // token, so phone OTP is only mandatory on the password path — and only
-  // when the admin hasn't turned SMS verification off in system settings.
+  // Social signups authenticate through their provider. Password signups
+  // must prove ownership of the email, not of the contact phone number.
   const canGoToStep2 = Boolean(
-    form.firstName.trim() && form.lastName.trim() && form.phone.trim() && (providerAuth || !smsVerificationRequired || phoneVerified)
+    form.firstName.trim() && form.lastName.trim() && form.phone.trim() && (providerAuth || emailVerified)
   );
   const canSubmit = Boolean(
     form.firstName.trim() &&
       form.lastName.trim() &&
       form.phone.trim() &&
-      (providerAuth || !smsVerificationRequired || phoneVerified) &&
+      (providerAuth || emailVerified) &&
       (providerAuth ||
         (form.password &&
           form.confirmPassword &&
@@ -320,9 +317,9 @@ export default function Register() {
     };
   }, [successPayload]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const sendPhoneOtp = async () => {
-    if (!authAvailability.email.registration || !smsVerificationRequired || providerAuth) return;
-    if (!form.phone.trim() || codeSending || codeVerifying || resendIn > 0) return;
+  const sendEmailOtp = async () => {
+    if (!authAvailability.email.registration || providerAuth) return;
+    if (!validEmail || codeSending || codeVerifying || resendIn > 0) return;
     const attempt = otpAttempt.current;
     setCodeSending(true);
     setCodeError('');
@@ -332,7 +329,7 @@ export default function Register() {
       // silentGlobalError: this step already shows its own inline message
       // below — without it, a backend failure also raises the raw internal
       // error text as a global toast (e.g. leaking unconfigured env names).
-      await api.post('/auth/register/phone/send-code', { phone: form.phone, countryId: selectedCountry?.id || selectedCountry?._id }, { silentGlobalError: true });
+      await api.post('/auth/register/send-code', { email: normalizedEmail }, { silentGlobalError: true });
       if (attempt !== otpAttempt.current) return;
       setCodeSent(true);
       setVerificationCode('');
@@ -347,8 +344,8 @@ export default function Register() {
     }
   };
 
-  const verifyPhoneOtp = async () => {
-    if (verificationCode.length !== 6 || codeVerifying || phoneVerified) return;
+  const verifyEmailOtp = async () => {
+    if (verificationCode.length !== 6 || codeVerifying || emailVerified) return;
     if (lastOtpAttemptRef.current === verificationCode) return;
     const attempt = otpAttempt.current;
     lastOtpAttemptRef.current = verificationCode;
@@ -357,14 +354,14 @@ export default function Register() {
     setCodeMessage('');
     try {
       const { data } = await api.post(
-        '/auth/register/phone/verify-code',
-        { phone: form.phone, verificationCode, countryId: selectedCountry?.id || selectedCountry?._id },
+        '/auth/register/verify-code',
+        { email: normalizedEmail, verificationCode },
         { silentGlobalError: true }
       );
       if (attempt !== otpAttempt.current) return;
       if (!data?.registrationProof) throw new Error('Missing registration proof');
-      setProof({ token: data.registrationProof, phone: form.phone, country: selectedCountry?.id || selectedCountry?._id });
-      setCodeMessage(copy.phoneVerifiedMessage);
+      setProof({ token: data.registrationProof, email: normalizedEmail, country: selectedCountry?.id || selectedCountry?._id });
+      setCodeMessage(copy.emailVerifiedMessage);
     } catch (requestError) {
       if (attempt !== otpAttempt.current) return;
       setProof(null);
@@ -376,9 +373,9 @@ export default function Register() {
   };
 
   useEffect(() => {
-    if (!codeSent || phoneVerified || verificationCode.length !== 6) return;
-    verifyPhoneOtp();
-  }, [codeSent, phoneVerified, verificationCode]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!codeSent || emailVerified || verificationCode.length !== 6) return;
+    verifyEmailOtp();
+  }, [codeSent, emailVerified, verificationCode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const updateOtpDigit = (index, value) => {
     const input = String(value || '').replace(/\D/g, '');
@@ -536,15 +533,16 @@ export default function Register() {
         return;
       }
 
-      if (smsVerificationRequired && !phoneVerified) {
-        setFormError(copy.phoneNotVerifiedError);
+      if (!emailVerified) {
+        setFormError(copy.emailNotVerifiedError);
         return;
       }
 
       const payload = new FormData();
       payload.append('name', fullName);
+      payload.append('email', normalizedEmail);
       payload.append('password', form.password);
-      if (phoneVerified) payload.append('registrationProof', proof.token);
+      if (emailVerified) payload.append('registrationProof', proof.token);
       payload.append('phone', form.phone);
       payload.append('accountType', form.accountType || 'person');
       payload.append('country', form.country || 'République du Congo');
@@ -566,20 +564,17 @@ export default function Register() {
       const code = requestError?.response?.data?.code;
       if (code === 'PHONE_ALREADY_USED') {
         setStep(1);
-        setProof(null);
-        setCodeSent(false);
-        setVerificationCode('');
-        setCodeMessage('');
         setFormError(mapRegisterErrorMessage(requestError, isFrench));
         requestAnimationFrame(() => phoneRef.current?.focus());
-      } else if (code === 'PHONE_NOT_VERIFIED') {
+      } else if (code === 'EMAIL_NOT_VERIFIED' || code === 'EMAIL_ALREADY_USED') {
         setResendIn(0);
         setStep(1);
         setProof(null);
         setCodeSent(false);
         setVerificationCode('');
         setCodeMessage('');
-        setCodeError(isFrench ? 'Demandez un nouveau code SMS pour continuer.' : 'Request a new SMS code to continue.');
+        setCodeError(code === 'EMAIL_ALREADY_USED' ? mapRegisterErrorMessage(requestError, isFrench) : (isFrench ? 'Demandez un nouveau code par e-mail pour continuer.' : 'Request a new email code to continue.'));
+        requestAnimationFrame(() => emailRef.current?.focus());
       } else {
         setFormError(mapRegisterErrorMessage(requestError, isFrench));
       }
@@ -645,8 +640,8 @@ export default function Register() {
                   </h1>
                   <p className="mt-1.5 text-[14.5px] font-medium leading-[1.55] text-[#78716c] dark:text-neutral-400">
                     {step === 1
-                      ? (smsVerificationRequired
-                          ? (isFrench ? 'Nous vérifions votre numéro pour sécuriser vos commandes.' : 'We verify your number to protect your orders.')
+                      ? (!providerAuth
+                          ? (isFrench ? 'Nous vérifions votre adresse e-mail pour sécuriser votre compte.' : 'We verify your email to protect your account.')
                           : (isFrench ? 'Indiquez vos informations pour créer votre compte.' : 'Tell us about yourself to create your account.'))
                       : (isFrench ? 'Choisissez votre mot de passe pour terminer votre inscription.' : 'Choose your password to finish signing up.')}
                   </p>
@@ -724,35 +719,44 @@ export default function Register() {
                             <label htmlFor="register-phone" className={labelClass}>{copy.phone}</label>
                             <div className="flex h-14 items-center rounded-[14px] bg-white px-4 shadow-[inset_0_0_0_1px_#e7dfd5] focus-within:shadow-[inset_0_0_0_2px_#e85d00] dark:bg-neutral-900 dark:shadow-[inset_0_0_0_1px_#262626]">
                               <span className="mr-2.5 flex shrink-0 items-center gap-1.5 whitespace-nowrap border-r border-[#ece5db] pr-2.5 text-[14px] font-semibold text-[#57534e] dark:border-neutral-700 dark:text-neutral-300">{selectedCountry?.flagEmoji || '🇨🇬'} {selectedCountry?.phoneCode || '+242'}</span>
-                              <input id="register-phone" ref={phoneRef} type="tel" inputMode="tel" autoComplete="tel" className="hd-auth-autofill !h-full !min-h-0 flex-1 !rounded-none !border-0 !bg-transparent !p-0 !text-base !font-medium !shadow-none outline-none placeholder:!text-[#a8a29e] focus:!bg-transparent focus:!shadow-none dark:!bg-transparent dark:!text-white" placeholder="06 00 00 000" value={form.phone} onChange={(event) => { setForm((previous) => ({ ...previous, phone: event.target.value })); setProof(null); setCodeSent(false); setVerificationCode(''); setCodeError(''); setCodeMessage(''); }} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (canGoToStep2) goToStep2(); else if (!codeSent) sendPhoneOtp(); } }} required />
+                              <input id="register-phone" ref={phoneRef} type="tel" inputMode="tel" autoComplete="tel" className="hd-auth-autofill !h-full !min-h-0 flex-1 !rounded-none !border-0 !bg-transparent !p-0 !text-base !font-medium !shadow-none outline-none placeholder:!text-[#a8a29e] focus:!bg-transparent focus:!shadow-none dark:!bg-transparent dark:!text-white" placeholder="06 00 00 000" value={form.phone} onChange={(event) => setForm((previous) => ({ ...previous, phone: event.target.value }))} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (canGoToStep2) goToStep2(); else emailRef.current?.focus(); } }} required />
                             </div>
                           </div>
 
-                          {!providerAuth && smsVerificationRequired ? (
+                          {!providerAuth ? (
+                            <div className="space-y-[7px]">
+                              <label htmlFor="register-email" className={labelClass}>{isFrench ? 'Adresse e-mail' : 'Email address'}</label>
+                              <input id="register-email" ref={emailRef} type="email" inputMode="email" autoComplete="email" autoCapitalize="none" maxLength={254} className={fieldClass} placeholder="exemple@email.com" value={form.email}
+                                onChange={(event) => setForm(previous => ({ ...previous, email: event.target.value }))}
+                                onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (canGoToStep2) goToStep2(); else if (!codeSent) sendEmailOtp(); } }} required />
+                              <p className="text-xs text-stone-600 dark:text-neutral-400">{isFrench ? 'Votre code de confirmation sera envoyé à cette adresse.' : 'Your confirmation code will be sent to this address.'}</p>
+                            </div>
+                          ) : null}
+                          {!providerAuth ? (
                             <section className="rounded-2xl bg-white p-3.5 ring-1 ring-inset ring-[#e7dfd5] dark:bg-neutral-900 dark:ring-neutral-800">
                               <div className="flex items-center justify-between gap-3">
-                                <p className="text-sm font-bold text-[#141210] dark:text-white">Code SMS</p>
-                                {codeSent && !phoneVerified ? (
-                                  <button type="button" onClick={sendPhoneOtp} disabled={codeSending || resendIn > 0} className="min-h-11 text-right text-[12.5px] font-semibold text-[#a8a29e] transition enabled:text-[#b3480a] enabled:hover:text-[#e85d00] disabled:cursor-not-allowed">
+                                <p className="text-sm font-bold text-[#141210] dark:text-white">{copy.verificationTitle}</p>
+                                {codeSent && !emailVerified ? (
+                                  <button type="button" onClick={sendEmailOtp} disabled={codeSending || resendIn > 0} className="min-h-11 text-right text-[12.5px] font-semibold text-[#a8a29e] transition enabled:text-[#b3480a] enabled:hover:text-[#e85d00] disabled:cursor-not-allowed">
                                     {codeSending ? copy.sendingCode : resendIn > 0 ? `${copy.resendCode} dans ${resendIn} s` : copy.resendCode}
                                   </button>
                                 ) : null}
                               </div>
                               {!codeSent ? (
-                                <button type="button" onClick={sendPhoneOtp} disabled={codeSending || !form.phone.trim()} className="mt-2.5 flex min-h-[50px] w-full items-center justify-center rounded-[14px] bg-[#faf7f2] text-sm font-bold text-[#b3480a] ring-1 ring-inset ring-[#ece5db] transition hover:text-[#e85d00] disabled:cursor-not-allowed disabled:opacity-55 dark:bg-neutral-800 dark:ring-neutral-700">
+                                <button type="button" onClick={sendEmailOtp} disabled={codeSending || !validEmail} className="mt-2.5 flex min-h-[50px] w-full items-center justify-center rounded-[14px] bg-[#faf7f2] text-sm font-bold text-[#b3480a] ring-1 ring-inset ring-[#ece5db] transition hover:text-[#e85d00] disabled:cursor-not-allowed disabled:opacity-55 dark:bg-neutral-800 dark:ring-neutral-700">
                                   {codeSending ? <><ArrowPathIcon className="mr-2 animate-spin h-4 w-4" />{copy.sendingCode}</> : copy.sendCode}
                                 </button>
                               ) : (
                                 <div className="mt-2.5 grid grid-cols-6 gap-2" onPaste={handleOtpPaste}>
                                   {Array.from({ length: 6 }, (_, index) => (
-                                    <input key={index} ref={(node) => { otpRefs.current[index] = node; }} type="text" inputMode="numeric" autoComplete={index === 0 ? 'one-time-code' : 'off'} aria-label={`${isFrench ? 'Chiffre' : 'Digit'} ${index + 1}`} maxLength={index === 0 ? 6 : 1} value={verificationCode[index] || ''} onChange={(event) => updateOtpDigit(index, event.target.value)} onKeyDown={(event) => handleOtpKeyDown(index, event)} disabled={phoneVerified || codeVerifying} className="!h-[52px] !min-h-[52px] !w-full !rounded-xl !border-0 !bg-[#faf7f2] !p-0 !text-center !text-xl !font-extrabold !text-[#141210] !shadow-[inset_0_0_0_1px_#ece5db] outline-none focus:!shadow-[inset_0_0_0_2px_#e85d00] disabled:opacity-70 dark:!bg-neutral-800 dark:!text-white dark:!shadow-[inset_0_0_0_1px_#404040]" />
+                                    <input key={index} ref={(node) => { otpRefs.current[index] = node; }} type="text" inputMode="numeric" autoComplete={index === 0 ? 'one-time-code' : 'off'} aria-label={`${isFrench ? 'Chiffre' : 'Digit'} ${index + 1}`} maxLength={index === 0 ? 6 : 1} value={verificationCode[index] || ''} onChange={(event) => updateOtpDigit(index, event.target.value)} onKeyDown={(event) => handleOtpKeyDown(index, event)} disabled={emailVerified || codeVerifying} className="!h-[52px] !min-h-[52px] !w-full !rounded-xl !border-0 !bg-[#faf7f2] !p-0 !text-center !text-xl !font-extrabold !text-[#141210] !shadow-[inset_0_0_0_1px_#ece5db] outline-none focus:!shadow-[inset_0_0_0_2px_#e85d00] disabled:opacity-70 dark:!bg-neutral-800 dark:!text-white dark:!shadow-[inset_0_0_0_1px_#404040]" />
                                   ))}
                                 </div>
                               )}
                               {codeVerifying ? <p className="mt-2.5 flex items-center gap-1.5 text-[12.5px] font-medium text-[#78716c]"><ArrowPathIcon className="animate-spin h-3.5 w-3.5" />{copy.verifyingCode}</p> : null}
-                              {phoneVerified ? <p className="mt-2.5 flex items-center gap-1.5 text-[12.5px] font-semibold text-[#15803d]"><CheckCircleIcon className="h-3.5 w-3.5" />{isFrench ? 'Numéro vérifié' : 'Number verified'}</p> : null}
+                              {emailVerified ? <p className="mt-2.5 flex items-center gap-1.5 text-[12.5px] font-semibold text-[#15803d]"><CheckCircleIcon className="h-3.5 w-3.5" />{isFrench ? 'E-mail vérifié' : 'Email verified'}</p> : null}
                               {codeError ? <p role="alert" className="mt-2.5 text-[12.5px] font-medium text-[#b91c1c]">{codeError}</p> : null}
-                              {codeMessage && !phoneVerified ? <p className="mt-2.5 text-[12.5px] font-medium text-[#78716c]">{codeMessage}</p> : null}
+                              {codeMessage && !emailVerified ? <p className="mt-2.5 text-[12.5px] font-medium text-[#78716c]">{codeMessage}</p> : null}
                             </section>
                           ) : null}
                         </>

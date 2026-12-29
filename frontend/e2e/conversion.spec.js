@@ -103,11 +103,18 @@ test('checkout recovers delivery details after reload and does not allow unknown
   await expect(page.getByRole('button', { name: /Total à confirmer/ }).last()).toBeDisabled();
 });
 
-test('registration reaches submission without address or gender fields', async ({ page }) => {
+test('registration reaches submission after email verification without address or gender fields', async ({ page }) => {
+  await page.route('**/api/auth/register/send-code', route => route.fulfill({ json: { message: 'Code envoyé' } }));
+  await page.route('**/api/auth/register/verify-code', route => route.fulfill({ json: { registrationProof: 'a'.repeat(64) } }));
   await page.goto(`${path}?screen=register`, { waitUntil: 'domcontentloaded' });
   await page.getByLabel('Prénom', { exact: true }).fill('Test');
   await page.getByLabel('Nom', { exact: true }).fill('Buyer');
   await page.getByLabel('Téléphone', { exact: true }).fill('060000001');
+  await page.getByLabel('Adresse e-mail', { exact: true }).fill('buyer@example.com');
+  await expect(page.getByRole('button', { name: 'Continuer', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Recevoir le code par e-mail' }).click();
+  await page.getByLabel('Chiffre 1', { exact: true }).fill('123456');
+  await expect(page.getByText('E-mail vérifié', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Continuer', exact: true }).click();
   await page.getByPlaceholder('Mot de passe', { exact: true }).fill('TestPassword9');
   await page.getByPlaceholder('Confirmer le mot de passe', { exact: true }).fill('TestPassword9');

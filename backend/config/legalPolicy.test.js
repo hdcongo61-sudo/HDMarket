@@ -10,7 +10,7 @@ describe('current legal acknowledgement', () => {
     expect(LEGAL_JURISDICTION).toBe(FRONTEND_JURISDICTION);
   });
   it.each(['register', 'googleProviderRegister', 'appleProviderRegister'])('rejects missing or obsolete acknowledgements for %s', name => {
-    const profile = { name: 'Test Buyer', phone: '+242060000001', acceptedLegalTerms: true, ...(name === 'register' ? { password: 'GoodPassword9' } : { idToken: 'x'.repeat(120) }) };
+    const profile = { name: 'Test Buyer', phone: '+242060000001', acceptedLegalTerms: true, ...(name === 'register' ? { password: 'GoodPassword9', email: 'test@example.com', registrationProof: 'a'.repeat(64) } : { idToken: 'x'.repeat(120) }) };
     expect(schemas[name].validate({ ...profile, legalVersion: LEGAL_VERSION }).error).toBeUndefined();
     expect(schemas[name].validate(profile).error).toBeDefined();
     expect(schemas[name].validate({ ...profile, legalVersion: '2026-07-18' }).error).toBeDefined();

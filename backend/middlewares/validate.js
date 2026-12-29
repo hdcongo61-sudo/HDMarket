@@ -178,15 +178,14 @@ const authCountry = {
 export const schemas = {
   register: Joi.object({
     name: Joi.string().min(2).max(60).required(),
-    // Phone-first registration: email is optional, added later from the profile.
-    email: Joi.string().email().allow('', null),
+    email: Joi.string().trim().lowercase().email().max(254).required(),
     ...authCountry,
     password: Joi.string().min(8).max(72, 'utf8').pattern(/[A-Z]/).pattern(/[0-9]/).required().messages({
       'string.pattern.base': 'Ajoutez une majuscule et un chiffre au mot de passe.',
       'string.max': 'Le mot de passe ne doit pas dépasser 72 octets.'
     }),
     phone: Joi.string().min(5).max(30).required(),
-    registrationProof: Joi.string().hex().length(64),
+    registrationProof: Joi.string().hex().length(64).required(),
     role: Joi.string().valid('user'),
     accountType: Joi.string().valid('person').default('person'),
     address: Joi.string().min(4).max(200).allow('', null).optional(),
@@ -206,9 +205,12 @@ export const schemas = {
     referralCode: Joi.string().trim().max(20).allow('', null)
   }),
   registerSendCode: Joi.object({
-    email: Joi.string().email(),
-    phone: Joi.string().min(5).max(30)
-  }).or('email', 'phone'),
+    email: Joi.string().trim().lowercase().email().max(254).required()
+  }),
+  registerVerifyCode: Joi.object({
+    email: Joi.string().trim().lowercase().email().max(254).required(),
+    verificationCode: Joi.string().pattern(/^\d{6}$/).required()
+  }),
   registerPhoneSendCode: Joi.object({
     ...authCountry,
     phone: Joi.string().min(5).max(30).required()

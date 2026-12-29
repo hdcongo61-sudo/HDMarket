@@ -9,7 +9,7 @@ const escapeRegex = (value = '') => String(value || '').replace(/[.*+?^${}()|[\]
 const userSchema = new mongoose.Schema(
   {
     name: { type: String, required: true },
-    // Optional: phone-first registration collects no email. Never store ''
+    // Existing phone-only accounts may have no email. Never store ''
     // — always null when absent (see pre-validate hook below) so the
     // partial unique index only enforces uniqueness among real addresses.
     email: { type: String, default: null, lowercase: true },

@@ -51,6 +51,12 @@ export const sendVerificationCode = async (email, type = 'registration') => {
     { used: true }
   );
 
+  // A resend invalidates previously issued registration proofs for this email.
+  if (type === 'registration') await VerificationCode.updateMany(
+    { email: normalizedEmail, type, registrationProofHash: { $exists: true } },
+    { $unset: { registrationProofHash: 1 } }
+  );
+
   // Generate new code
   const code = generateCode();
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
@@ -124,13 +130,25 @@ export const checkVerificationCode = async (email, code, type = 'registration') 
   }
 
   // Only one concurrent request may consume a code.
+  const registrationProof = type === 'registration' ? crypto.randomBytes(32).toString('hex') : null;
   const consumed = await VerificationCode.updateOne(
     { _id: verification._id, used: false, expiresAt: { $gt: new Date() }, attempts: { $lt: maxAttempts } },
-    { used: true }
+    { $set: { used: true, usedAt: new Date(), ...(registrationProof && { registrationProofHash: hashRegistrationProof(registrationProof) }) } }
   );
   if (!consumed.modifiedCount) return { status: 'rejected', message: 'Code de vérification invalide ou expiré.' };
 
-  return { status: 'approved', message: 'Code vérifié avec succès.' };
+  return { status: 'approved', message: 'Code vérifié avec succès.', ...(registrationProof && { registrationProof }) };
+};
+
+const hashRegistrationProof = value => crypto.createHash('sha256').update(value).digest('hex');
+
+export const consumeEmailRegistrationProof = async (email, proof) => {
+  if (typeof proof !== 'string' || !/^[a-f0-9]{64}$/i.test(proof) || !email) return false;
+  const result = await VerificationCode.updateOne({
+    email: String(email).trim().toLowerCase(), type: 'registration', used: true,
+    registrationProofHash: hashRegistrationProof(proof), expiresAt: { $gt: new Date() }
+  }, { $unset: { registrationProofHash: 1 } });
+  return result.modifiedCount === 1;
 };
 
 // Keep phone normalization utilities for backward compatibility

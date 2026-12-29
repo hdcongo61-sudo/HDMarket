@@ -93,3 +93,13 @@ it('keeps missing, ambiguous and rejected recovery attempts private', async () =
   expect(await submit({ ...input, ...resetFields }, true)).toEqual(invalid);
   expect(invalid.status).toBe(400);
 });
+
+it('does not use an unverified phone for recovery of an email-verified account', async () => {
+  const input = { phone: '060000001' };
+  accounts.push({ phone: '+242060000001', emailVerified: true, phoneVerified: false, save: vi.fn() });
+  expect((await submit(input)).status).toBe(200);
+  expect(sendPhoneVerificationCode).not.toHaveBeenCalled();
+  expect((await submit({ ...input, ...resetFields }, true)).status).toBe(400);
+  expect(checkPhoneVerificationCode).not.toHaveBeenCalled();
+  expect(accounts[0].save).not.toHaveBeenCalled();
+});

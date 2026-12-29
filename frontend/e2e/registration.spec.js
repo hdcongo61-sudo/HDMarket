@@ -1,14 +1,14 @@
 import { test, expect } from '@playwright/test';
 
-test('phone signup ignores an obsolete SMS response and lets the user correct a duplicate phone', async ({ page }) => {
+test('email signup ignores an obsolete email response and lets the user correct a duplicate phone', async ({ page }) => {
   let releaseFirst;
   const firstSend = new Promise(resolve => { releaseFirst = resolve; });
   let sends = 0;
   let submitted;
   await page.route('**/api/**', async route => {
     const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/register/phone/send-code') && ++sends === 1) await firstSend;
-    if (path.endsWith('/register/phone/verify-code')) {
+    if (path.endsWith('/register/send-code') && ++sends === 1) await firstSend;
+    if (path.endsWith('/register/verify-code')) {
       return route.fulfill({ json: { registrationProof: 'a'.repeat(64) } });
     }
     if (path.endsWith('/auth/register')) {
@@ -27,12 +27,14 @@ test('phone signup ignores an obsolete SMS response and lets the user correct a 
   await page.locator('#register-first-name').fill('Test');
   await page.locator('#register-last-name').fill('Inscription');
   const phone = page.locator('#register-phone');
-  await phone.fill('060000001');
-  const send = page.getByRole('button', { name: "Recevoir le code SMS" });
+  await phone.fill('060000002');
+  const email = page.locator('#register-email');
+  await email.fill('first@example.com');
+  const send = page.getByRole('button', { name: "Recevoir le code par e-mail" });
   await send.click();
   await expect.poll(() => sends).toBe(1);
-  await phone.fill('060000002');
-  const completed = page.waitForResponse(r => r.url().includes('/phone/send-code'));
+  await email.fill('second@example.com');
+  const completed = page.waitForResponse(r => r.url().includes('/register/send-code'));
   releaseFirst();
   await completed;
   await send.click();
@@ -45,5 +47,6 @@ test('phone signup ignores an obsolete SMS response and lets the user correct a 
   await expect(phone).toBeVisible();
   await expect(page.getByRole('alert').filter({ hasText: 'numéro de téléphone' }).first()).toBeVisible();
   expect(submitted).toContain('060000002');
-  expect(submitted).not.toContain('name="email"');
+  expect(submitted).toContain('second@example.com');
+  expect(submitted).toContain('name="registrationProof"');
 });

@@ -34,7 +34,7 @@ const settings = {
   cities: [{ _id: 'dddddddddddddddddddddddd', name: 'Brazzaville' }],
   communes: [{ _id: 'eeeeeeeeeeeeeeeeeeeeeeee', cityId: 'dddddddddddddddddddddddd', name: 'Poto-Poto' }],
   t: (_key, fallback) => fallback,
-  getRuntimeValue: (key, fallback) => key in flags ? flags[key] : key === 'registration_sms_verification_required' ? false : fallback,
+  getRuntimeValue: (key, fallback) => key in flags ? flags[key] : fallback,
   isFeatureEnabled: (key, { defaultValue = true } = {}) => flags[key] ?? defaultValue,
   formatPrice: (value) => String(value), app: {}
 };

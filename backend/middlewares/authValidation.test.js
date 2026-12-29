@@ -15,7 +15,7 @@ const phone = '242060000000';
 const countryId = 'a'.repeat(24);
 const account = {
   name: 'Test User', phone, countryId, acceptedLegalTerms: true,
-  legalVersion: LEGAL_VERSION, password: 'Example123'
+  legalVersion: LEGAL_VERSION, password: 'Example123', email: 'test@example.com', registrationProof: 'a'.repeat(64)
 };
 const options = { stripUnknown: true };
 
@@ -28,10 +28,16 @@ describe('Public account validation', () => {
   });
   it('keeps country and proof while stripping client verification flags', () => {
     const registrationProof = 'b'.repeat(64);
-    const result = schemas.register.validate({ ...account, registrationProof, phoneVerified: true }, options);
+    const result = schemas.register.validate({ ...account, registrationProof, phoneVerified: true, emailVerified: true }, options);
     expect(result.error).toBeUndefined();
     expect(result.value).toMatchObject({ countryId, registrationProof });
     expect(result.value.phoneVerified).toBeUndefined();
+    expect(result.value.emailVerified).toBeUndefined();
+  });
+  it('requires email and a proof for password registration', () => {
+    expect(schemas.register.validate({ ...account, email: undefined }, options).error).toBeDefined();
+    expect(schemas.register.validate({ ...account, registrationProof: undefined }, options).error).toBeDefined();
+    expect(schemas.registerVerifyCode.validate({ email: account.email, verificationCode: '123456' }).error).toBeUndefined();
   });
   it.each([true, false, undefined])('honors login persistence %s', rememberMe => {
     const result = schemas.login.validate({ phone, countryId, password: 'legacy', rememberMe }, options);

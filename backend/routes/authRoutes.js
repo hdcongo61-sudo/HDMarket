@@ -10,6 +10,7 @@ import {
   googleProviderRegistrationProfile,
   appleProviderRegistrationProfile,
   sendRegisterCode,
+  verifyRegisterEmailCode,
   sendRegisterPhoneCode,
   verifyRegisterPhoneCode,
   sendPasswordResetCode,
@@ -47,6 +48,7 @@ const router = express.Router();
 
 router.post('/register', authLimiter, requireAuthProvider('auth_email_registration_enabled', 'La création de compte'), upload.single('shopLogo'), validate(schemas.register), register);
 router.post('/register/send-code', authLimiter, requireAuthProvider('auth_email_registration_enabled', 'La création de compte'), validate(schemas.registerSendCode), sendRegisterCode);
+router.post('/register/verify-code', authLimiter, requireAuthProvider('auth_email_registration_enabled', 'La création de compte'), validate(schemas.registerVerifyCode), verifyRegisterEmailCode);
 router.post('/register/phone/send-code', authLimiter, requireAuthProvider('auth_email_registration_enabled', 'La création de compte'), validate(schemas.registerPhoneSendCode), sendRegisterPhoneCode);
 router.post('/register/phone/verify-code', authLimiter, requireAuthProvider('auth_email_registration_enabled', 'La création de compte'), validate(schemas.registerPhoneVerifyCode), verifyRegisterPhoneCode);
 router.post('/login', authLimiter, requireAuthProvider('auth_email_login_enabled', 'La connexion par mot de passe'), validate(schemas.login), login);

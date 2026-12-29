@@ -18,6 +18,9 @@ export const mapRegisterErrorMessage = (error, isFrench = true) => {
   if (code === 'ACCOUNT_EXISTS') {
     return isFrench ? 'Un compte existe déjà. Utilisez la page de connexion.' : 'An account already exists. Please sign in.';
   }
+  if (code === 'REGISTRATION_EMAIL_REQUIRED') {
+    return isFrench ? 'Actualisez HDMarket pour confirmer votre compte par e-mail.' : 'Refresh HDMarket to confirm your account by email.';
+  }
   if (status === 409) {
     return isFrench ? 'Impossible de terminer cette demande. Veuillez réessayer.' : 'This request could not be completed. Please try again.';
   }
