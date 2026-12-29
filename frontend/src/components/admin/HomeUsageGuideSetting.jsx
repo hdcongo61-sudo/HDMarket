@@ -1,0 +1,99 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { BookOpenIcon, ArrowTopRightOnSquareIcon } from '@heroicons/react/24/outline';
+import { useCountry } from '../../context/CountryContext';
+import { useToast } from '../../context/ToastContext';
+import api, { clearCache } from '../../services/api';
+import { emitSettingsRefresh } from '../../utils/settingsRefresh';
+
+const KEY = 'show_home_usage_guide';
+const focus = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2';
+
+function CountryGuideSetting({ countryId, countryName }) {
+  const { showToast } = useToast();
+  const [visible, setVisible] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    api.get('/admin/config/runtime', {
+      params: { countryId, category: 'ui' },
+      skipCache: true,
+      silentGlobalError: true,
+      headers: { 'x-skip-cache': '1' }
+    }).then(({ data }) => {
+      if (!active) return;
+      const entry = data?.items?.find(item => item.key === KEY);
+      // An unavailable endpoint must not be mistaken for an enabled switch.
+      setVisible(typeof entry?.value === 'boolean' ? entry.value : null);
+    }).catch(() => {
+      if (active) setVisible(null);
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [countryId, retry]);
+
+  const toggle = useCallback(async () => {
+    if (visible === null || loading || saving) return;
+    setSaving(true);
+    try {
+      const { data } = await api.patch(`/admin/config/runtime/${KEY}`, {
+        value: !visible,
+        countryId
+      }, { silentGlobalError: true });
+      const updated = data?.item?.value;
+      if (typeof updated !== 'boolean') throw new Error('Réponse invalide.');
+      setVisible(updated);
+      try { await clearCache('/settings'); } catch { /* Server already saved; refresh remains useful. */ }
+      emitSettingsRefresh();
+      showToast(updated ? 'Le guide est visible sur l’accueil.' : 'Le guide est masqué de l’accueil.', { variant: 'success' });
+    } catch (error) {
+      showToast(error.response?.data?.message || 'Impossible de modifier le guide d’accueil.', { variant: 'error' });
+    } finally {
+      setSaving(false);
+    }
+  }, [visible, loading, saving, countryId, showToast]);
+
+  return (
+    <section className="mb-5 rounded-2xl border border-orange-100 bg-[#fff8ef] p-4" aria-labelledby="home-guide-setting-title">
+      <div className="flex min-w-0 items-start gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-orange-100 text-orange-800"><BookOpenIcon aria-hidden="true" className="h-5 w-5" /></span>
+        <div className="min-w-0 flex-1">
+          <h3 id="home-guide-setting-title" className="text-sm font-black text-gray-900">Guide d’utilisation sur l’accueil</h3>
+          <p id="home-guide-setting-description" className="mt-1 text-xs leading-5 text-gray-600">Affiche le lien « Comment ça marche ? » sur mobile et desktop pour {countryName}. La page et ses vidéos restent accessibles par lien direct et depuis les autres pages lorsque le raccourci est masqué.</p>
+          <p role="status" className={`mt-2 text-xs font-bold ${visible === true ? 'text-emerald-800' : 'text-gray-600'}`}>
+            {loading ? 'Chargement du réglage…' : saving ? 'Enregistrement…' : visible === null ? 'Réglage indisponible' : visible ? 'Visible sur l’accueil' : 'Masqué de l’accueil'}
+          </p>
+        </div>
+        <button type="button" role="switch" aria-labelledby="home-guide-setting-title" aria-describedby="home-guide-setting-description"
+          aria-checked={visible === true} disabled={loading || saving || visible === null}
+          onClick={toggle} data-testid="admin-home-guide-switch"
+          className={`inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl px-1 disabled:cursor-not-allowed disabled:opacity-60 ${focus}`}>
+          <span aria-hidden="true" className={`inline-flex h-7 w-12 shrink-0 items-center rounded-full p-1 ${visible === true ? 'bg-emerald-600' : 'bg-gray-300'}`}>
+            <span className={`h-5 w-5 rounded-full bg-white shadow motion-safe:transition-transform ${visible === true ? 'translate-x-5' : ''}`} />
+          </span>
+        </button>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Link to="/guide" className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-bold text-orange-900 ${focus}`}>Voir le guide <ArrowTopRightOnSquareIcon aria-hidden="true" className="h-4 w-4" /></Link>
+        {!loading && visible === null && <button type="button" className={`inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-bold text-orange-900 ${focus}`} onClick={() => setRetry(value => value + 1)}>Réessayer</button>}
+      </div>
+    </section>
+  );
+}
+
+export default function HomeUsageGuideSetting() {
+  const { country, loading } = useCountry();
+  const countryId = String(country?.id || country?._id || '');
+  if (loading || !countryId) return (
+    <div className="mb-5 rounded-2xl border border-gray-200 bg-gray-50 p-4">
+      <h3 className="text-sm font-black text-gray-900">Guide d’utilisation sur l’accueil</h3>
+      <p className="mt-1 text-xs text-gray-600">{loading ? 'Chargement du pays actif…' : 'Sélectionnez un pays pour modifier ce réglage.'}</p>
+    </div>
+  );
+  return <CountryGuideSetting key={countryId} countryId={countryId} countryName={country?.name || 'le pays actif'} />;
+}

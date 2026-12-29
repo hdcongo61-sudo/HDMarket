@@ -100,3 +100,17 @@ describe('HDMarket Videos runtime settings', () => {
     expect(validateSettingValue('product_video_preload_count', 2)).toMatchObject({ ok: true, value: 2 });
   });
 });
+
+
+describe('home usage guide runtime setting', () => {
+  it('is public, defaults to visible and validates both switch values', () => {
+    expect(getRuntimeSettingMetadata('show_home_usage_guide')).toMatchObject({
+      category: 'ui',
+      valueType: 'boolean',
+      defaultValue: true,
+      isPublic: true
+    });
+    expect(validateSettingValue('show_home_usage_guide', false)).toMatchObject({ ok: true, value: false });
+    expect(validateSettingValue('show_home_usage_guide', true)).toMatchObject({ ok: true, value: true });
+  });
+});

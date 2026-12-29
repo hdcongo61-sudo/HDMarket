@@ -524,6 +524,11 @@ self.addEventListener('fetch', (event) => {
   if (isDevHost()) return;
   if (DEV_BYPASS_PATHS.some((pattern) => pattern.test(url.pathname))) return;
 
+  // Let the browser handle tutorial video byte ranges. The generic static
+  // cache cannot store a 206 response, and returning the offline index.html
+  // for a partial MP4 would break playback on iOS/PWA.
+  if (url.origin === self.location.origin && url.pathname.startsWith('/guides/') && /\.mp4$/i.test(url.pathname)) return;
+
   if (isCloudinaryVideoRequest(request)) {
     event.respondWith(handleMediaRequest(request, event));
     return;

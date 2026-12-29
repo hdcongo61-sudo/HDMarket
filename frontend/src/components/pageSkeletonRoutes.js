@@ -39,7 +39,7 @@ const layouts = {
   tasks: '/admin/task-center /admin/founder-tools /admin/boost-management',
   table: '/admin/orders /admin/quotations /admin/delivery-requests /admin/parcel-requests /admin/buy-for-me /admin/complaints /admin/tags /admin/global-notifications /admin/notification-campaigns /admin/onboarding-sequences /admin/social-commerce /admin/feedback /admin/chat-templates /admin/countries /admin/promo-codes /seller/promo-codes /seller/disputes /seller/social-commerce /reclamations /buy-for-me/lists',
   promo: '/plans /avantages /benefits /referrals /r/:code',
-  guide: '/help /installer-application /settings/categories/guide /a-propos /about',
+  guide: '/guide /help /installer-application /settings/categories/guide /a-propos /about',
   document: '/conditions-utilisation /conditions-vente /confidentialite /mentions-legales /retours-remboursements /cookies /accessibilite'
 };
 

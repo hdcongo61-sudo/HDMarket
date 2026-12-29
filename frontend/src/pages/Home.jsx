@@ -3,6 +3,7 @@ import useCatalogCacheScope from '../hooks/useCatalogCacheScope';
 import { getProductCardPricing } from '../utils/productPricing';
 import ProductMasonryGrid from '../components/ProductMasonryGrid';
 import OnlineExclusiveShelf from '../components/OnlineExclusiveShelf';
+import HomeUsageGuideLink from '../components/HomeUsageGuideLink';
 import usePhotoFrame from '../hooks/usePhotoFrame';
 import { getProductCardImageUrl, getProductCardSrcSet } from '../utils/productImageUrl';
 import { discoverProducts } from '../utils/storeDiscovery';
@@ -508,6 +509,8 @@ const showFullPaymentHomeBanner = fullPaymentFreeDeliveryEnabled && normalizeSet
   true
 );
 const sellingEnabled = normalizeSettingBoolean(getRuntimeValue('enable_selling', true), true);
+// A server-confirmed public value prevents the link flashing back on while settings load.
+const showHomeUsageGuide = getRuntimeValue('show_home_usage_guide', false) === true;
 const commerceCallout = sellingEnabled
   ? t('home.buyOrSellPrefix', 'Achetez ou vendez sur HDMarket —')
   : t('home.buyOnlyPrefix', 'Achetez sur HDMarket —');
@@ -1697,6 +1700,8 @@ const loadDiscountProducts = async () => {
           })}
         </nav>
 
+        {showHomeUsageGuide && <HomeUsageGuideLink />}
+
         <OnlineExclusiveShelf products={onlineExclusiveProducts} className="order-[-27]" />
 
         {/* All Products Grid */}
@@ -2843,9 +2848,10 @@ const loadDiscountProducts = async () => {
 
     return (
       <div className="max-w-[1440px] mx-auto px-6 lg:px-8 pt-6 space-y-7">
-        <div className="flex items-center justify-between gap-4 border-b border-neutral-200 pb-4 dark:border-neutral-800">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4 dark:border-neutral-800">
           <p className="text-sm font-medium text-neutral-600 dark:text-neutral-300">Votre prochaine trouvaille commence ici.</p>
-          <div className="flex items-center gap-5 text-sm font-semibold">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-semibold">
+            {showHomeUsageGuide && <HomeUsageGuideLink compact />}
             <Link to="/top-new" className="hover:text-orange-600">Nouveautés</Link>
             <Link to="/shops/verified" className="hover:text-orange-600">Boutiques vérifiées</Link>
             {sellingEnabled && <Link to="/seller/products" className="text-orange-700 dark:text-orange-300">Vendre sur HDMarket ↗</Link>}

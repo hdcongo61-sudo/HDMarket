@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { ArrowUpRightIcon, EnvelopeIcon, MapPinIcon, PhoneIcon, ShieldCheckIcon, SpeakerWaveIcon } from '@heroicons/react/24/outline';
 import { useNetworks } from '../hooks/useNetworks';
 import useAppBrandLogo from '../hooks/useAppBrandLogo';
@@ -33,7 +33,9 @@ const normalizeExternalUrl = (value = '') => {
 export default function Footer() {
   const { buyForMeEnabled, parcelDeliveryEnabled } = useServiceAvailability();
   const year = new Date().getFullYear();
-  const { t, app, isFeatureEnabled } = useAppSettings();
+  const { t, app, isFeatureEnabled, getRuntimeValue } = useAppSettings();
+  const { pathname } = useLocation();
+  const showGuideLink = pathname !== '/' || getRuntimeValue('show_home_usage_guide', false) === true;
   const productVideosEnabled = isFeatureEnabled('product_videos', { defaultValue: false });
   const appInformation = app?.information || {};
   const appName = String(appInformation.appName || 'HDMarket');
@@ -63,6 +65,7 @@ export default function Footer() {
   const exploreLinks = [
     { to: '/', label: t('nav.home', 'Accueil') },
     { to: '/products', label: t('nav.products', 'Produits') },
+    ...(showGuideLink ? [{ to: '/guide', label: t('guide.homeTitle', 'Comment ça marche ?') }] : []),
     { to: '/discover', label: t('nav.discover', 'Découvrir') },
     ...(productVideosEnabled ? [{ to: '/videos', label: t('nav.videos', 'Vidéos') }] : []),
     { to: '/shops/verified', label: t('nav.verifiedShops', 'Boutiques vérifiées') },

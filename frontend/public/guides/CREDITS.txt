@@ -1,0 +1,4 @@
+Voix synthétique française : Piper, modèle fr_FR-siwis-medium.
+Dataset SIWIS : CC BY 4.0 (https://datashare.is.ed.ac.uk/handle/10283/2353).
+Modèle : https://huggingface.co/rhasspy/piper-voices/tree/main/fr/fr_FR/siwis/medium
+Narrations originales créées pour la campagne HDMarket. Aucun ajout musical.

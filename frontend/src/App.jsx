@@ -30,6 +30,7 @@ import { getRouteHierarchy } from './utils/routeHierarchy';
 const pageLoaders = {
   '/': () => import('./pages/Home'),
   '/discover': () => import('./pages/Discover'),
+  '/guide': () => import('./pages/UsageGuide'),
   '/products': () => import('./pages/Products'),
   '/product/:slug': () => import('./pages/ProductDetails'),
   '/shop/:slug': () => import('./pages/ShopProfile'),
@@ -41,6 +42,7 @@ const pageLoaders = {
 
 const Home = lazy(pageLoaders['/']);
 const Discover = lazy(pageLoaders['/discover']);
+const UsageGuide = lazy(pageLoaders['/guide']);
 const Explorer = lazy(() => import('./pages/Explorer'));
 const FlashSales = lazy(() => import('./pages/FlashSales'));
 const Sponsorships = lazy(() => import('./pages/Sponsorships'));
@@ -589,7 +591,7 @@ function AppContent() {
       <PrivacyPreferencesBanner />
       <ScrollToTop />
       {routeHierarchy.showGlobalNav ? (
-        <Navbar home={pathname === "/"} pageSearch={pathname === "/search" || pathname === "/videos"} hideMobileTabBar={!routeHierarchy.showGlobalMobileNav} />
+        <Navbar home={pathname === "/"} pageSearch={pathname === "/search" || pathname === "/videos" || pathname === "/guide"} hideMobileTabBar={!routeHierarchy.showGlobalMobileNav} />
       ) : null}
       <NetworkStatusBanner />
       <main
@@ -602,7 +604,7 @@ function AppContent() {
           // that padding just left dead scrollable space under a short form.
           ? `app-main-shell min-h-[100dvh] p-0 no-ios-callout${['auth', 'shopping'].includes(routeHierarchy.shell) ? '' : ' main-content'}`
           : 'app-main-shell min-h-[100dvh] no-ios-callout lg:pt-[calc(env(safe-area-inset-top,0px)+7rem)] ' + (
-              (pathname === '/search' || pathname === '/videos') ? 'pt-[calc(env(safe-area-inset-top,0px)+64px)]'
+              (pathname === '/search' || pathname === '/videos' || pathname === '/guide') ? 'pt-[calc(env(safe-area-inset-top,0px)+64px)]'
               : pathname === '/' ? 'pt-[calc(env(safe-area-inset-top,0px)+64px)] md:pt-[calc(env(safe-area-inset-top,0px)+124px)]'
               : isShopRoute ? 'pt-[calc(env(safe-area-inset-top,0px)+64px)] sm:pt-[calc(env(safe-area-inset-top,0px)+124px)]'
               : 'pt-[calc(env(safe-area-inset-top,0px)+124px)]'
@@ -625,6 +627,7 @@ function AppContent() {
         <Routes location={location}>
           <Route path="/" element={<Home />} />
           <Route path="/discover" element={<Discover />} />
+          <Route path="/guide" element={<UsageGuide />} />
           <Route
             path="/videos"
             element={

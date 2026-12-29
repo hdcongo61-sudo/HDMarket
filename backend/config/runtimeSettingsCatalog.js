@@ -92,6 +92,13 @@ export const RUNTIME_SETTINGS_CATALOG = Object.freeze({
     isPublic: true,
     maxLength: 60
   },
+  show_home_usage_guide: {
+    category: 'ui',
+    description: 'Affiche le raccourci « Comment ça marche ? » sur l’accueil mobile et desktop. La page du guide et les liens depuis les autres pages restent disponibles.',
+    valueType: 'boolean',
+    defaultValue: true,
+    isPublic: true
+  },
   show_full_payment_home_banner: {
     category: 'ui',
     description: 'Affiche un mini bandeau homepage pour l’avantage paiement intégral.',
