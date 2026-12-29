@@ -39,6 +39,7 @@ import { resolveCountryContext } from '../services/countryService.js';
 import { findPhoneLoginUser } from '../services/loginUserService.js';
 import { capitalizeName } from '../utils/nameFormatting.js';
 import { enrollUserIfEligible } from '../services/onboardingService.js';
+import { queueWelcomeEmail } from '../services/welcomeEmailService.js';
 
 // Session tokens are deliberately short-lived by default. The `rememberMe`
 // flag ("Rester connecté") selects the longer expiry; ops can tune both via
@@ -230,6 +231,7 @@ const providerRegister = async (req, res, providerName) => {
   const user = await User.create({
     name,
     email: normalizedEmail,
+    emailVerified: true,
     password: crypto.randomBytes(32).toString('hex'),
     phone: normalizedPhone,
     phoneVerified: false,
@@ -274,6 +276,9 @@ const providerRegister = async (req, res, providerName) => {
   enrollUserIfEligible(user).catch((error) => {
     console.error('Onboarding enrollment failed', error);
   });
+  // Email delivery is separate from signup and must never delay or fail it.
+  void queueWelcomeEmail(user).catch(() => console.warn('[welcome-email] unable to queue'));
+
   const token = genToken(user);
   return res.status(201).json(buildAuthResponse(user, token));
 };
@@ -468,6 +473,9 @@ export const register = asyncHandler(async (req, res) => {
   enrollUserIfEligible(user).catch((error) => {
     console.error('Onboarding enrollment failed', error);
   });
+  // Email delivery is separate from signup and must never delay or fail it.
+  void queueWelcomeEmail(user).catch(() => console.warn('[welcome-email] unable to queue'));
+
   const token = genToken(user);
   res.status(201).json(buildAuthResponse(user, token));
 });

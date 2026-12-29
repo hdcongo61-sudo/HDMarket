@@ -127,7 +127,8 @@ const notificationSchema = new mongoose.Schema(
       'quotation_expired',
       'quotation_order_created',
       'admin_campaign',
-      'onboarding'
+      'onboarding',
+      'welcome_email'
     ],
       required: true
     },
@@ -241,6 +242,7 @@ const notificationSchema = new mongoose.Schema(
       deliveredAt: { type: Date, default: null },
       socketDelivered: { type: Boolean, default: false },
       emailDelivered: { type: Boolean, default: false },
+      emailAttemptedAt: { type: Date, default: null },
       emailError: { type: String, default: '' },
       pushDelivered: { type: Boolean, default: false },
       pushFallbackWebOnline: { type: Boolean, default: false },

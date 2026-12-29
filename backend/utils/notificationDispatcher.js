@@ -1,4 +1,5 @@
 import { sendEmail, isEmailConfigured } from './emailDelivery.js';
+import { dispatchWelcomeEmail } from '../services/welcomeEmailDelivery.js';
 import { notificationEmail } from './emailTemplates.js';
 import Notification from '../models/notificationModel.js';
 import { randomUUID } from 'node:crypto';
@@ -85,6 +86,9 @@ export const dispatchNotificationPayload = async ({
   if (userId && String(userId) !== targetUserId) return { delivered: false, reason: 'recipient_mismatch' };
   if (deliveryId !== String(notification.delivery?.id || '')) return { delivered: false, reason: 'stale_delivery' };
   if (notification.delivery?.status === 'delivered') return { delivered: true, reason: 'already_delivered' };
+  if (notification.type === 'welcome_email' && notification.delivery?.status === 'suppressed') {
+    return { delivered: false, reason: 'welcome_recipient_ineligible' };
+  }
   const now = new Date();
   if (notification.deletedAt || (notification.expiresAt && notification.expiresAt <= now) ||
       (notification.snoozedUntil && notification.snoozedUntil > now)) {
@@ -94,10 +98,13 @@ export const dispatchNotificationPayload = async ({
     _id: notificationId,
     ...(deliveryId ? { 'delivery.id': deliveryId } : { 'delivery.id': { $in: ['', null] } })
   };
-  const recipientUser = await User.findById(targetUserId)
-    .select('notificationPreferences email emailVerified')
-    .lean()
-    .catch(() => null);
+  const recipientQuery = User.findById(targetUserId)
+    .select('notificationPreferences email emailVerified isBlocked isActive')
+    .lean();
+  // A database failure must not permanently suppress a welcome for a valid
+  // user; let the queue retry the lookup rather than mistaking it for deletion.
+  const recipientUser = notification.type === 'welcome_email'
+    ? await recipientQuery : await recipientQuery.catch(() => null);
   if (
     recipientUser &&
     shouldRespectUserPreference(notification) &&
@@ -108,8 +115,10 @@ export const dispatchNotificationPayload = async ({
       'delivery.suppressedByPreference': true,
       'delivery.suppressedAt': now
     } });
-    await syncUnreadCount(targetUserId);
-    await invalidateUserCache(targetUserId, ['notifications']).catch(() => {});
+    if (notification.type !== 'welcome_email') {
+      await syncUnreadCount(targetUserId);
+      await invalidateUserCache(targetUserId, ['notifications']).catch(() => {});
+    }
     return { delivered: false, reason: 'suppressed_by_preference' };
   }
   // Serialize duplicate queue/fallback attempts for this event. A new grouped
@@ -123,6 +132,9 @@ export const dispatchNotificationPayload = async ({
   if (!claimed) throw new Error('notification_delivery_busy');
   const ownedFilter = { ...deliveryFilter, 'delivery.lockId': lockId };
   try {
+  if (notification.type === 'welcome_email') {
+    return await dispatchWelcomeEmail({ notification, recipientUser, claimed, ownedFilter });
+  }
   const presence = await getUserPresenceContext(targetUserId);
   const online = Boolean(presence?.online);
   const allowPushWhenOnlineFallback = Boolean(

@@ -56,6 +56,7 @@ export const initNotificationWorker = async () => {
       if (result?.channels?.viaPush && result?.pushError) {
         throw new Error(result.pushError);
       }
+      if (result?.retryableWelcomeEmail) throw new Error('welcome_email_retry');
       return result;
     },
     {

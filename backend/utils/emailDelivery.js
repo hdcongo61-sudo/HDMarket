@@ -3,6 +3,8 @@ import nodemailer from 'nodemailer';
 const useResend = () => Boolean(process.env.RESEND_API_KEY?.trim()) ||
   process.env.EMAIL_SERVICE?.toLowerCase() === 'resend';
 
+export const supportsEmailIdempotency = () => useResend();
+
 export const isEmailConfigured = () => useResend()
   ? Boolean(process.env.RESEND_API_KEY?.trim() && process.env.EMAIL_FROM?.trim())
   : Boolean(process.env.EMAIL_USER && process.env.EMAIL_PASSWORD);

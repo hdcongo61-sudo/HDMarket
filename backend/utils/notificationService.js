@@ -399,7 +399,18 @@ const enqueueOrFallback = async ({
 
   // Redis/BullMQ is an optimization. If it is unavailable (or rejects a job),
   // deliver synchronously instead of silently dropping the notification.
-  const job = await enqueueNotificationJob(payload).catch(() => null);
+  const enqueue = enqueueNotificationJob(payload).catch(() => null);
+  let job;
+  if (notification.type === 'welcome_email') {
+    // A stalled Redis connection must not swallow a welcome. A late queue
+    // delivery and the fallback share the same persisted lock / provider key.
+    let timer;
+    try {
+      job = await Promise.race([enqueue, new Promise(resolve => { timer = setTimeout(() => resolve(null), 2500); })]);
+    } finally { clearTimeout(timer); }
+  } else {
+    job = await enqueue;
+  }
   if (job) {
     // A fast worker may already have delivered it. Do not overwrite its state.
     await Notification.updateOne(
@@ -520,7 +531,7 @@ export const createNotification = async ({
     let effectiveMetadata = enrichedMetadata || {};
 
     if (
-      await isRateLimited({
+      type !== 'welcome_email' && await isRateLimited({
         userId,
         actorId,
         type,
@@ -552,6 +563,10 @@ export const createNotification = async ({
       });
       reusedDedupeExisting = Boolean(notification);
     }
+    // Unlike grouped notifications, a welcome is a one-time registration
+    // event. Preserve the original delivery ID for all retries.
+    if (notification && reusedDedupeExisting && type === 'welcome_email') return notification;
+
     let shouldIncrementTaskCounters = false;
     let shouldDecrementTaskCounters = false;
     let previousNotificationSnapshot = null;
@@ -677,8 +692,10 @@ export const createNotification = async ({
     }
 
     // Creation/reopening changes the inbox before push delivery takes place.
-    await syncUnreadCount(userId).catch(() => {});
-    await invalidateUserCache(userId, ['notifications']).catch(() => {});
+    if (type !== 'welcome_email') {
+      await syncUnreadCount(userId).catch(() => {});
+      await invalidateUserCache(userId, ['notifications']).catch(() => {});
+    }
     // Never block the business operation on an external delivery provider.
     enqueueOrFallback({
       notification,
