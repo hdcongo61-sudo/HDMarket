@@ -107,7 +107,7 @@ export default function UserSettings() {
   const previewPrice = useMemo(() => formatPrice(125000), [formatPrice]);
 
   useEffect(() => {
-    refreshSettings();
+    refreshSettings({ forceRefresh: false });
   }, [refreshSettings]);
 
   useEffect(() => {

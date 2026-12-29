@@ -20,7 +20,8 @@ import PreviewableImage from "../components/media/PreviewableImage";
 import NetworkFallbackCard from "../components/ui/NetworkFallbackCard";
 import ShimmerSkeleton from "../components/ui/ShimmerSkeleton";
 import GroupBuyHomeSection from "../components/GroupBuyHomeSection";
-import DailyDealsStrip from "../components/DailyDealsStrip";
+import HomeDailyDealsStrip from "../components/home/HomeDailyDealsStrip";
+import { useCountry } from "../context/CountryContext";
 import RecentlyViewedShelf from "../components/RecentlyViewedShelf";
 import OnboardingChecklistCard from "../components/OnboardingChecklistCard";
 import useCategories, { populatedCategoryGroups } from '../hooks/useCategories';
@@ -43,6 +44,14 @@ import {
   getInstallmentFirstPaymentAmount,
   isInstallmentOfferActive
 } from '../utils/installmentAvailability';
+
+const HOME_FEED_CACHE_MS = 60_000;
+const readHomeShelfCache = (key) => {
+  const entry = key ? readRouteViewCache(key, HOME_FEED_CACHE_MS) : null;
+  // Generic route snapshots may be retained for days offline; time-sensitive
+  // offers should not be presented as fresh after their short cache window.
+  return entry && Date.now() - entry.savedAt < HOME_FEED_CACHE_MS ? entry : null;
+};
 
 const normalizeCityName = (value) =>
   typeof value === 'string' ? value.trim().toLowerCase() : '';
@@ -208,7 +217,7 @@ const PourVousSection = ({ user, t, formatPrice, buildProductLink, externalLinkP
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [user?._id, user?.id]);
 
   if (!user || recsLoading || (!recsError && recommendedProducts.length === 0)) return null;
 
@@ -320,6 +329,19 @@ const ProductVideosHomeSection = ({ enabled }) => {
  */
 
 export default function Home() {
+  const scope = useCatalogCacheScope();
+  const { loading: countryLoading } = useCountry();
+  // For a new device there is no persisted market yet. Do not send requests
+  // against an implicit default market and then cancel/repeat them as soon
+  // as CountryProvider resolves. Known persisted markets remain usable offline.
+  const marketKnown = scope && JSON.parse(scope)[1] !== 'unknown';
+  const countryKey = scope && (marketKnown || !countryLoading) ? scope : null;
+  // Reset every home shelf on identity/market change. No late account response
+  // or unscoped promotional cache can flash on the new home view.
+  return <HomeContent key={countryKey || 'home-pending'} countryKey={countryKey} />;
+}
+
+function HomeContent({ countryKey }) {
   const { user } = useContext(AuthContext);
   const { buyForMeEnabled, parcelDeliveryEnabled, payForOtherEnabled, fullPaymentFreeDeliveryEnabled } = useServiceAvailability();
   const { browseCategoryGroups: categoryGroups, allCategoryOptions } = useCategories();
@@ -352,7 +374,6 @@ export default function Home() {
   const [selectedGroup, setSelectedGroup] = useState(null);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
-  const countryKey = useCatalogCacheScope();
   const [productsError, setProductsError] = useState('');
   const [isMobileView, setIsMobileView] = useState(() =>
     typeof window === 'undefined' ? false : window.innerWidth <= 767
@@ -369,31 +390,29 @@ export default function Home() {
   });
   const [highlightLoading, setHighlightLoading] = useState(false);
   const [discountProducts, setDiscountProducts] = useState([]);
-  const [onlineExclusiveProducts, setOnlineExclusiveProducts] = useState([]);
+  const exclusiveCacheKey = countryKey ? `home-exclusive:${countryKey}` : '';
+  const [onlineExclusiveProducts, setOnlineExclusiveProducts] = useState(() => readHomeShelfCache(exclusiveCacheKey)?.items || []);
   const onlineExclusiveRequestRef = useRef(null);
   const loadOnlineExclusiveProducts = useCallback(async (refresh = false) => {
     if (!countryKey) return;
+    if (refresh !== true && readHomeShelfCache(exclusiveCacheKey)) return;
     onlineExclusiveRequestRef.current?.abort();
     const request = new AbortController();
     onlineExclusiveRequestRef.current = request;
     try {
       const { data } = await api.get('/products/public', {
         params: { onlineExclusive: true, page: 1, limit: 6, sort: 'new' },
-        signal: request.signal, silentGlobalError: true, skipCache: refresh === true
+        signal: request.signal, silentGlobalError: true, skipCache: refresh === true,
+        ...(refresh === true ? { headers: { 'x-skip-cache': '1' } } : {})
       });
       if (request.signal.aborted) return;
       const products = Array.isArray(data) ? data : data?.items;
-      if (Array.isArray(products)) setOnlineExclusiveProducts(products);
-    } catch { /* Keep any already-visible exclusive products on temporary failure. */ }
-  }, [countryKey]);
-  useLayoutEffect(() => {
-    onlineExclusiveRequestRef.current?.abort();
-    setOnlineExclusiveProducts([]);
-  }, [countryKey]);
-  useEffect(() => {
-    loadOnlineExclusiveProducts();
-    return () => onlineExclusiveRequestRef.current?.abort();
-  }, [loadOnlineExclusiveProducts]);
+      if (Array.isArray(products)) {
+        setOnlineExclusiveProducts(products);
+        writeRouteViewCache(exclusiveCacheKey, { items: products, savedAt: Date.now() });
+      }
+    } catch { /* Keep already-visible, correctly scoped exclusive products on failure. */ }
+  }, [countryKey, exclusiveCacheKey]);
   const [discountLoading, setDiscountLoading] = useState(false);
   const [topSalesProducts, setTopSalesProducts] = useState([]);
   const [topSalesLoading, setTopSalesLoading] = useState(false);
@@ -430,11 +449,9 @@ export default function Home() {
   const [installmentNow, setInstallmentNow] = useState(() => Date.now());
   const [wholesaleProducts, setWholesaleProducts] = useState([]);
   const [wholesaleLoading, setWholesaleLoading] = useState(false);
-  const [homeFeedLoaded, setHomeFeedLoaded] = useState(false);
   const [shouldLoadSecondarySections, setShouldLoadSecondarySections] = useState(false);
-  const [shouldLoadInstallment, setShouldLoadInstallment] = useState(false);
-  const secondarySectionsRef = useRef(null);
-  const installmentSectionRef = useRef(null);
+  const [shouldLoadOptionalSections, setShouldLoadOptionalSections] = useState(false);
+  const homeFeedRequestRef = useRef(null);
   const homeProductsAbortRef = useRef(null);
   const productsNextCursorRef = useRef('');
   // Stable per-mount seed so "Sélection du jour" shows a random set of photos
@@ -491,6 +508,18 @@ const hasUserCity = useMemo(
     ),
   [cityList, effectiveUserCity]
 );
+// Country identity can arrive before the default city/preferences. Start with
+// the usable market immediately instead of cancelling the first catalog just
+// to improve city ordering a moment later. A real near-me filter still uses
+// the current city immediately because that affects which products are valid.
+const currentRankCity = hasUserCity ? effectiveUserCity : '';
+const [catalogRankCity, setCatalogRankCity] = useState(currentRankCity);
+const requestCity = nearMeOnlyFilter ? currentRankCity : catalogRankCity;
+useEffect(() => {
+  if (countryKey && (nearMeOnlyFilter || !loading || items.length > 0)) {
+    setCatalogRankCity(currentRankCity);
+  }
+}, [countryKey, currentRankCity, nearMeOnlyFilter, loading, items.length]);
 const formatCurrency = (value) => formatPrice(value);
 const formatCount = (value) =>
   Number(value || 0).toLocaleString(String(language || 'fr').startsWith('en') ? 'en-US' : 'fr-FR');
@@ -525,6 +554,8 @@ const payForOtherBannerText =
 const groupBuyingEnabled = normalizeSettingBoolean(getRuntimeValue('enable_group_buying', false), false);
 const primaryPageLimit = compactProductsPageSize || (isMobileView ? 12 : 15);
 const secondarySectionLimit = compactSecondaryLimit || 6;
+const feedCacheKey = countryKey ? ['home-feed', countryKey, hasUserCity ? effectiveUserCity : '', secondarySectionLimit, compactSecondaryLimit || (isMobileView ? 8 : 6)].join(':') : '';
+
 
   const promoCards = useMemo(() => [
     showFullPaymentHomeBanner ? { badge: 'LIVRAISON OFFERTE', text: fullPaymentBannerText, cta: 'Voir', color: '#087851', bg: '#E7F8EF', icon: TruckIcon, to: '/products', backgroundImage: homePromoBackgrounds.freeDelivery } : null,
@@ -545,7 +576,7 @@ const homeSnapshotKey = useMemo(
       'home',
       countryKey,
       isMobileView ? 'mobile' : 'desktop',
-      effectiveUserCity || 'all',
+      requestCity || 'all',
       category || 'all',
       sort || 'new',
       installmentOnlyFilter ? 'installment' : 'standard',
@@ -555,7 +586,7 @@ const homeSnapshotKey = useMemo(
   [
     countryKey,
     category,
-    effectiveUserCity,
+    requestCity,
     installmentOnlyFilter,
     isMobileView,
     nearMeOnlyFilter,
@@ -563,6 +594,10 @@ const homeSnapshotKey = useMemo(
     sort
   ]
 );
+// City ordering does not exclude products unless near-me is enabled. Retain
+// the already-loaded first page while a late preference quietly re-ranks it.
+const cityIndependentViewKey = [countryKey, isMobileView, category, sort, installmentOnlyFilter, nearMeOnlyFilter, primaryPageLimit].join(':');
+const previousCatalogViewRef = useRef({ view: '', city: '' });
 const formatCountdown = (endDate, nowMs = Date.now()) => {
   const endMs = new Date(endDate || '').getTime();
   if (!Number.isFinite(endMs) || endMs <= nowMs) return t('home.expired', 'Expiré');
@@ -631,11 +666,11 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
       }
       if (category) requestParams.category = category;
       if (installmentOnlyFilter) requestParams.installmentOnly = true;
-      if (hasUserCity) {
-        requestParams.userCity = effectiveUserCity;
+      if (requestCity) {
+        requestParams.userCity = requestCity;
         requestParams.locationPriority = true;
       }
-      if (nearMeOnlyFilter && hasUserCity) {
+      if (nearMeOnlyFilter && requestCity) {
         requestParams.nearMe = true;
       }
       const { data, stale } = await readCatalogPage(homeSnapshotKey, requestParams, controller?.signal);
@@ -688,81 +723,39 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
     sort,
     category,
     installmentOnlyFilter,
-    hasUserCity,
     nearMeOnlyFilter,
     isMobileView,
-    effectiveUserCity,
+    requestCity,
     primaryPageLimit,
     homeSnapshotKey, countryKey
   ]);
 
-  const loadInstallmentProducts = useCallback(async () => {
-    setInstallmentLoading(true);
-    try {
-      const { data } = await api.get('/products/public/installments', {
-        params: { page: 1, limit: compactSecondaryLimit || 8 }
-      });
-      setInstallmentProducts(Array.isArray(data?.items) ? data.items : []);
-    } catch (error) {
-      if (isApiCanceledError(error)) {
-        return;
-      }
-      console.error('Erreur chargement produits tranche:', error);
-      setInstallmentProducts([]);
-    } finally {
-      setInstallmentLoading(false);
-    }
-  }, [compactSecondaryLimit]);
-
-  const loadWholesaleProducts = useCallback(async () => {
-    setWholesaleLoading(true);
-    try {
-      const params = {
-        page: 1,
-        limit: compactSecondaryLimit || (isMobileView ? 8 : 10)
-      };
-      if (hasUserCity && effectiveUserCity) {
-        params.userCity = effectiveUserCity;
-        params.nearMe = true;
-      }
-      const { data } = await api.get('/products/public/wholesale', { params });
-      setWholesaleProducts(Array.isArray(data?.items) ? data.items : []);
-    } catch (error) {
-      if (isApiCanceledError(error)) {
-        return;
-      }
-      console.error('Erreur chargement produits en gros:', error);
-      setWholesaleProducts([]);
-    } finally {
-      setWholesaleLoading(false);
-    }
-  }, [compactSecondaryLimit, effectiveUserCity, hasUserCity, isMobileView]);
-
   useEffect(() => {
+    if (!shouldLoadSecondarySections || isMobileView || !countryKey) return;
     let active = true;
-    const loadHeroBanner = async () => {
+    const loadHeroBanner = async (refresh = false) => {
       try {
-        const { data } = await api.get('/settings/hero-banner');
+        const { data } = await api.get('/settings/hero-banner', { silentGlobalError: true, ...(refresh === true ? { skipCache: true, headers: { 'x-skip-cache': '1' } } : {}) });
         if (!active) return;
         setHeroBanner(data?.heroBanner || '');
       } catch (error) {
         if (!active) return;
-        setHeroBanner('');
       }
     };
     loadHeroBanner();
-    const unsubscribe = subscribeToSettingsRefresh(loadHeroBanner);
+    const unsubscribe = subscribeToSettingsRefresh(() => loadHeroBanner(true));
     return () => {
       active = false;
       unsubscribe();
     };
-  }, []);
+  }, [shouldLoadSecondarySections, isMobileView, countryKey]);
 
   useEffect(() => {
+    if (!shouldLoadSecondarySections || !countryKey) return;
     let active = true;
-    const loadPromoBanner = async () => {
+    const loadPromoBanner = async (refresh = false) => {
       try {
-        const { data } = await api.get('/settings/promo-banner', { silentGlobalError: true });
+        const { data } = await api.get('/settings/promo-banner', { silentGlobalError: true, ...(refresh === true ? { skipCache: true, headers: { 'x-skip-cache': '1' } } : {}) });
         if (!active) return;
         setPromoBanner(data?.promoBanner || '');
         setPromoBannerMobile(data?.promoBannerMobile || '');
@@ -777,21 +770,15 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
         });
       } catch (error) {
         if (!active) return;
-        setPromoBanner('');
-        setPromoBannerMobile('');
-        setPromoBannerLink('');
-        setPromoBannerStartAt('');
-        setPromoBannerEndAt('');
-        setHomePromoBackgrounds({ freeDelivery: '', payForOther: '', buyForMe: '', parcel: '' });
       }
     };
     loadPromoBanner();
-    const unsubscribe = subscribeToSettingsRefresh(loadPromoBanner);
+    const unsubscribe = subscribeToSettingsRefresh(() => loadPromoBanner(true));
     return () => {
       active = false;
       unsubscribe();
     };
-  }, []);
+  }, [shouldLoadSecondarySections, countryKey]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -799,109 +786,6 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
     }, 60000);
     return () => clearInterval(interval);
   }, []);
-
-  // === CHARGEMENT DES PRODUITS EN VEDETTE ===
-  const loadHighlights = async () => {
-    setHighlightLoading(true);
-    try {
-      const { data } = await api.get("/products/public/highlights");
-        setHighlights({
-          favorites: Array.isArray(data?.favorites) ? data.favorites : [],
-          topRated: Array.isArray(data?.topRated) ? data.topRated : [],
-          topDeals: Array.isArray(data?.topDeals) ? data.topDeals : [],
-          topDiscounts: Array.isArray(data?.topDiscounts) ? data.topDiscounts : [],
-          newProducts: Array.isArray(data?.newProducts) ? data.newProducts : [],
-          usedProducts: Array.isArray(data?.usedProducts) ? data.usedProducts : [],
-          installmentProducts: Array.isArray(data?.installmentProducts) ? data.installmentProducts : [],
-          cityHighlights:
-            data?.cityHighlights && typeof data.cityHighlights === 'object'
-              ? data.cityHighlights
-              : {}
-        });
-    } catch (error) {
-      console.error("Erreur chargement highlights:", error);
-    } finally {
-      setHighlightLoading(false);
-    }
-  };
-
-  const loadVerifiedShops = async () => {
-    setVerifiedLoading(true);
-    try {
-      const { data } = await api.get('/shops', {
-        params: {
-          verified: 'true',
-          limit: secondarySectionLimit,
-          withViews: 'false',
-          withRatings: 'false'
-        }
-      });
-      const verifiedOnly = Array.isArray(data) ? data : [];
-      setVerifiedShops(verifiedOnly.slice(0, secondarySectionLimit));
-    } catch (error) {
-      console.error("Erreur chargement boutiques vérifiées:", error);
-      setVerifiedShops([]);
-    } finally {
-      setVerifiedLoading(false);
-    }
-  };
-
-  const loadPromoHomeData = async () => {
-    setPromoShopsLoading(true);
-    setFlashDealsLoading(true);
-    setActiveFlashSalesLoading(true);
-    try {
-      const { data } = await api.get('/marketplace-promo-codes/public/home', {
-        params: {
-          shopLimit: compactSecondaryLimit || 8,
-          flashLimit: compactSecondaryLimit || 8
-        }
-      });
-      setPromoShops(Array.isArray(data?.promoShops) ? data.promoShops : []);
-      setFlashDeals(Array.isArray(data?.flashDeals) ? data.flashDeals : []);
-    } catch (error) {
-      console.error('Erreur chargement promos homepage:', error);
-      setPromoShops([]);
-      setFlashDeals([]);
-    } finally {
-      setPromoShopsLoading(false);
-      setFlashDealsLoading(false);
-    }
-
-    // Fetch flash sales from new system
-    try {
-      const { data: fsData } = await api.get('/flash-sales', { params: { limit: 8 } });
-      setActiveFlashSales(fsData?.items || []);
-    } catch {
-      setActiveFlashSales([]);
-    } finally {
-      setActiveFlashSalesLoading(false);
-    }
-  };
-
-  // === CHARGEMENT DES PRODUITS EN PROMOTION ===
-// === CHARGEMENT DES PRODUITS EN PROMOTION ===
-const loadDiscountProducts = async () => {
-  setDiscountLoading(true);
-  try {
-    const { data } = await api.get("/products/public", {
-      params: {
-        sort: 'discount',
-        limit: compactSecondaryLimit || 8,
-        page: 1
-      }
-    });
-    const discountItems = Array.isArray(data) ? data : data.items || [];
-
-    const realDiscountProducts = discountItems.filter(product => getProductCardPricing(product).hasDiscount);
-    const shuffled = [...realDiscountProducts].sort(() => Math.random() - 0.5);
-    setDiscountProducts(shuffled.slice(0, Math.min(4, compactSecondaryLimit || 4)));
-  } catch (error) {
-    console.error("Erreur chargement produits en promotion:", error);
-  } finally {
-    setDiscountLoading(false);
-  }
-};
 
   const renderPromoBanner = () => {
     if (!hasPromoAsset) return null;
@@ -948,12 +832,17 @@ const loadDiscountProducts = async () => {
   useLayoutEffect(() => {
     homeProductsAbortRef.current?.abort();
     const cached = countryKey ? readRouteViewCache(homeSnapshotKey, 24 * 60 * 60 * 1000) : null;
+    const previous = previousCatalogViewRef.current;
+    const keepForRerank = countryKey && !nearMeOnlyFilter && page === 1 && previous.view === cityIndependentViewKey && previous.city !== requestCity;
+    previousCatalogViewRef.current = { view: cityIndependentViewKey, city: requestCity };
     setOfflineSnapshotActive(Boolean(cached && !navigator.onLine));
     if (!cached) {
       productsNextCursorRef.current = '';
-      setItems([]);
-      setTotalProducts(0);
-      setTotalPages(1);
+      if (!keepForRerank) {
+        setItems([]);
+        setTotalProducts(0);
+        setTotalPages(1);
+      }
       setProductsError('');
       setLoading(true);
       return;
@@ -976,20 +865,25 @@ const loadDiscountProducts = async () => {
   useEffect(() => {
     loadProducts();
   }, [page, sort, category, installmentOnlyFilter, isMobileView, loadProducts]);
+  useEffect(() => {
+    loadOnlineExclusiveProducts();
+    return () => onlineExclusiveRequestRef.current?.abort();
+  }, [loadOnlineExclusiveProducts]);
 
   useEffect(() => {
     return () => {
       if (homeProductsAbortRef.current) {
         homeProductsAbortRef.current.abort('HOME_UNMOUNTED');
       }
+      homeFeedRequestRef.current?.controller.abort();
     };
   }, []);
 
   useEffect(() => {
-    if (!hasUserCity && nearMeOnlyFilter) {
+    if (countryKey && !hasUserCity && nearMeOnlyFilter && !loading) {
       setNearMeOnlyFilter(false);
     }
-  }, [hasUserCity, nearMeOnlyFilter]);
+  }, [countryKey, hasUserCity, nearMeOnlyFilter, loading]);
 
   useLayoutEffect(() => {
     const url = searchParams.toString();
@@ -1034,109 +928,82 @@ const loadDiscountProducts = async () => {
   }, []);
 
   useEffect(() => {
-    if (!shouldLoadSecondarySections) return undefined;
-    if (!installmentSectionRef.current) return undefined;
-    if (shouldLoadInstallment) return undefined;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const [entry] = entries;
-        if (entry?.isIntersecting) {
-          setShouldLoadInstallment(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: '180px' }
-    );
-    observer.observe(installmentSectionRef.current);
-    return () => observer.disconnect();
-  }, [shouldLoadInstallment, shouldLoadSecondarySections]);
+    if (!countryKey || shouldLoadSecondarySections || (loading && !items.length)) return;
+    // Give the first catalog paint and its images a head start. Empty and
+    // failed primary results also unlock other sections, so nothing starves.
+    const timer = window.setTimeout(() => setShouldLoadSecondarySections(true), 120);
+    return () => window.clearTimeout(timer);
+  }, [countryKey, shouldLoadSecondarySections, loading, items.length]);
 
   useEffect(() => {
-    if (shouldLoadSecondarySections) return undefined;
-    if (!isMobileView) {
-      const timer = window.setTimeout(() => setShouldLoadSecondarySections(true), 250);
-      return () => window.clearTimeout(timer);
-    }
-    const node = secondarySectionsRef.current;
-    if (!node) {
-      const timer = window.setTimeout(() => setShouldLoadSecondarySections(true), 900);
-      return () => window.clearTimeout(timer);
-    }
-    if (typeof IntersectionObserver === 'undefined') {
-      setShouldLoadSecondarySections(true);
-      return undefined;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const [entry] = entries;
-        if (entry?.isIntersecting) {
-          setShouldLoadSecondarySections(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: '520px' }
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [isMobileView, shouldLoadSecondarySections]);
+    if (!shouldLoadSecondarySections || shouldLoadOptionalSections) return;
+    // Avoid launching the independent recommendations, tags and videos in
+    // the same network burst as the consolidated home feed.
+    const timer = window.setTimeout(() => setShouldLoadOptionalSections(true), 650);
+    return () => window.clearTimeout(timer);
+  }, [shouldLoadSecondarySections, shouldLoadOptionalSections]);
 
-  useEffect(() => {
-    if (!shouldLoadInstallment) return;
-    // The /home/feed response already provides installment products; only fall
-    // back to the dedicated (heavier) endpoint when the feed hasn't loaded.
-    if (homeFeedLoaded) return;
-    loadInstallmentProducts();
-  }, [shouldLoadInstallment, homeFeedLoaded, loadInstallmentProducts]);
+  const applyHighlights = useCallback((data = {}) => {
+    setHighlights({
+      favorites: Array.isArray(data.favorites) ? data.favorites : [],
+      topRated: Array.isArray(data.topRated) ? data.topRated : [],
+      topDeals: Array.isArray(data.topDeals) ? data.topDeals : [],
+      topDiscounts: Array.isArray(data.topDiscounts) ? data.topDiscounts : [],
+      newProducts: Array.isArray(data.newProducts) ? data.newProducts : [],
+      usedProducts: Array.isArray(data.usedProducts) ? data.usedProducts : [],
+      installmentProducts: Array.isArray(data.installmentProducts) ? data.installmentProducts : [],
+      cityHighlights: data.cityHighlights && typeof data.cityHighlights === 'object' ? data.cityHighlights : {}
+    });
+  }, []);
 
-  const loadTopSales = async () => {
-    setTopSalesLoading(true);
-    try {
-      const { data } = await api.get('/products/public/top-sales', {
-        params: { limit: secondarySectionLimit, page: 1 }
-      });
-      const items = Array.isArray(data?.items) ? data.items : [];
-      setTopSalesProducts(items);
-    } catch (error) {
-      if (isApiCanceledError(error)) {
-        return;
-      }
-      console.error("Erreur chargement produits les plus vendus:", error);
-      setTopSalesProducts([]);
-    } finally {
-      setTopSalesLoading(false);
-    }
-  };
+  const applyHomeFeed = useCallback((data = {}) => {
+    const highlights = data.highlights || {};
+    applyHighlights(highlights);
+    setTopSalesProducts(Array.isArray(data.topSales) ? data.topSales : []);
+    setDiscountProducts(Array.isArray(data.discountProducts) ? data.discountProducts : []);
+    setVerifiedShops(Array.isArray(data.verifiedShops) ? data.verifiedShops : []);
+    setPromoShops(Array.isArray(data.promoShops) ? data.promoShops : []);
+    setFlashDeals(Array.isArray(data.flashDeals) ? data.flashDeals : []);
+    setActiveFlashSales(Array.isArray(data.activeFlashSales) ? data.activeFlashSales : []);
+    setWholesaleProducts(Array.isArray(data.wholesaleProducts) ? data.wholesaleProducts : []);
+    setTopSalesCityTodayProducts(Array.isArray(data.topSalesCityToday) ? data.topSalesCityToday : []);
+    setInstallmentProducts(Array.isArray(highlights.installmentProducts) ? highlights.installmentProducts : []);
+    setPromoShopsLoading(false);
+    setFlashDealsLoading(false);
+    setActiveFlashSalesLoading(false);
+    setHighlightLoading(false);
+    setTopSalesLoading(false);
+    setVerifiedLoading(false);
+    setDiscountLoading(false);
+    setWholesaleLoading(false);
+    setInstallmentLoading(false);
+    setTopSalesCityTodayLoading(false);
+  }, [applyHighlights]);
 
-  const loadTopSalesTodayByCity = useCallback(async () => {
-    if (!hasUserCity || !effectiveUserCity) {
-      setTopSalesCityTodayProducts([]);
-      setTopSalesCityTodayLoading(false);
-      return;
-    }
-    setTopSalesCityTodayLoading(true);
-    try {
-      const { data } = await api.get('/products/public/top-sales/today', {
-        params: {
-          city: effectiveUserCity,
-          limit: compactSecondaryLimit || (isMobileView ? 8 : 6),
-          page: 1
-        }
-      });
-      const items = Array.isArray(data?.items) ? data.items : [];
-      setTopSalesCityTodayProducts(items);
-    } catch (error) {
-      if (isApiCanceledError(error)) {
-        return;
-      }
-      console.error("Erreur chargement top ventes ville (aujourd'hui):", error);
-      setTopSalesCityTodayProducts([]);
-    } finally {
-      setTopSalesCityTodayLoading(false);
-    }
-  }, [compactSecondaryLimit, effectiveUserCity, hasUserCity, isMobileView]);
+  useLayoutEffect(() => {
+    const cached = readHomeShelfCache(feedCacheKey);
+    if (cached?.data) applyHomeFeed(cached.data);
+    else setTopSalesCityTodayProducts([]);
+  }, [feedCacheKey, applyHomeFeed]);
 
   const loadHomeFeed = useCallback(async (refresh = false) => {
+    if (!countryKey) return;
+    const cached = readHomeShelfCache(feedCacheKey);
+    if (refresh !== true && cached?.data) {
+      applyHomeFeed(cached.data);
+      return;
+    }
+    const previous = homeFeedRequestRef.current;
+    if (refresh !== true && previous?.key === feedCacheKey && previous.pending && !previous.controller.signal.aborted) return;
+    previous?.controller.abort();
+    const controller = new AbortController();
+    const request = { controller, key: feedCacheKey, pending: true };
+    homeFeedRequestRef.current = request;
+    const current = () => homeFeedRequestRef.current === request && !controller.signal.aborted;
+    const config = {
+      signal: controller.signal, silentGlobalError: true,
+      ...(refresh === true ? { skipCache: true, headers: { 'x-skip-cache': '1' } } : {})
+    };
     if (!refresh) {
       setPromoShopsLoading(true);
       setFlashDealsLoading(true);
@@ -1146,116 +1013,85 @@ const loadDiscountProducts = async () => {
       setVerifiedLoading(true);
       setDiscountLoading(true);
       setWholesaleLoading(true);
+      setInstallmentLoading(true);
       if (hasUserCity && effectiveUserCity) setTopSalesCityTodayLoading(true);
     }
 
     try {
       const { data } = await api.get('/home/feed', {
-        skipCache: refresh === true, silentGlobalError: true,
+        ...config,
         params: {
           secondaryLimit: secondarySectionLimit,
           cityLimit: compactSecondaryLimit || (isMobileView ? 8 : 6),
           city: hasUserCity ? effectiveUserCity : ''
         }
       });
-      if (refresh === true && !data?.highlights) return;
-      const feedHighlights = data?.highlights || {};
-      setHighlights({
-        favorites: Array.isArray(feedHighlights.favorites) ? feedHighlights.favorites : [],
-        topRated: Array.isArray(feedHighlights.topRated) ? feedHighlights.topRated : [],
-        topDeals: Array.isArray(feedHighlights.topDeals) ? feedHighlights.topDeals : [],
-        topDiscounts: Array.isArray(feedHighlights.topDiscounts) ? feedHighlights.topDiscounts : [],
-        newProducts: Array.isArray(feedHighlights.newProducts) ? feedHighlights.newProducts : [],
-        usedProducts: Array.isArray(feedHighlights.usedProducts) ? feedHighlights.usedProducts : [],
-        installmentProducts: Array.isArray(feedHighlights.installmentProducts)
-          ? feedHighlights.installmentProducts
-          : [],
-        cityHighlights:
-          feedHighlights.cityHighlights && typeof feedHighlights.cityHighlights === 'object'
-            ? feedHighlights.cityHighlights
-            : {}
-      });
-      setTopSalesProducts(Array.isArray(data?.topSales) ? data.topSales : []);
-      setDiscountProducts(Array.isArray(data?.discountProducts) ? data.discountProducts : []);
-      setVerifiedShops(Array.isArray(data?.verifiedShops) ? data.verifiedShops : []);
-      setPromoShops(Array.isArray(data?.promoShops) ? data.promoShops : []);
-      setFlashDeals(Array.isArray(data?.flashDeals) ? data.flashDeals : []);
-      setActiveFlashSales(Array.isArray(data?.activeFlashSales) ? data.activeFlashSales : []);
-      setWholesaleProducts(Array.isArray(data?.wholesaleProducts) ? data.wholesaleProducts : []);
-      setTopSalesCityTodayProducts(Array.isArray(data?.topSalesCityToday) ? data.topSalesCityToday : []);
-      setInstallmentProducts(
-        Array.isArray(feedHighlights.installmentProducts) ? feedHighlights.installmentProducts : []
-      );
-      setHomeFeedLoaded(true);
+      if (!current() || (refresh === true && !data?.highlights)) return;
+      applyHomeFeed(data || {});
+      if (data?.highlights) writeRouteViewCache(feedCacheKey, { data, savedAt: Date.now() });
     } catch (error) {
-      if (isApiCanceledError(error) || refresh === true) return;
-      setHomeFeedLoaded(false);
-      await Promise.allSettled([
-        loadPromoHomeData(),
-        loadHighlights(),
-        loadTopSales(),
-        loadVerifiedShops(),
-        loadDiscountProducts(),
-        loadWholesaleProducts(),
-        loadTopSalesTodayByCity()
-      ]);
+      if (!current() || isApiCanceledError(error) || refresh === true || cached?.data || navigator.onLine === false) return;
+      const status = Number(error?.response?.status || 0);
+      // Avoid a request storm when the server is sleeping, overloaded or the
+      // network is down. Only a missing or internally failing bundle can
+      // benefit from the legacy independent reads.
+      if (![404, 405, 500].includes(status)) return;
+      // Compatibility fallback: at most three independent reads at once.
+      const fallback = async (url, params, apply) => {
+        if (!current()) return;
+        try {
+          const { data } = await api.get(url, { ...config, params });
+          if (current()) apply(data);
+        } catch { /* Preserve any already-visible shelf on a network error. */ }
+      };
+      const list = data => Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : []);
+      const tasks = [
+        () => fallback('/products/public/highlights', {}, data => applyHighlights(data || {})),
+        () => fallback('/products/public', { sort: 'discount', limit: secondarySectionLimit, page: 1 },
+          data => setDiscountProducts(list(data).filter(product => getProductCardPricing(product).hasDiscount))),
+        () => fallback('/marketplace-promo-codes/public/home', { shopLimit: secondarySectionLimit, flashLimit: secondarySectionLimit }, data => {
+          setPromoShops(Array.isArray(data?.promoShops) ? data.promoShops : []);
+          setFlashDeals(Array.isArray(data?.flashDeals) ? data.flashDeals : []);
+        }),
+        () => fallback('/flash-sales', { limit: secondarySectionLimit }, data => setActiveFlashSales(list(data))),
+        () => fallback('/products/public/top-sales', { limit: secondarySectionLimit, page: 1 }, data => setTopSalesProducts(list(data))),
+        () => fallback('/shops', {
+          verified: 'true', limit: secondarySectionLimit, withViews: 'false', withRatings: 'false'
+        }, data => setVerifiedShops(list(data).slice(0, secondarySectionLimit))),
+        () => fallback('/products/public/wholesale', {
+          page: 1, limit: compactSecondaryLimit || (isMobileView ? 8 : 10),
+          ...(hasUserCity ? { userCity: effectiveUserCity, nearMe: true } : {})
+        }, data => setWholesaleProducts(list(data))),
+        () => fallback('/products/public/installments', { page: 1, limit: compactSecondaryLimit || 8 }, data => setInstallmentProducts(list(data)))
+      ];
+      if (hasUserCity) tasks.push(() => fallback('/products/public/top-sales/today', {
+        city: effectiveUserCity, limit: compactSecondaryLimit || (isMobileView ? 8 : 6), page: 1
+      }, data => setTopSalesCityTodayProducts(list(data))));
+      for (let i = 0; i < tasks.length && current(); i += 3) {
+        await Promise.allSettled(tasks.slice(i, i + 3).map(task => task()));
+      }
     } finally {
-      setPromoShopsLoading(false);
-      setFlashDealsLoading(false);
-      setActiveFlashSalesLoading(false);
-      setHighlightLoading(false);
-      setTopSalesLoading(false);
-      setVerifiedLoading(false);
-      setDiscountLoading(false);
-      setWholesaleLoading(false);
-      setTopSalesCityTodayLoading(false);
+      request.pending = false;
+      if (current()) {
+        setPromoShopsLoading(false);
+        setFlashDealsLoading(false);
+        setActiveFlashSalesLoading(false);
+        setHighlightLoading(false);
+        setTopSalesLoading(false);
+        setVerifiedLoading(false);
+        setDiscountLoading(false);
+        setWholesaleLoading(false);
+        setInstallmentLoading(false);
+        setTopSalesCityTodayLoading(false);
+      }
     }
-  }, [
-    compactSecondaryLimit,
-    effectiveUserCity,
-    hasUserCity,
-    isMobileView,
-    loadTopSalesTodayByCity,
-    loadWholesaleProducts,
-    secondarySectionLimit
-  ]);
+  }, [countryKey, feedCacheKey, compactSecondaryLimit, effectiveUserCity, hasUserCity, isMobileView, secondarySectionLimit, applyHomeFeed, applyHighlights]);
 
   useEffect(() => {
     if (!shouldLoadSecondarySections) return;
-    const timers = [];
-    const schedule = (task, delay = 0) => {
-      const timer = window.setTimeout(() => {
-        task();
-      }, delay);
-      timers.push(timer);
-    };
-
-    schedule(loadHomeFeed, 0);
-
-    return () => {
-      timers.forEach((timer) => window.clearTimeout(timer));
-    };
+    void loadHomeFeed();
+    return () => homeFeedRequestRef.current?.controller.abort();
   }, [loadHomeFeed, shouldLoadSecondarySections]);
-
-  useEffect(() => {
-    if (homeFeedLoaded) return undefined;
-    if (!shouldLoadSecondarySections) return;
-    const timer = window.setTimeout(
-      () => loadTopSalesTodayByCity(),
-      rapid3GActive ? 520 : 120
-    );
-    return () => window.clearTimeout(timer);
-  }, [homeFeedLoaded, loadTopSalesTodayByCity, rapid3GActive, shouldLoadSecondarySections]);
-
-  useEffect(() => {
-    if (homeFeedLoaded) return undefined;
-    if (!shouldLoadSecondarySections) return;
-    const timer = window.setTimeout(
-      () => loadWholesaleProducts(),
-      rapid3GActive ? 760 : 180
-    );
-    return () => window.clearTimeout(timer);
-  }, [homeFeedLoaded, loadWholesaleProducts, rapid3GActive, shouldLoadSecondarySections]);
 
   useEffect(() => {
     if (!flashDeals.length) return undefined;
@@ -1433,7 +1269,7 @@ const loadDiscountProducts = async () => {
         {/* Pour Vous — AI Recommendations (shown after the hero so returning buyers can resume quickly) */}
         <div className="order-[-23] empty:hidden">
           <PourVousSection
-            user={user}
+            user={shouldLoadOptionalSections ? user : null}
             t={t}
             formatPrice={formatPrice}
             buildProductLink={buildHomeProductLink}
@@ -1442,14 +1278,14 @@ const loadDiscountProducts = async () => {
         </div>
 
         <div className="order-[-10] -mx-5 max-[375px]:-mx-4">
-          <GroupBuyHomeSection enabled={groupBuyingEnabled} />
+          <GroupBuyHomeSection enabled={shouldLoadOptionalSections && groupBuyingEnabled} />
         </div>
 
-        <ProductVideosHomeSection enabled={productVideosEnabled} />
+        <ProductVideosHomeSection enabled={shouldLoadOptionalSections && productVideosEnabled} />
 
-        <OnboardingChecklistCard />
+        {shouldLoadOptionalSections && <OnboardingChecklistCard />}
 
-        {!liveSales.length && <DailyDealsStrip />}
+        {!liveSales.length && <HomeDailyDealsStrip products={discountProducts} />}
 
         <RecentlyViewedShelf />
 
@@ -1867,7 +1703,7 @@ const loadDiscountProducts = async () => {
         <section className="hidden relative overflow-hidden rounded-2xl border border-neutral-200 bg-neutral-900 shadow-sm min-h-[170px] max-[375px]:min-h-[155px]">
           {heroBanner && (
             <div className="absolute inset-0">
-              <img src={heroBanner} alt="Bannière HDMarket" className="h-full w-full object-cover" loading="eager" />
+              <img src={heroBanner} alt="Bannière HDMarket" className="h-full w-full object-cover" loading="lazy" />
               <div className="absolute inset-0 bg-black/55" />
             </div>
           )}
@@ -2033,7 +1869,7 @@ const loadDiscountProducts = async () => {
           const activeBanner = promoBannerMobile || promoBanner;
           const bannerSrc = isPromoActive ? activeBanner : defaultPromoBanner;
           const bannerLink = isPromoActive ? promoBannerLink : '/products';
-          const img = <img src={bannerSrc} alt="Promo" className="h-full w-full object-contain bg-white p-1" loading="eager" />;
+          const img = <img src={bannerSrc} alt="Promo" className="h-full w-full object-contain bg-white p-1" loading="lazy" />;
           const cls = "hidden w-full overflow-hidden rounded-xl border border-neutral-100 bg-white shadow-sm aspect-[16/9] max-h-[220px] max-[375px]:max-h-[190px]";
           if (bannerLink?.startsWith('/')) return <Link to={bannerLink} {...externalLinkProps} className={cls}>{img}</Link>;
           if (bannerLink) return <a href={bannerLink} target="_blank" rel="noopener noreferrer" className={cls}>{img}</a>;
@@ -2042,7 +1878,7 @@ const loadDiscountProducts = async () => {
 
         {/* Flash Deals Horizontal Strip */}
         {!(highlightLoading && flashDealsLoading) && displayFlashDeals.length > 0 && (
-          <section ref={secondarySectionsRef}>
+          <section>
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="grid h-[30px] w-[30px] place-items-center rounded-[10px] bg-[#1b1d22]">
@@ -2590,7 +2426,7 @@ const loadDiscountProducts = async () => {
         </section>
 
         {/* Installment section — always reserve space to prevent scroll jump */}
-        {installmentsEnabled && <section ref={installmentSectionRef} className="order-[2] isolate" style={{ minHeight: shouldLoadSecondarySections ? undefined : 246 }}>
+        {installmentsEnabled && <section className="order-[2] isolate" style={{ minHeight: shouldLoadSecondarySections ? undefined : 246 }}>
           <div>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
@@ -3590,7 +3426,7 @@ const loadDiscountProducts = async () => {
       />
       {rapid3GActive && <p className="mx-auto max-w-7xl px-4 py-2 text-xs text-sky-800">{rapid3GBannerText}</p>}
       {isMobileView ? renderMobileHome() : renderDesktopHome()}
-      <FeaturedTagSections t={t} />
+      {shouldLoadOptionalSections && <FeaturedTagSections t={t} />}
 
       {/* Category Modal (shared between mobile and desktop) */}
       <BaseModal

@@ -11,18 +11,20 @@ const flag = (value) => ['true', '1', 'yes', 'on'].includes(String(value).trim()
 // One shared cache for home, navigation and informational pages. Disabled or
 // unavailable services never retain a stale promotional link.
 export default function useServiceAvailability() {
-  const { user } = useContext(AuthContext);
-  const { country } = useCountry();
-  const { getRuntimeValue, isFeatureEnabled } = useAppSettings();
+  const { user, loading: authLoading } = useContext(AuthContext);
+  const { country, loading: countryLoading } = useCountry();
+  const { getRuntimeValue, isFeatureEnabled, settingsResolved } = useAppSettings();
   const queryClient = useQueryClient();
   const countryId = String(country?.id || country?._id || '');
   const userId = String(user?._id || user?.id || '');
+  const ready = !authLoading && (Boolean(countryId) || !countryLoading) && settingsResolved !== false;
   const buyFlag = isFeatureEnabled('enable_buy_for_me', { defaultValue: true });
   const parcelFlag = isFeatureEnabled('enable_parcel_delivery', { defaultValue: true }) && flag(getRuntimeValue('enable_parcel_delivery', true));
   const capabilities = useQuery({
-    queryKey: ['service-availability', countryId, userId, buyFlag, parcelFlag],
+    queryKey: ['service-availability', countryId, userId, user?.role || '', buyFlag, parcelFlag],
+    enabled: ready && (buyFlag || parcelFlag),
     queryFn: async () => {
-      const config = { skipCache: true, silentGlobalError: true, headers: countryId ? { 'x-country-id': countryId } : {} };
+      const config = { skipCache: true, silentGlobalError: true, keepOnNavigation: true, matchesAuthSession: token => (token || '') === (user?.token || ''), headers: countryId ? { 'x-country-id': countryId } : {} };
       const [buy, parcel] = await Promise.allSettled([
         buyFlag ? api.get('/buy-for-me/capabilities', config) : Promise.resolve(null),
         parcelFlag ? api.get('/parcels/capabilities', config) : Promise.resolve(null)
@@ -34,14 +36,14 @@ export default function useServiceAvailability() {
     },
     staleTime: 30_000,
     refetchInterval: 30_000,
-    refetchOnWindowFocus: 'always'
+    refetchOnWindowFocus: true
   });
   useEffect(() => subscribeToSettingsRefresh(() => {
     void queryClient.invalidateQueries({ queryKey: ['service-availability'] }, { cancelRefetch: false });
   }), [queryClient]);
   return {
-    buyForMeEnabled: buyFlag && capabilities.data?.buy === true,
-    parcelDeliveryEnabled: parcelFlag && capabilities.data?.parcel === true,
+    buyForMeEnabled: ready && buyFlag && capabilities.data?.buy === true,
+    parcelDeliveryEnabled: ready && parcelFlag && capabilities.data?.parcel === true,
     payForOtherEnabled: isFeatureEnabled('enable_pay_for_other', { defaultValue: false }) && flag(getRuntimeValue('enable_pay_for_other', false)),
     fullPaymentFreeDeliveryEnabled: flag(getRuntimeValue('enable_full_payment_free_delivery', true)) && flag(getRuntimeValue('full_payment_promotion_enabled', true))
   };

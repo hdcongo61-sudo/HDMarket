@@ -36,7 +36,7 @@ import { isOrderFulfilmentComplete } from '../utils/orderStatusEngine';
 import useBuyerOrderDetailQuery from '../hooks/useBuyerOrderDetailQuery';
 import useBuyerOrderStatusMutation from '../hooks/useBuyerOrderStatusMutation';
 import useOrderRealtimeSync from '../hooks/useOrderRealtimeSync';
-import { orderQueryKeys } from '../hooks/useOrderQueryKeys';
+import { buyerOrderKeys, buyerOrderRequest, useBuyerOrderScope } from '../hooks/useBuyerOrderScope';
 import { appAlert, appConfirm } from '../utils/appDialog';
 import OrderTrackingMap from '../components/OrderTrackingMap';
 import useDeliveryLocationUpdates from '../hooks/useDeliveryLocationUpdates';
@@ -292,6 +292,11 @@ const getPrimaryActionClassName = (intent = 'primary') => {
 
 export default function OrderDetail() {
   const { orderId } = useParams();
+  const scope = useBuyerOrderScope();
+  return <BuyerOrderDetailScreen key={scope.key + ':' + String(orderId || '')} scope={scope} orderId={orderId} />;
+}
+
+function BuyerOrderDetailScreen({ scope, orderId }) {
   const navigate = useNavigate();
   const { user } = React.useContext(AuthContext);
   const { addItem } = React.useContext(CartContext);
@@ -305,14 +310,26 @@ export default function OrderDetail() {
   const { rapid3GActive, offlineBannerText, rapid3GBannerText, shouldUseOfflineSnapshot } =
     useNetworkProfile();
 
-  const [order, setOrder] = useState(null);
+  const buyerOrderDetailQuery = useBuyerOrderDetailQuery({ orderId, enabled: Boolean(orderId) });
+  const serverOrder = buyerOrderDetailQuery.data?.order || null;
+  // Render the verified query payload in the same frame that verification
+  // completes. A local cancellation timer may overlay that exact snapshot,
+  // but cannot survive replacement by a newer server response.
+  const [localOrder, setLocalOrder] = useState(null);
+  const order = localOrder?.source === serverOrder ? localOrder.order : serverOrder;
+  const setOrder = useCallback(updater => {
+    setLocalOrder(previous => {
+      const current = previous?.source === serverOrder ? previous.order : serverOrder;
+      return { source: serverOrder, order: typeof updater === 'function' ? updater(current) : updater };
+    });
+  }, [serverOrder]);
   const [trackingData, setTrackingData] = useState(null);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const unreadCount = buyerOrderDetailQuery.unreadCount;
   const [skipLoadingId, setSkipLoadingId] = useState(null);
   const [reordering, setReordering] = useState(false);
   const [editAddressModalOpen, setEditAddressModalOpen] = useState(false);
   const { products: suggestionsProducts, loading: suggestionsLoading } =
-    useOrderCategorySuggestions(order, aiRecommendationsEnabled);
+    useOrderCategorySuggestions(order, aiRecommendationsEnabled && !buyerOrderDetailQuery.readOnly);
   const [proofPreview, setProofPreview] = useState(null);
   const [queuedDeliveryActionCount, setQueuedDeliveryActionCount] = useState(0);
   const [deliveryQueueSyncing, setDeliveryQueueSyncing] = useState(false);
@@ -452,25 +469,13 @@ export default function OrderDetail() {
     [normalizeFileUrl]
   );
 
-  const buyerOrderDetailQuery = useBuyerOrderDetailQuery({
-    orderId,
-    userId: user?._id || user?.id || '',
-    enabled: Boolean(orderId)
-  });
-
   const loadOrder = useCallback(async () => {
     await buyerOrderDetailQuery.refetch();
   }, [buyerOrderDetailQuery.refetch]);
 
   useEffect(() => {
     const nextOrder = buyerOrderDetailQuery.data?.order || null;
-    setOrder(nextOrder);
-    setUnreadCount(Number(buyerOrderDetailQuery.data?.unreadCount || 0));
-  }, [buyerOrderDetailQuery.data]);
-
-  useEffect(() => {
-    const nextOrder = buyerOrderDetailQuery.data?.order || null;
-    if (!nextOrder?._id || nextOrder.status === 'cancelled') {
+    if (buyerOrderDetailQuery.readOnly || !nextOrder?._id || nextOrder.status === 'cancelled') {
       setTrackingData(null);
       return undefined;
     }
@@ -479,7 +484,7 @@ export default function OrderDetail() {
     const fetchTracking = async () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       try {
-        const { data } = await api.get(`/orders/${nextOrder._id}/tracking`);
+        const { data } = await api.get(`/orders/${nextOrder._id}/tracking`, buyerOrderRequest(scope));
         if (active) setTrackingData(data);
       } catch {
         if (!active) return;
@@ -516,6 +521,7 @@ export default function OrderDetail() {
       if (interval) window.clearInterval(interval);
     };
   }, [
+    buyerOrderDetailQuery.readOnly,
     buyerOrderDetailQuery.data?.order?._id,
     buyerOrderDetailQuery.data?.order?.createdAt,
     buyerOrderDetailQuery.data?.order?.platformDeliveryRequestId,
@@ -526,7 +532,7 @@ export default function OrderDetail() {
   useDeliveryLocationUpdates({
     orderId: buyerOrderDetailQuery.data?.order?._id,
     enabled:
-      Boolean(buyerOrderDetailQuery.data?.order?.platformDeliveryRequestId) &&
+      !buyerOrderDetailQuery.readOnly && Boolean(buyerOrderDetailQuery.data?.order?.platformDeliveryRequestId) &&
       !['cancelled', 'delivered', 'completed'].includes(
         String(buyerOrderDetailQuery.data?.order?.status || '').toLowerCase()
       ),
@@ -548,7 +554,7 @@ export default function OrderDetail() {
     scope: 'user',
     orderId,
     enabled: Boolean(orderId),
-    pollIntervalMs: 15000,
+    pollIntervalMs: 0,
     currentStatus: order?.status || ''
   });
 
@@ -557,15 +563,14 @@ export default function OrderDetail() {
       const nextOrder =
         payload?.order && typeof payload.order === 'object' ? payload.order : payload;
       if (!nextOrder?._id) return false;
-      setOrder(nextOrder);
-      queryClient.setQueryData(orderQueryKeys.detail('user', String(orderId || '')), (existing) => ({
+      queryClient.setQueryData(buyerOrderKeys.detail(scope, String(nextOrder._id)), (existing) => ({
         ...(existing || {}),
         order: nextOrder,
         unreadCount: Number(existing?.unreadCount || 0)
       }));
       return true;
     },
-    [orderId, queryClient]
+    [orderId, queryClient, scope.key]
   );
 
   const patchOrdersListPayload = useCallback((payload, nextOrder) => {
@@ -590,12 +595,12 @@ export default function OrderDetail() {
     (nextOrder) => {
       if (!nextOrder?._id) return false;
       applyOrderSnapshot(nextOrder);
-      queryClient.setQueriesData({ queryKey: orderQueryKeys.listRoot('user') }, (existing) =>
+      queryClient.setQueriesData({ queryKey: buyerOrderKeys.listRoot(scope) }, (existing) =>
         patchOrdersListPayload(existing, nextOrder)
       );
       return true;
     },
-    [applyOrderSnapshot, patchOrdersListPayload, queryClient]
+    [applyOrderSnapshot, patchOrdersListPayload, queryClient, scope.key]
   );
 
   const getOptimisticDeliveredOrder = useCallback(
@@ -614,18 +619,19 @@ export default function OrderDetail() {
 
   const invalidateOrderQueries = useCallback(async () => {
     await queryClient.invalidateQueries({
-      queryKey: orderQueryKeys.detail('user', String(orderId || '')),
+      queryKey: buyerOrderKeys.detail(scope, String(orderId || '')),
       refetchType: 'active'
     });
     await queryClient.invalidateQueries({
-      queryKey: orderQueryKeys.listRoot('user'),
+      queryKey: buyerOrderKeys.listRoot(scope),
       refetchType: 'inactive'
     });
     window.dispatchEvent(new Event('hdmarket:orders-refresh'));
-  }, [orderId, queryClient]);
+  }, [orderId, queryClient, scope.key]);
 
   const buyerStatusMutation = useBuyerOrderStatusMutation({
     orderId,
+    scope,
     onApplied: async (result) => {
       applyOrderSnapshot(result?.data);
       showToast(
@@ -650,7 +656,7 @@ export default function OrderDetail() {
     if (!order || !(await appConfirm('En confirmant, vous autorisez le vendeur à traiter immédiatement cette commande.'))) return;
     setSkipLoadingId(order._id);
     try {
-      const { data } = await api.post(`/orders/${order._id}/skip-cancellation-window`);
+      const { data } = await api.post(`/orders/${order._id}/skip-cancellation-window`, undefined, buyerOrderRequest(scope));
       applyOrderSnapshot(data);
       await invalidateOrderQueries();
     } catch (err) {
@@ -672,7 +678,7 @@ export default function OrderDetail() {
   const handleSaveAddress = async (addressData) => {
     if (!order) return;
     try {
-      const { data } = await api.patch(`/orders/${order._id}/address`, addressData);
+      const { data } = await api.patch(`/orders/${order._id}/address`, addressData, buyerOrderRequest(scope));
       applyOrderSnapshot(data);
       setEditAddressModalOpen(false);
       await invalidateOrderQueries();
@@ -700,34 +706,25 @@ export default function OrderDetail() {
       const { data } = await api.post(
         `/orders/${orderId}/confirm-delivery`,
         { confirm: true },
-        {
-          silentGlobalError: true,
-          headers: {
-            'Idempotency-Key': idempotencyKey
-          }
-        }
+        buyerOrderRequest(scope, { headers: { 'Idempotency-Key': idempotencyKey } })
       );
       return data;
     },
     verifyFn: async ({ orderId }) => {
       if (!orderId) return false;
-      const { data } = await api.get(`/orders/detail/${orderId}`, {
-        skipCache: true,
-        skipDedupe: true,
-        silentGlobalError: true,
-        headers: { 'x-skip-cache': '1', 'x-skip-dedupe': '1' },
-        timeout: 12_000
-      });
+      const { data } = await api.get(`/orders/detail/${orderId}`, buyerOrderRequest(scope, {
+        skipDedupe: true, headers: { 'x-skip-dedupe': '1' }, timeout: 12_000
+      }));
       const status = String(data?.status || '').toLowerCase();
       return ['confirmed_by_client', 'completed'].includes(status);
     },
     onMutate: async () => {
       await queryClient.cancelQueries({
-        queryKey: orderQueryKeys.detail('user', String(orderId || ''))
+        queryKey: buyerOrderKeys.detail(scope, String(orderId || ''))
       });
-      await queryClient.cancelQueries({ queryKey: orderQueryKeys.listRoot('user') });
-      const previous = queryClient.getQueryData(orderQueryKeys.detail('user', String(orderId || '')));
-      const previousLists = queryClient.getQueriesData({ queryKey: orderQueryKeys.listRoot('user') });
+      await queryClient.cancelQueries({ queryKey: buyerOrderKeys.listRoot(scope) });
+      const previous = queryClient.getQueryData(buyerOrderKeys.detail(scope, String(orderId || '')));
+      const previousLists = queryClient.getQueriesData({ queryKey: buyerOrderKeys.listRoot(scope) });
       if (order?._id) {
         const optimisticOrder = getOptimisticDeliveredOrder(order);
         applyOrderToUserCaches(optimisticOrder);
@@ -753,7 +750,7 @@ export default function OrderDetail() {
     },
     onError: (error, _variables, context) => {
       if (!context?.possiblyCommitted && context?.previous) {
-        queryClient.setQueryData(orderQueryKeys.detail('user', String(orderId || '')), context.previous);
+        queryClient.setQueryData(buyerOrderKeys.detail(scope, String(orderId || '')), context.previous);
       }
       if (!context?.possiblyCommitted && Array.isArray(context?.previousLists)) {
         context.previousLists.forEach(([queryKey, previousValue]) => {
@@ -809,12 +806,9 @@ export default function OrderDetail() {
           const { data } = await api.post(
             `/orders/${action.orderId}/confirm-delivery`,
             { confirm: true },
-            {
-              headers: {
-                'Idempotency-Key':
-                  action.idempotencyKey || createIdempotencyKey('buyer-confirm-delivery-replay')
-              }
-            }
+            buyerOrderRequest(scope, { headers: {
+              'Idempotency-Key': action.idempotencyKey || createIdempotencyKey('buyer-confirm-delivery-replay')
+            } })
           );
           if (data?._id || data?.order?._id) {
             applyOrderToUserCaches(data?.order?._id ? data.order : data);
@@ -837,7 +831,7 @@ export default function OrderDetail() {
       setDeliveryQueueSyncing(false);
       await invalidateOrderQueries();
     }
-  }, [applyOrderToUserCaches, invalidateOrderQueries, showToast, syncQueuedDeliveryActionCount, userScopeId]);
+  }, [applyOrderToUserCaches, invalidateOrderQueries, showToast, syncQueuedDeliveryActionCount, userScopeId, scope.key, scope.token]);
 
   useEffect(() => {
     syncQueuedDeliveryActionCount();
@@ -1062,7 +1056,7 @@ export default function OrderDetail() {
     }
   };
 
-  const loading = buyerOrderDetailQuery.isLoading && !order;
+  const loading = (buyerOrderDetailQuery.isLoading || Boolean(buyerOrderDetailQuery.data?.order)) && !order;
   const queryErrorMessage =
     buyerOrderDetailQuery.error?.response?.data?.message ||
     buyerOrderDetailQuery.error?.message ||
@@ -1077,13 +1071,42 @@ export default function OrderDetail() {
     );
   }
 
-  if (queryErrorMessage || !order) {
+  if (buyerOrderDetailQuery.forbidden || !scope.userId || !order || !buyerOrderDetailQuery.data?.order) {
     return (
       <div className="hd-order-flow hd-commerce-shell min-h-screen p-4">
         <Link to="/orders" className="inline-flex items-center gap-2 text-neutral-600 font-medium mb-4">
           <ArrowLeftIcon className="w-4 h-4" /> Retour aux commandes
         </Link>
-        <p className="text-red-600">{queryErrorMessage || 'Commande introuvable.'}</p>
+        <p role="alert" className="text-red-600">{queryErrorMessage || 'Commande introuvable ou indisponible hors ligne.'}</p>
+        {scope.userId && !buyerOrderDetailQuery.forbidden && (
+          <button type="button" onClick={loadOrder} className="mt-4 hd-primary-button px-4 py-3">Réessayer</button>
+        )}
+      </div>
+    );
+  }
+
+  if (buyerOrderDetailQuery.readOnly) {
+    const cached = buyerOrderDetailQuery.data.order;
+    const cachedItems = cached.items?.length ? cached.items : cached.productSnapshot ? [{ snapshot: cached.productSnapshot, quantity: 1 }] : [];
+    return (
+      <div className="hd-order-flow min-h-screen bg-[#f6f3ee] dark:bg-neutral-950">
+        <GlassHeader title={`Commande #${String(cached._id).slice(-6)}`} subtitle="Dernier état connu" backTo="/orders" />
+        <div className="mx-auto max-w-5xl px-4 py-5">
+          <p role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+            {buyerOrderDetailQuery.offlineSnapshotActive ? 'Vous êtes hors ligne.' : buyerOrderDetailQuery.isError ? 'Impossible de vérifier la commande pour le moment.' : 'Actualisation de la commande…'} Les actions sont disponibles après vérification.
+          </p>
+          <section className="mt-4 rounded-2xl border bg-white p-4 dark:bg-neutral-900">
+            <h2 className="font-bold">Dernières informations disponibles</h2>
+            <p className="mt-2">{STATUS_LABELS[cached.status] || cached.status}</p>
+            {cachedItems.map((item, i) => (
+              <p key={i} className="mt-2 text-sm">{item.snapshot?.title || item.product?.title || 'Produit'} × {item.quantity || 1}</p>
+            ))}
+            <p className="mt-4 font-semibold">Total : {formatCurrency(Number(cached.totalAmount || 0))}</p>
+          </section>
+          {!buyerOrderDetailQuery.isFetching && !buyerOrderDetailQuery.offlineSnapshotActive && (
+            <button type="button" onClick={loadOrder} className="mt-4 hd-primary-button px-4 py-3">Réessayer</button>
+          )}
+        </div>
       </div>
     );
   }

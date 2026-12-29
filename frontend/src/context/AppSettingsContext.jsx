@@ -92,25 +92,24 @@ const toBoolean = (value, fallback = false) => {
 };
 
 export const AppSettingsProvider = ({ children }) => {
-  const { user, updateUser } = useContext(AuthContext);
-  const { country: selectedCountry } = useCountry();
+  const { user, updateUser, loading: authLoading } = useContext(AuthContext);
+  const { country: selectedCountry, loading: countryLoading } = useCountry();
   const selectedCountryId = String(selectedCountry?.id || selectedCountry?._id || '');
-  const settingsRequestRef = useRef(0);
+  const settingsReady = !authLoading && Boolean(selectedCountryId || !countryLoading);
+  const settingsScope = JSON.stringify([
+    selectedCountryId || 'default', user?._id || user?.id || 'guest',
+    user?.role || '', user?.accountType || '', user?.betaTester || false,
+    user?.preferredCity || user?.city || ''
+  ]);
+  const session = useMemo(() => ({}), [settingsScope, user?.token, settingsReady]);
+  const currentSession = useRef(session);
+  currentSession.current = session;
+  const settingsFlight = useRef(null);
+  const latest = useRef(null);
+  const lastAttempt = useRef(null);
   const [loading, setLoading] = useState(true);
   const [savingPreferences, setSavingPreferences] = useState(false);
-  const [publicSettings, setPublicSettings] = useState({
-    app: {},
-    runtime: {},
-    featureFlags: {},
-    ui: {},
-    defaultLanguage: 'fr',
-    languages: [{ code: 'fr', name: 'Français', isActive: true }],
-    defaultCurrency: null,
-    currencies: [],
-    defaultCity: null,
-    cities: [],
-    communes: []
-  });
+  const [settingsResult, setSettingsResult] = useState(null);
   const [language, setLanguageState] = useState('fr');
   const [currencyCode, setCurrencyCodeState] = useState('XAF');
   const [city, setCityState] = useState('');
@@ -164,163 +163,158 @@ export const AppSettingsProvider = ({ children }) => {
       cities,
       communes: normalizedCommunes.length > 0 ? normalizedCommunes : [FALLBACK_COMMUNE]
     };
-    setPublicSettings(safe);
     return safe;
   }, []);
 
-  const loadPublicSettings = useCallback(async ({ forceRefresh = false } = {}) => {
-    const requestId = ++settingsRequestRef.current;
-    const refreshToken = Date.now();
-    const getFreshConfig = () =>
-      forceRefresh
-        ? {
-            skipCache: true,
-            headers: { 'x-skip-cache': '1', ...(selectedCountryId ? { 'x-country-id': selectedCountryId } : {}) },
-            params: { refresh: refreshToken }
-          }
-        : { silentGlobalError: true, headers: selectedCountryId ? { 'x-country-id': selectedCountryId } : {} };
-    try {
-      const { data } = await api.get('/settings/public', getFreshConfig());
-      if (requestId !== settingsRequestRef.current) return;
-      const normalized = normalizePublicPayload(data || {});
-      storage.set(STORAGE_KEYS.publicSettings, normalized);
-      return normalized;
-    } catch {
-      const [currenciesResult, citiesResult, communesResult, runtimeResult] = await Promise.allSettled([
-        api.get('/settings/currencies', getFreshConfig()),
-        api.get('/settings/cities', getFreshConfig()),
-        api.get('/settings/communes', getFreshConfig()),
-        api.get('/settings/runtime', getFreshConfig())
-      ]);
-      if (requestId !== settingsRequestRef.current) return;
+  const fallbackSettings = useMemo(() => normalizePublicPayload({}), [normalizePublicPayload]);
+  const publicSettings = settingsResult?.scope === settingsScope && settingsReady
+    ? settingsResult.payload : fallbackSettings;
 
-      const fallbackPayload = {
-        app: {},
-        runtime: {},
-        featureFlags: {},
-        ui: {},
-        defaultLanguage: 'fr',
-        languages: [{ code: 'fr', name: 'Français', isActive: true }],
-        currencies:
-          currenciesResult.status === 'fulfilled' && Array.isArray(currenciesResult.value?.data)
-            ? currenciesResult.value.data
-            : [FALLBACK_CURRENCY],
-        cities:
-          citiesResult.status === 'fulfilled' && Array.isArray(citiesResult.value?.data)
-            ? citiesResult.value.data
-            : [FALLBACK_CITY],
-        communes:
-          communesResult.status === 'fulfilled' && Array.isArray(communesResult.value?.data)
-            ? communesResult.value.data
-            : [FALLBACK_COMMUNE]
-      };
-      if (runtimeResult.status === 'fulfilled' && runtimeResult.value?.data) {
-        const runtimeResponse = runtimeResult.value.data;
-        fallbackPayload.runtime = runtimeResponse?.values || {};
-        fallbackPayload.app = {
-          information:
-            runtimeResponse?.values?.app_information &&
-            typeof runtimeResponse.values.app_information === 'object'
-              ? runtimeResponse.values.app_information
-              : {}
-        };
-        fallbackPayload.featureFlags = runtimeResponse?.featureFlags || {};
-        fallbackPayload.ui = runtimeResponse?.byCategory?.ui || {};
+  // One authoritative request per identity and market. A fresh request always
+  // bypasses the ordinary API/service worker cache because flags are targeted.
+  const loadPublicSettings = useCallback(({ forceRefresh = true, afterCurrent = false } = {}) => {
+    if (!settingsReady || currentSession.current !== session) return Promise.resolve(undefined);
+    const existing = settingsFlight.current;
+    if (existing?.session === session) {
+      if (afterCurrent && !existing.followUp) {
+        existing.followUp = existing.promise.then(() => loadPublicSettings({ forceRefresh: true }));
       }
-      const normalized = normalizePublicPayload(fallbackPayload);
-      storage.set(STORAGE_KEYS.publicSettings, normalized);
-      return normalized;
+      return existing.followUp || existing.promise;
     }
-  }, [normalizePublicPayload, selectedCountryId]);
-
-  // Feature flags can be targeted by user, beta membership, role, location, or
-  // app version. Refresh the public projection whenever the authenticated user
-  // changes so a post-login beta assignment is reflected without a reload.
-  useEffect(() => {
-    void loadPublicSettings({ forceRefresh: true });
-  }, [user?._id, user?.id, loadPublicSettings]);
-
-  useEffect(() => {
-    let refreshing = false;
-    const handleRefresh = async () => {
-      if (refreshing) return;
-      refreshing = true;
+    if (!forceRefresh && lastAttempt.current?.session === session && Date.now() - lastAttempt.current.at < 30_000) {
+      return Promise.resolve(latest.current?.session === session ? latest.current.payload : undefined);
+    }
+    lastAttempt.current = { session, at: Date.now() };
+    const controller = new AbortController();
+    const current = () => currentSession.current === session && !controller.signal.aborted;
+    const config = {
+      signal: controller.signal, keepOnNavigation: true, skipCache: true, skipDedupe: true,
+      silentGlobalError: true, matchesAuthSession: token => (token || '') === (user?.token || ''),
+      headers: { 'x-skip-cache': '1', ...(selectedCountryId ? { 'x-country-id': selectedCountryId } : {}) },
+      params: { refresh: Date.now() }
+    };
+    const publish = (payload) => {
+      if (!current()) return undefined;
+      const normalized = normalizePublicPayload(payload);
+      latest.current = { session, payload: normalized, fetchedAt: Date.now() };
+      setSettingsResult({ scope: settingsScope, payload: normalized });
+      // Only restore a matching account + market. Never restore a previous
+      // customer's targeted feature assignment from the former unscoped cache.
+      if (selectedCountryId) void storage.set(STORAGE_KEYS.publicSettings, { scope: settingsScope, payload: normalized, savedAt: Date.now() });
+      return normalized;
+    };
+    const promise = (async () => {
       try {
-        await clearCache('/settings');
-        await loadPublicSettings({ forceRefresh: true });
-      } finally {
-        refreshing = false;
+        const { data } = await api.get('/settings/public', config);
+        return publish(data || {});
+      } catch (error) {
+        if (!current()) return undefined;
+        const status = Number(error?.response?.status || 0);
+        if (status === 401 || status === 403) {
+          latest.current = { session, payload: undefined, fetchedAt: Date.now() };
+          setSettingsResult(null);
+          void storage.remove(STORAGE_KEYS.publicSettings);
+          return undefined;
+        }
+        // A transient network/timeout failure must not start four competing
+        // requests or replace valid cached settings with invented defaults.
+        // Only use legacy endpoints when the aggregate endpoint is absent.
+        if (status !== 404 && status !== 405) return latest.current?.session === session ? latest.current.payload : undefined;
+        const [currencies, cities, communes, runtime] = await Promise.allSettled([
+          api.get('/settings/currencies', config), api.get('/settings/cities', config),
+          api.get('/settings/communes', config), api.get('/settings/runtime', config)
+        ]);
+        if (![currencies, cities, communes, runtime].some(result => result.status === 'fulfilled')) return undefined;
+        const runtimeResponse = runtime.status === 'fulfilled' ? runtime.value?.data : {};
+        return publish({
+          currencies: currencies.status === 'fulfilled' ? currencies.value?.data : [],
+          cities: cities.status === 'fulfilled' ? cities.value?.data : [],
+          communes: communes.status === 'fulfilled' ? communes.value?.data : [],
+          runtime: runtimeResponse?.values || {},
+          featureFlags: runtimeResponse?.featureFlags || {},
+          ui: runtimeResponse?.byCategory?.ui || {}
+        });
+      }
+    })().finally(() => {
+      if (settingsFlight.current?.promise === promise) settingsFlight.current = null;
+    });
+    settingsFlight.current = { session, controller, promise, followUp: null };
+    return promise;
+  }, [settingsReady, settingsScope, selectedCountryId, session, user?.token, normalizePublicPayload]);
+
+  useEffect(() => {
+    if (!settingsReady) return;
+    let active = true;
+    // Restore asynchronously, without blocking the single network request.
+    void storage.get(STORAGE_KEYS.publicSettings).then(cached => {
+      if (!active || currentSession.current !== session || latest.current?.session === session) return;
+      if (selectedCountryId && cached?.scope === settingsScope && cached.payload && Date.now() - Number(cached.savedAt || 0) < 60 * 60 * 1000) {
+        setSettingsResult({ scope: settingsScope, payload: normalizePublicPayload(cached.payload) });
+      }
+    }).catch(() => {});
+    void loadPublicSettings();
+    return () => {
+      active = false;
+      if (settingsFlight.current?.session === session) {
+        settingsFlight.current.controller.abort('SETTINGS_SCOPE_CHANGED');
+        settingsFlight.current = null;
       }
     };
+  }, [settingsReady, settingsScope, selectedCountryId, session, loadPublicSettings, normalizePublicPayload]);
+
+  useEffect(() => {
+    if (!settingsReady) return;
+    let lastExplicitRefresh = 0;
+    const handleRefresh = async () => {
+      // One admin change can arrive via both BroadcastChannel and storage.
+      if (Date.now() - lastExplicitRefresh < 300) return;
+      lastExplicitRefresh = Date.now();
+      await clearCache('/settings');
+      await loadPublicSettings({ forceRefresh: true, afterCurrent: true });
+    };
     const refreshVisible = () => {
-      if (document.visibilityState === 'visible') void handleRefresh();
+      if (document.visibilityState === 'visible' && navigator.onLine !== false) void loadPublicSettings({ forceRefresh: false });
     };
     const unsubscribe = subscribeToSettingsRefresh(handleRefresh);
     window.addEventListener('focus', refreshVisible);
     document.addEventListener('visibilitychange', refreshVisible);
+    window.addEventListener('online', refreshVisible);
     const interval = window.setInterval(refreshVisible, 30_000);
     return () => {
       unsubscribe();
       window.removeEventListener('focus', refreshVisible);
       document.removeEventListener('visibilitychange', refreshVisible);
+      window.removeEventListener('online', refreshVisible);
       window.clearInterval(interval);
     };
-  }, [loadPublicSettings]);
+  }, [settingsReady, loadPublicSettings]);
 
+  // Preferences are local state, not another reason to fetch global settings.
+  // Resolve them in parallel, rather than chaining storage reads.
   useEffect(() => {
+    if (authLoading) return;
     let mounted = true;
     const bootstrap = async () => {
-      setLoading(true);
       try {
-        const cachedPayload = await storage.get(STORAGE_KEYS.publicSettings);
-        const payload =
-          cachedPayload && typeof cachedPayload === 'object'
-            ? normalizePublicPayload(cachedPayload)
-            : normalizePublicPayload({});
+        const [storedLanguage, storedCurrency, storedCity, storedAssistantChatEnabled] = await Promise.all([
+          storage.get(STORAGE_KEYS.language), storage.get(STORAGE_KEYS.currency),
+          storage.get(STORAGE_KEYS.city), storage.get(STORAGE_KEYS.assistantChatEnabled)
+        ]);
         if (!mounted) return;
-
-        const storedLanguage = (await storage.get(STORAGE_KEYS.language)) || '';
-        const storedCurrency = (await storage.get(STORAGE_KEYS.currency)) || '';
-        const storedCity = (await storage.get(STORAGE_KEYS.city)) || '';
-        const storedAssistantChatEnabled = await storage.get(STORAGE_KEYS.assistantChatEnabled);
-
-        const nextLanguage =
-          user?.preferredLanguage ||
-          storedLanguage ||
-          'fr';
-        const nextCurrency =
-          user?.preferredCurrency ||
-          storedCurrency ||
-          payload?.defaultCurrency?.code ||
-          'XAF';
-        const nextCity =
-          user?.preferredCity ||
-          user?.city ||
-          storedCity ||
-          payload?.defaultCity?.name ||
-          '';
-
-        setLanguageState(String(nextLanguage).toLowerCase());
-        setCurrencyCodeState(String(nextCurrency).toUpperCase());
-        setCityState(String(nextCity));
+        setLanguageState(String(user?.preferredLanguage || storedLanguage || 'fr').toLowerCase());
+        setCurrencyCodeState(String(user?.preferredCurrency || storedCurrency || 'XAF').toUpperCase());
+        setCityState(String(user?.preferredCity || user?.city || storedCity || ''));
         setAssistantChatEnabledState(storedAssistantChatEnabled !== false);
-        setLoading(false);
-
-        loadPublicSettings({ forceRefresh: true }).catch(() => {});
-      } catch {
-        if (!mounted) return;
       } finally {
         if (mounted) setLoading(false);
       }
     };
-    bootstrap();
-    return () => {
-      mounted = false;
-    };
-  }, [loadPublicSettings, normalizePublicPayload, user?.preferredLanguage, user?.preferredCurrency, user?.preferredCity, user?.city]);
+    void bootstrap().catch(() => {});
+    return () => { mounted = false; };
+  }, [authLoading, user?.preferredLanguage, user?.preferredCurrency, user?.preferredCity, user?.city]);
 
   useEffect(() => {
-    storage.set(STORAGE_KEYS.language, language);
+    if (!loading) storage.set(STORAGE_KEYS.language, language);
     if (typeof document !== 'undefined') {
       document.documentElement.setAttribute('lang', String(language || 'fr').toLowerCase());
     }
@@ -331,7 +325,7 @@ export const AppSettingsProvider = ({ children }) => {
         })
       );
     }
-  }, [language]);
+  }, [language, loading]);
 
   // Keeps the SEO/social <meta name="description"> in sync with the
   // admin-editable app_information.description (Admin > App Settings >
@@ -345,16 +339,16 @@ export const AppSettingsProvider = ({ children }) => {
   }, [publicSettings.app?.information?.description]);
 
   useEffect(() => {
-    storage.set(STORAGE_KEYS.currency, currencyCode);
-  }, [currencyCode]);
+    if (!loading) storage.set(STORAGE_KEYS.currency, currencyCode);
+  }, [currencyCode, loading]);
 
   useEffect(() => {
-    storage.set(STORAGE_KEYS.city, city);
-  }, [city]);
+    if (!loading) storage.set(STORAGE_KEYS.city, city);
+  }, [city, loading]);
 
   useEffect(() => {
-    storage.set(STORAGE_KEYS.assistantChatEnabled, assistantChatEnabled);
-  }, [assistantChatEnabled]);
+    if (!loading) storage.set(STORAGE_KEYS.assistantChatEnabled, assistantChatEnabled);
+  }, [assistantChatEnabled, loading]);
 
   useEffect(() => {
     storage.set('hd_public_currency_settings', {
@@ -529,6 +523,7 @@ export const AppSettingsProvider = ({ children }) => {
   const contextValue = useMemo(
     () => ({
       loading,
+      settingsResolved: settingsReady && settingsResult?.scope === settingsScope,
       savingPreferences,
       app: publicSettings.app || {},
       runtime: publicSettings.runtime || {},
@@ -559,6 +554,7 @@ export const AppSettingsProvider = ({ children }) => {
     }),
     [
       loading,
+      settingsReady, settingsResult?.scope, settingsScope,
       savingPreferences,
       publicSettings.app,
       publicSettings.runtime,

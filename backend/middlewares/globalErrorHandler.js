@@ -1,3 +1,4 @@
+import { REQUEST_TIMEOUT_MESSAGE } from '../utils/appError.js';
 import { diagnosticRoute, diagnosticError } from '../utils/errorDiagnostics.js';
 import mongoose from 'mongoose';
 import ErrorLog from '../models/errorLogModel.js';
@@ -43,7 +44,7 @@ export const toClientError = (err) => {
     return { status: 401, code: 'AUTHENTICATION_ERROR', message: 'Session expirée. Veuillez vous reconnecter.', expose: true };
   }
   if (normalizedName === 'TimeoutError' || err?.code === 'TIMEOUT_ERROR' || status === 504) {
-    return { status: 504, code: 'TIMEOUT_ERROR', message: 'Le serveur met trop de temps à répondre. Réessayez.', expose: true };
+    return { status: 504, code: 'TIMEOUT_ERROR', message: REQUEST_TIMEOUT_MESSAGE, expose: true };
   }
   if (normalizedName === 'AuthenticationError' || status === 401) {
     return { status: 401, code: 'AUTHENTICATION_ERROR', message: 'Authentification requise.', expose: true };

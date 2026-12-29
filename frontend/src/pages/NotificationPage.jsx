@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeftIcon, BellIcon, BuildingStorefrontIcon, ChatBubbleLeftRightIcon, CheckIcon, ClipboardDocumentListIcon, CreditCardIcon, CubeIcon, ExclamationCircleIcon, MagnifyingGlassIcon, ScaleIcon, ShieldExclamationIcon, SparklesIcon, SpeakerXMarkIcon, TrashIcon, TruckIcon } from '@heroicons/react/24/outline';
 import AuthContext from '../context/AuthContext';
 import GlassHeader from '../components/orders/GlassHeader';
-import useUserNotifications, { triggerNotificationsRefresh } from '../hooks/useUserNotifications';
+import useUserNotifications from '../hooks/useUserNotifications';
 import usePullToRefresh from '../hooks/usePullToRefresh';
 import api, { clearCache } from '../services/api';
 import { buildProductPath, buildShopPath } from '../utils/links';
@@ -14,7 +14,6 @@ import NotificationSkeleton from '../components/notifications/NotificationSkelet
 import NetworkFallbackCard from '../components/ui/NetworkFallbackCard';
 import { useAppSettings } from '../context/AppSettingsContext';
 import useNetworkProfile from '../hooks/useNetworkProfile';
-import { loadOfflineSnapshot, saveOfflineSnapshot } from '../utils/offlineSnapshots';
 
 const ORDER_TYPES = new Set([
   'order_placed',
@@ -321,18 +320,10 @@ export default function NotificationPage({ onClose }) {
   const navigate = useNavigate();
   const { user } = useContext(AuthContext);
   const { t, language } = useAppSettings();
-  const [offlineSnapshotActive, setOfflineSnapshotActive] = useState(false);
-  const [snapshotCounts, setSnapshotCounts] = useState(null);
-  const { counts, loading, error, refresh, updateCounts } = useUserNotifications(Boolean(user), {
-    skipRefreshEvent: true
-  });
-  const { rapid3GActive, shouldUseOfflineSnapshot, offlineBannerText, rapid3GBannerText } =
-    useNetworkProfile();
-  const snapshotKey = useMemo(
-    () => ['notifications', user?._id || user?.id || 'guest'].join(':'),
-    [user?._id, user?.id]
-  );
-  const effectiveCounts = offlineSnapshotActive && snapshotCounts ? snapshotCounts : counts;
+  const { counts: effectiveCounts, loading, error, hasData, fromSnapshot, refresh, refreshIfStale, updateCounts, beginMutation } = useUserNotifications();
+  const { rapid3GActive, offline, offlineBannerText, rapid3GBannerText } = useNetworkProfile();
+  const offlineSnapshotActive = hasData && offline;
+  useEffect(() => { void refreshIfStale(); }, [refreshIfStale]);
   const alerts = Array.isArray(effectiveCounts?.alerts) ? effectiveCounts.alerts : [];
   const unreadCount = Number(effectiveCounts?.unreadCount || 0);
 
@@ -359,38 +350,6 @@ export default function NotificationPage({ onClose }) {
     ],
     [t]
   );
-
-  useEffect(() => {
-    if (!user) {
-      setOfflineSnapshotActive(false);
-      setSnapshotCounts(null);
-    }
-  }, [user]);
-
-  useEffect(() => {
-    if (!counts || shouldUseOfflineSnapshot) return;
-    saveOfflineSnapshot(snapshotKey, {
-      alerts: Array.isArray(counts?.alerts) ? counts.alerts : [],
-      unreadCount: Number(counts?.unreadCount || 0),
-      commentAlerts: Number(counts?.commentAlerts || 0)
-    });
-    setOfflineSnapshotActive(false);
-  }, [counts, shouldUseOfflineSnapshot, snapshotKey]);
-
-  useEffect(() => {
-    if (!error || !shouldUseOfflineSnapshot) return;
-    let cancelled = false;
-    loadOfflineSnapshot(snapshotKey).then((snapshot) => {
-      if (cancelled) return;
-      if (snapshot && typeof snapshot === 'object') {
-        setSnapshotCounts(snapshot);
-        setOfflineSnapshotActive(true);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [error, shouldUseOfflineSnapshot, snapshotKey]);
 
   const { pullDistance, refreshing, bind } = usePullToRefresh(
     async () => {
@@ -477,6 +436,7 @@ export default function NotificationPage({ onClose }) {
     if (!Array.isArray(notificationIds) || !notificationIds.length) return;
     const normalizedIds = notificationIds.map((id) => String(id)).filter(Boolean);
     if (!normalizedIds.length) return;
+    const release = beginMutation();
     setMarkingIds((prev) => new Set([...prev, ...normalizedIds]));
 
     // Optimistic update — update count immediately before server confirms
@@ -499,7 +459,6 @@ export default function NotificationPage({ onClose }) {
         commentAlerts: Math.max(0, Number(prev?.commentAlerts || 0) - markedUnread)
       };
     });
-    triggerNotificationsRefresh({ type: 'markRead', notificationIds: normalizedIds, refetch: false });
 
     // Confirm with server (non-blocking for UX)
     try {
@@ -521,17 +480,13 @@ export default function NotificationPage({ onClose }) {
           commentAlerts: Number(prev?.commentAlerts || 0) + optimisticUnreadCount
         };
       });
-      triggerNotificationsRefresh({
-        type: 'markReadRollback',
-        notificationIds: normalizedIds,
-        refetch: false
-      });
       setActionError(
         requestError?.response?.data?.message ||
           requestError?.message ||
           t('notifications.errors.markRead', 'Impossible de marquer la notification comme lue.')
       );
     } finally {
+      release();
       setMarkingIds((prev) => {
         const next = new Set(prev);
         normalizedIds.forEach((id) => next.delete(id));
@@ -552,6 +507,7 @@ export default function NotificationPage({ onClose }) {
     const notificationIdStr = String(notificationId);
     if (deletingIds.has(notificationIdStr)) return;
     setActionError('');
+    const release = beginMutation();
     setDeletingIds((prev) => new Set([...prev, notificationIdStr]));
     let previousState = null;
     let deletedAlert = null;
@@ -581,7 +537,6 @@ export default function NotificationPage({ onClose }) {
         headers: { 'x-skip-cache': '1' }
       });
       await clearCache('/users/notifications');
-      triggerNotificationsRefresh({ type: 'delete', notificationId: notificationIdStr, refetch: false });
       if (deletedAlert) setUndoDelete(deletedAlert);
     } catch (requestError) {
       if (previousState) updateCounts(previousState);
@@ -591,6 +546,7 @@ export default function NotificationPage({ onClose }) {
           t('notifications.errors.delete', 'Impossible de supprimer la notification.')
       );
     } finally {
+      release();
       setDeletingIds((prev) => {
         const next = new Set(prev);
         next.delete(notificationIdStr);
@@ -602,17 +558,25 @@ export default function NotificationPage({ onClose }) {
   const restoreLastDeleted = async () => {
     if (!undoDelete?._id) return;
     const restored = undoDelete;
+    const release = beginMutation();
     setUndoDelete(null);
-    await api.patch(`/users/notifications/${restored._id}/state`, { action: 'restore' });
-    updateCounts((prev) => ({
-      ...prev,
-      alerts: [restored, ...(prev?.alerts || [])],
-      unreadCount: Number(prev?.unreadCount || 0) + (restored.isNew ? 1 : 0)
-    }));
+    try {
+      await api.patch(`/users/notifications/${restored._id}/state`, { action: 'restore' });
+      updateCounts(prev => ({
+        ...prev,
+        alerts: [restored, ...(prev?.alerts || []).filter(item => item._id !== restored._id)],
+        unreadCount: Number(prev?.unreadCount || 0) + (restored.isNew ? 1 : 0),
+        commentAlerts: Number(prev?.commentAlerts || 0) + (restored.isNew ? 1 : 0)
+      }));
+    } catch (requestError) {
+      setUndoDelete(restored);
+      setActionError(requestError?.response?.data?.message || 'Restauration impossible.');
+    } finally { release(); }
   };
 
   const handleMarkAllRead = async () => {
     if (!unreadCount || markingAll) return;
+    const release = beginMutation();
     setMarkingAll(true);
     setActionError('');
     try {
@@ -624,7 +588,6 @@ export default function NotificationPage({ onClose }) {
         unreadCount: 0,
         commentAlerts: 0
       }));
-      triggerNotificationsRefresh({ type: 'markAllRead', refetch: false });
     } catch (requestError) {
       setActionError(
         requestError?.response?.data?.message ||
@@ -632,36 +595,58 @@ export default function NotificationPage({ onClose }) {
           t('notifications.errors.markAllRead', 'Impossible de marquer toutes les notifications.')
       );
     } finally {
+      release();
       setMarkingAll(false);
     }
   };
 
   const handleNotificationState = async (alert, action, extra = {}) => {
-    await api.patch(`/users/notifications/${alert._id}/state`, { action, ...extra });
-    updateCounts((prev) => ({
-      ...prev,
-      alerts: (prev?.alerts || [])
-        .map((item) => String(item._id) === String(alert._id)
-          ? { ...item, pinnedAt: action === 'pin' ? new Date().toISOString() : action === 'unpin' ? null : item.pinnedAt }
-          : item)
-        .filter((item) => action !== 'snooze' || String(item._id) !== String(alert._id))
-    }));
+    const release = beginMutation();
+    try {
+      await api.patch(`/users/notifications/${alert._id}/state`, { action, ...extra });
+      updateCounts(prev => {
+        const hiddenUnread = action === 'snooze' && prev.alerts.some(item => item._id === alert._id && item.isNew) ? 1 : 0;
+        return {
+          ...prev,
+          alerts: (prev.alerts || [])
+            .map(item => String(item._id) === String(alert._id)
+              ? { ...item, pinnedAt: action === 'pin' ? new Date().toISOString() : action === 'unpin' ? null : item.pinnedAt }
+              : item)
+            .filter(item => action !== 'snooze' || String(item._id) !== String(alert._id)),
+          unreadCount: Math.max(0, Number(prev.unreadCount || 0) - hiddenUnread),
+          commentAlerts: Math.max(0, Number(prev.commentAlerts || 0) - hiddenUnread)
+        };
+      });
+    } catch (requestError) {
+      setActionError(requestError?.response?.data?.message || 'Impossible de modifier cette notification.');
+    } finally { release(); }
   };
 
   const handleBulkDelete = async () => {
     const ids = Array.from(selectedIds);
     if (!ids.length) return;
-    const removed = alerts.filter((alert) => ids.includes(String(alert._id)));
-    updateCounts((prev) => ({ ...prev, alerts: (prev?.alerts || []).filter((alert) => !ids.includes(String(alert._id))) }));
+    const release = beginMutation();
+    const removed = alerts.filter(alert => ids.includes(String(alert._id)));
+    const removedUnread = removed.filter(alert => alert.isNew).length;
+    updateCounts(prev => ({
+      ...prev,
+      alerts: (prev.alerts || []).filter(alert => !ids.includes(String(alert._id))),
+      unreadCount: Math.max(0, Number(prev.unreadCount || 0) - removedUnread),
+      commentAlerts: Math.max(0, Number(prev.commentAlerts || 0) - removedUnread)
+    }));
     setSelectedIds(new Set());
     setSelectionMode(false);
     try {
       await api.post('/users/notifications/bulk-delete', { notificationIds: ids });
-      triggerNotificationsRefresh({ type: 'bulkDelete', refetch: false });
     } catch (requestError) {
-      updateCounts((prev) => ({ ...prev, alerts: [...removed, ...(prev?.alerts || [])] }));
+      updateCounts(prev => ({
+        ...prev,
+        alerts: [...removed, ...(prev.alerts || []).filter(alert => !ids.includes(String(alert._id)))],
+        unreadCount: Number(prev.unreadCount || 0) + removedUnread,
+        commentAlerts: Number(prev.commentAlerts || 0) + removedUnread
+      }));
       setActionError(requestError?.response?.data?.message || 'Suppression impossible.');
-    }
+    } finally { release(); }
   };
 
   const muteActiveCategory = async () => {
@@ -670,9 +655,14 @@ export default function NotificationPage({ onClose }) {
     const types = [...new Set(alerts.filter((alert) => applyFilter(alert, activeFilter)).map((alert) => alert.type).filter((type) => type && supported.has(type)))];
     if (!types.length) return;
     const payload = Object.fromEntries(types.map((type) => [type, false]));
-    await api.patch('/users/notification-preferences', payload);
-    updateCounts((prev) => ({ ...prev, preferences: { ...(prev?.preferences || {}), ...payload } }));
-    setActionError(`Notifications « ${activeFilter} » désactivées.`);
+    const release = beginMutation();
+    try {
+      await api.patch('/users/notification-preferences', payload);
+      updateCounts(prev => ({ ...prev, preferences: { ...(prev?.preferences || {}), ...payload } }));
+      setActionError(`Notifications « ${activeFilter} » désactivées.`);
+    } catch (requestError) {
+      setActionError(requestError?.response?.data?.message || 'Impossible de mettre à jour les préférences.');
+    } finally { release(); }
   };
 
   if (!user) {
@@ -696,7 +686,7 @@ export default function NotificationPage({ onClose }) {
       <header className="border-b border-[#f5f2ee] bg-white/95 dark:border-neutral-800 dark:bg-neutral-950/95">
         <div className="mx-auto flex min-h-[60px] max-w-3xl items-center px-2">
           <button type="button" onClick={onClose ?? (() => navigate(-1))} className="inline-flex h-11 w-11 items-center justify-center text-[#231f1b] dark:text-white" aria-label={t('common.back', 'Retour')}><ArrowLeftIcon className="h-5 w-5" /></button>
-          <h1 className="min-w-0 flex-1 text-[17px] font-black text-[#231f1b] dark:text-white">{t('notifications.title', 'Notifications')} <span className="text-[#8a8378]">({unreadCount})</span></h1>
+          <h1 className="min-w-0 flex-1 text-[17px] font-black text-[#231f1b] dark:text-white">{t('notifications.title', 'Notifications')} <span className="text-[#8a8378]">({hasData ? unreadCount : "…"})</span></h1>
           <button
             type="button"
             onClick={handleMarkAllRead}
@@ -790,11 +780,18 @@ export default function NotificationPage({ onClose }) {
             </div>
           )}
 
-          {loading ? (
-            <div className="mt-3">
-              <NotificationSkeleton count={8} />
+          {hasData && (loading || error || fromSnapshot) && (
+            <div className="flex items-center justify-between gap-2 px-1 pt-3 text-xs text-neutral-600" role="status">
+              <span>{loading ? t('notifications.refreshing', 'Actualisation…') : t('notifications.cached', 'Dernières notifications disponibles')}</span>
+              {!loading && (error || fromSnapshot) && <button type="button" className="min-h-10 font-semibold text-orange-800" onClick={() => refresh()}>{t('common.retry', 'Réessayer')}</button>}
             </div>
-          ) : error && !offlineSnapshotActive ? (
+          )}
+
+          {loading && !hasData ? (
+            <div className="mt-3">
+              <NotificationSkeleton count={6} />
+            </div>
+          ) : error && !hasData ? (
             <div className="mt-6">
               <div className="rounded-2xl border border-gray-200 bg-white p-1 shadow-sm">
                 <NetworkFallbackCard

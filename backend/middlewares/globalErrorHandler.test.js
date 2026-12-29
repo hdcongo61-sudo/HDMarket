@@ -2,6 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { toClientError } from './globalErrorHandler.js';
 
 describe('global error mapping', () => {
+  it.each([
+    { name: 'TimeoutError' }, { code: 'TIMEOUT_ERROR' }, { status: 504 }
+  ])('uses customer-friendly timeout copy for %o', (properties) => {
+    const error = Object.assign(new Error('old message'), properties);
+    expect(toClientError(error)).toEqual({
+      status: 504, code: 'TIMEOUT_ERROR',
+      message: 'La connexion prend plus de temps que prévu. Veuillez réessayer.',
+      expose: true
+    });
+  });
   it('preserves an unavailable Image Studio capability as 503', () => {
     const error = new Error('Ce traitement intelligent n’est pas encore activé sur ce serveur HDMarket.');
     error.statusCode = 503;

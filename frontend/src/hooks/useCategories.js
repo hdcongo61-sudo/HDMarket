@@ -1,6 +1,7 @@
-import { useState, useEffect, useMemo, useContext, useCallback } from 'react';
+import { useEffect, useMemo, useContext, useCallback, useSyncExternalStore } from 'react';
 import CountryContext from '../context/CountryContext';
-import api from '../services/api';
+import AuthContext from '../context/AuthContext';
+import { getCategoryTreeStore, emptyCategoryTree } from '../utils/categoryTreeStore';
 import legacyCategoryGroups from '../data/categories';
 import { BuildingOffice2Icon, CubeIcon, DevicePhoneMobileIcon, FireIcon, GlobeAltIcon, HeartIcon, HomeIcon, ShoppingBagIcon, SparklesIcon, TruckIcon } from '@heroicons/react/24/outline';
 
@@ -128,38 +129,20 @@ const legacyBrowseAliases = {
 
 export default function useCategories() {
   const countryContext = useContext(CountryContext);
+  const { user, loading: authLoading } = useContext(AuthContext);
   const market = countryContext?.country;
-  const scope = String(market?.id || market?._id || market?.code || 'default');
-  const [result, setResult] = useState({ scope: null, tree: [], collections: [], error: null });
-
-  useEffect(() => {
-    let cancelled = false;
-    let generation = 0;
-    const fetchCategories = async (force = false) => {
-      const request = ++generation;
-      try {
-        const { data } = await api.get('/categories/tree', {
-          ...(market?.id || market?._id ? { headers: { 'x-country-id': market.id || market._id } } : {}),
-          silentGlobalError: true,
-          ...(force ? { skipCache: true } : {})
-        });
-        if (!cancelled && request === generation) setResult({
-          scope, tree: Array.isArray(data?.tree) ? data.tree : [],
-          collections: Array.isArray(data?.browseCollections) ? data.browseCollections : [],
-          error: null
-        });
-      } catch (error) {
-        if (!cancelled && request === generation) setResult({ scope, tree: [], collections: [], error });
-      }
-    };
-    fetchCategories();
-    const refresh = () => fetchCategories(true);
-    window.addEventListener('hdmarket:categories-changed', refresh);
-    return () => { cancelled = true; window.removeEventListener('hdmarket:categories-changed', refresh); };
-  }, [scope]);
-  const scoped = result.scope === scope;
-  const tree = useMemo(() => scoped ? result.tree : [], [scoped, result.tree]);
-  const collections = useMemo(() => scoped ? result.collections : [], [scoped, result.collections]);
+  const countryId = market?.id || market?._id || '';
+  const countryCode = market?.code || '';
+  const ready = !authLoading && Boolean(countryId || countryCode || !countryContext?.loading);
+  const scope = JSON.stringify([countryId || countryCode || 'default', user?._id || user?.id || 'guest', user?.role || '']);
+  const treeStore = useMemo(() => ready ? getCategoryTreeStore(scope, { countryId, countryCode, token: user?.token }) : null,
+    [ready, scope, countryId, countryCode, user?.token]);
+  const subscribe = useCallback(listener => treeStore ? treeStore.subscribe(listener) : () => {}, [treeStore]);
+  const getSnapshot = useCallback(() => treeStore?.getSnapshot() || emptyCategoryTree, [treeStore]);
+  const result = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  useEffect(() => { if (treeStore) void treeStore.refresh(); }, [treeStore]);
+  const tree = result.tree;
+  const collections = result.collections;
   const categoryGroups = useMemo(() => normalizeTree(tree), [tree]);
   const effectiveCategoryGroups = useMemo(
     () => (categoryGroups.length > 0 ? categoryGroups : legacyCategoryGroups),
@@ -185,8 +168,8 @@ export default function useCategories() {
     browseCategoryGroups,
     allCategoryOptions,
     getCategoryMeta,
-    loading: !scoped,
-    error: scoped ? result.error : null,
+    loading: !result.hasData && !result.error,
+    error: result.error,
     rawTree: tree
   };
 }

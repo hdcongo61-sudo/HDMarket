@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import { io } from 'socket.io-client';
-import api from '../services/api';
-import storage from '../utils/storage.js';
+import api, { isApiCanceledError } from '../services/api';
+import { clearNotificationSnapshot, loadNotificationSnapshot, saveNotificationSnapshot } from '../utils/notificationSnapshots.js';
 
 const DEFAULT_PREFERENCES = Object.freeze({
   product_comment: true,
@@ -70,7 +70,7 @@ const buildDefaultPreferences = () => ({ ...DEFAULT_PREFERENCES });
 const normalizePreferences = (prefs = {}) => {
   const merged = buildDefaultPreferences();
   Object.keys(merged).forEach((key) => {
-    if (typeof prefs[key] === 'boolean') {
+    if (typeof prefs?.[key] === 'boolean') {
       merged[key] = prefs[key];
     }
   });
@@ -191,17 +191,6 @@ const applyNotificationsPatch = (prev, patch = {}) => {
   return state;
 };
 
-const readAuthToken = async () => {
-  try {
-    const token = await storage.get('qm_token');
-    if (typeof token === 'string') return token.trim();
-    if (!token) return '';
-    return String(token).trim();
-  } catch {
-    return '';
-  }
-};
-
 const shouldRefreshOrdersFromNotification = (eventName) => {
   const normalized = String(eventName || '').trim().toLowerCase();
   if (!normalized) return false;
@@ -212,270 +201,258 @@ const shouldRefreshOrdersFromNotification = (eventName) => {
   );
 };
 
-export default function useUserNotifications(enabled, options = {}) {
-  const { skipRefreshEvent = false } = options;
-  const [counts, setCounts] = useState(() => buildInitialState());
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+const FRESH_MS = 30_000;
+const initial = enabled => ({ counts: buildInitialState(), loading: enabled, error: '', hasData: false, fromSnapshot: false, updatedAt: 0 });
+const noop = () => {};
+const empty = { ...initial(false), refresh: async () => buildInitialState(), refreshIfStale: async () => buildInitialState(), updateCounts: noop, beginMutation: () => noop };
+export const NotificationContext = createContext(empty);
+export default function useUserNotifications() {
+  return useContext(NotificationContext);
+}
 
-  const EVENT_KEY = 'hdmarket:notifications-refresh';
+// One store/transport per signed-in account and market, independent of route
+// and notification overlay. In-flight reads are coalesced; optimistic actions
+// can never be overwritten by a response started before them.
+export function useNotificationStore({ enabled, scope, token, countryId, countryCode }) {
+  const session = useMemo(() => ({}), [scope, token, countryId, countryCode]);
+  const currentSession = useRef(session);
+  currentSession.current = session;
+  const [state, setState] = useState(() => ({ ...initial(enabled), session }));
+  const stateRef = useRef(state);
+  const active = useRef(false);
+  const flight = useRef(null);
+  const controller = useRef(null);
+  const generation = useRef(0);
+  const revision = useRef(0);
+  const mutations = useRef(0);
+  const queued = useRef(false);
+  const refreshTimer = useRef(null);
+  const refreshNeedsEvent = useRef(false);
+  const refreshRef = useRef(null);
 
-  /** Update counts locally without refetch (e.g. after mark-as-read or delete). */
-  const updateCounts = useCallback((updater) => {
-    setCounts((prev) => (typeof updater === 'function' ? updater(prev) : updater));
-  }, []);
+  const publish = useCallback(updater => {
+    if (!active.current || currentSession.current !== session) return stateRef.current;
+    const value = typeof updater === 'function' ? updater(stateRef.current) : updater;
+    const next = { ...value, session };
+    stateRef.current = next;
+    setState(next);
+    return next;
+  }, [session]);
 
-  const fetchData = useCallback(async () => {
-    if (!enabled) {
-      const emptyState = buildInitialState();
-      setCounts(emptyState);
-      return emptyState;
-    }
-    const token = await readAuthToken();
-    if (!token) {
-      const emptyState = buildInitialState();
-      setCounts(emptyState);
-      setError('');
-      return emptyState;
-    }
-    setLoading(true);
-    try {
-      const { data } = await api.get('/users/notifications', {
-        skipCache: true,
-        headers: { 'x-skip-cache': '1' }
-      });
-      const unread =
-        typeof data?.unreadCount === 'number'
-          ? data.unreadCount
-          : typeof data?.commentAlerts === 'number'
-          ? data.commentAlerts
-          : 0;
-      const alerts = Array.isArray(data?.alerts) ? data.alerts : [];
-      const nextState = {
-        commentAlerts: unread,
-        unreadCount: unread,
-        alerts,
-        preferences: normalizePreferences(data?.preferences)
-      };
-      setCounts((previousState) => mergeNotificationSnapshot(previousState, nextState));
-      setError('');
-      return nextState;
-    } catch (e) {
-      if (e?.response?.status === 401 || e?.response?.status === 403) {
-        const emptyState = buildInitialState();
-        setCounts(emptyState);
-        setError('');
-        return emptyState;
+  const updateCounts = useCallback(updater => {
+    if (!active.current || currentSession.current !== session) return;
+    revision.current++;
+    publish(prev => ({ ...prev, counts: typeof updater === 'function' ? updater(prev.counts) : updater }));
+  }, [publish, session]);
+
+  const flushQueued = useCallback(() => {
+    if (!active.current || currentSession.current !== session || !queued.current || mutations.current || flight.current) return;
+    queued.current = false;
+    queueMicrotask(() => { if (active.current && currentSession.current === session) void refreshRef.current?.(); });
+  }, [session]);
+
+  const beginMutation = useCallback(() => {
+    if (!active.current || currentSession.current !== session) return noop;
+    mutations.current++;
+    revision.current++;
+    if (flight.current) queued.current = true;
+    let finished = false;
+    return () => {
+      if (finished || currentSession.current !== session) return;
+      finished = true;
+      mutations.current = Math.max(0, mutations.current - 1);
+      revision.current++;
+      if (!active.current) return;
+      if (!mutations.current && stateRef.current.hasData && !stateRef.current.fromSnapshot) {
+        void saveNotificationSnapshot(scope, stateRef.current.counts);
       }
-      setError(e.response?.data?.message || e.message || 'Erreur lors du chargement des notifications.');
-      return buildInitialState();
-    } finally {
-      setLoading(false);
+      flushQueued();
+    };
+  }, [scope, flushQueued, session]);
+
+  const fetchData = useCallback((options = {}) => {
+    if (!enabled || !active.current || currentSession.current !== session || !token) return Promise.resolve(buildInitialState());
+    const force = options.force !== false;
+    const event = options.event === true;
+    if (!force && stateRef.current.updatedAt && Date.now() - stateRef.current.updatedAt < FRESH_MS) {
+      return Promise.resolve(stateRef.current.counts);
     }
-  }, [enabled]);
+    if (mutations.current || flight.current) {
+      if (event) queued.current = true;
+      return flight.current || Promise.resolve(stateRef.current.counts);
+    }
+
+    const requestGeneration = ++generation.current;
+    const startRevision = revision.current;
+    const abort = new AbortController();
+    controller.current = abort;
+    const current = () => active.current && currentSession.current === session && generation.current === requestGeneration && !abort.signal.aborted;
+    publish(prev => ({ ...prev, loading: true, error: '' }));
+    const promise = api.get('/users/notifications', {
+      signal: abort.signal, skipCache: true, skipDedupe: true, keepOnNavigation: true, silentGlobalError: true,
+      matchesAuthSession: candidate => candidate === token,
+      headers: {
+        'x-skip-cache': '1',
+        ...(countryId ? { 'x-country-id': countryId } : countryCode ? { 'x-country-code': countryCode } : {})
+      }
+    }).then(({ data }) => {
+      if (!current()) return stateRef.current.counts;
+      if (revision.current !== startRevision || mutations.current) {
+        queued.current = true;
+        return stateRef.current.counts;
+      }
+      if (!Array.isArray(data?.alerts)) throw new Error('Impossible de charger les notifications.');
+      const unread = typeof data.unreadCount === 'number' ? data.unreadCount
+        : typeof data.commentAlerts === 'number' ? data.commentAlerts
+        : data.alerts.filter(alert => alert.isNew).length;
+      const next = publish(prev => ({
+        counts: mergeNotificationSnapshot(prev.counts, {
+          alerts: data.alerts, unreadCount: unread, commentAlerts: unread,
+          preferences: normalizePreferences(data.preferences)
+        }),
+        hasData: true, fromSnapshot: false, error: '', loading: false, updatedAt: Date.now()
+      }));
+      void saveNotificationSnapshot(scope, next.counts);
+      return next.counts;
+    }).catch(error => {
+      if (!current()) return stateRef.current.counts;
+      if (isApiCanceledError(error) && !error?.isTimeout) {
+        if (!stateRef.current.hasData) publish(prev => ({ ...prev, error: 'Impossible de charger les notifications.' }));
+        return stateRef.current.counts;
+      }
+      if ([401, 403].includes(Number(error?.response?.status))) {
+        publish({ ...initial(false), error: 'Accès aux notifications indisponible.' });
+        void clearNotificationSnapshot(scope);
+      } else {
+        publish(prev => ({ ...prev, error: error?.response?.data?.message || error.message || 'Impossible de charger les notifications.' }));
+      }
+      return stateRef.current.counts;
+    }).finally(() => {
+      if (generation.current !== requestGeneration) return;
+      flight.current = null;
+      controller.current = null;
+      if (active.current) publish(prev => ({ ...prev, loading: false }));
+      flushQueued();
+    });
+    flight.current = promise;
+    return promise;
+  }, [enabled, token, scope, countryId, countryCode, publish, flushQueued, session]);
+  refreshRef.current = fetchData;
+  const refreshIfStale = useCallback(() => fetchData({ force: false }), [fetchData]);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
-
-  const eventSourceRef = useRef(null);
-  const retryRef = useRef(null);
-  const socketRef = useRef(null);
-  const refreshTimerRef = useRef(null);
-
-  const scheduleRefresh = useCallback(() => {
-    if (refreshTimerRef.current) {
-      clearTimeout(refreshTimerRef.current);
+    active.current = true;
+    mutations.current = 0;
+    revision.current = 0;
+    publish(initial(enabled));
+    if (!enabled || !token) {
+      publish(initial(false));
+    } else {
+      void loadNotificationSnapshot(scope).then(snapshot => {
+        if (!active.current || currentSession.current !== session || !snapshot || stateRef.current.hasData || stateRef.current.updatedAt) return;
+        if (stateRef.current.error === 'Accès aux notifications indisponible.') return;
+        publish(prev => ({ ...prev, counts: { ...snapshot, preferences: normalizePreferences(snapshot.preferences) }, hasData: true, fromSnapshot: true }));
+      });
+      void fetchData();
     }
-    refreshTimerRef.current = setTimeout(() => {
-      fetchData();
+    return () => {
+      active.current = false;
+      generation.current++;
+      controller.current?.abort('NOTIFICATION_SESSION_CHANGED');
+      controller.current = null;
+      flight.current = null;
+      queued.current = false;
+      clearTimeout(refreshTimer.current);
+      refreshNeedsEvent.current = false;
+    };
+  }, [enabled, token, scope, fetchData, publish, session]);
+
+  const scheduleRefresh = useCallback((event = true) => {
+    if (!enabled || !active.current) return;
+    refreshNeedsEvent.current = refreshNeedsEvent.current || event;
+    clearTimeout(refreshTimer.current);
+    refreshTimer.current = setTimeout(() => {
+      const force = refreshNeedsEvent.current;
+      refreshNeedsEvent.current = false;
+      void fetchData({ force, event: force });
     }, 120);
-  }, [fetchData]);
+  }, [enabled, fetchData]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return () => {};
-
-    const closeSource = () => {
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-        eventSourceRef.current = null;
-      }
-    };
-
-    const clearRetry = () => {
-      if (retryRef.current) {
-        clearTimeout(retryRef.current);
-        retryRef.current = null;
-      }
-    };
-
-    if (!enabled) {
-      closeSource();
-      clearRetry();
-      setCounts(buildInitialState());
-      setError('');
-      return () => {
-        closeSource();
-        clearRetry();
-      };
-    }
-
+    if (!enabled || !token || typeof window === 'undefined') return;
     let cancelled = false;
-
-    const initializeStream = async () => {
-      const token = await readAuthToken();
-      if (cancelled) return;
-      if (!token) {
-        closeSource();
-        clearRetry();
-        return;
-      }
-
-      const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5001/api';
-      const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
-      const streamUrl = new URL('users/notifications/stream', normalizedBase);
-      streamUrl.searchParams.set('token', token);
-
-      const connect = () => {
-        if (cancelled) return;
-        clearRetry();
-        closeSource();
-        const source = new EventSource(streamUrl.toString());
-        eventSourceRef.current = source;
-
-        source.onopen = () => {
-          scheduleRefresh();
-        };
-
-        source.onmessage = (event) => {
-          if (!event?.data) return;
-          try {
-            const payload = JSON.parse(event.data);
-            if (payload?.type === 'connected') return;
-          } catch {
-            // ignore parse errors and still refresh
-          }
-          scheduleRefresh();
-        };
-
-        source.onerror = () => {
-          closeSource();
-          retryRef.current = setTimeout(() => {
-            if (!cancelled) connect();
-          }, 5000);
-        };
-      };
-
-      connect();
+    let fallbackTimer = null;
+    let source = null;
+    const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5001/api';
+    const origin = baseUrl.replace(/\/api\/?$/, '');
+    const socket = io(`${origin}/notifications`, {
+      auth: { token }, transports: ['websocket', 'polling'],
+      reconnectionAttempts: 20, reconnectionDelay: 800
+    });
+    const closeSse = () => {
+      if (source) { source.close(); source = null; }
     };
-
-    initializeStream();
-
+    const startSse = () => {
+      if (cancelled || socket.connected || source || typeof EventSource !== 'function') return;
+      const url = new URL('users/notifications/stream', baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`);
+      url.searchParams.set('token', token);
+      source = new EventSource(url.toString());
+      source.onopen = () => scheduleRefresh(false);
+      source.onmessage = event => {
+        try { if (JSON.parse(event.data)?.type === 'connected') return; } catch {}
+        scheduleRefresh();
+      };
+      // Native EventSource retries automatically when the connection drops.
+    };
+    socket.on('connect', () => {
+      clearTimeout(fallbackTimer);
+      closeSse();
+      scheduleRefresh(false);
+    });
+    socket.on('notification', () => scheduleRefresh());
+    socket.on('notifications:refresh', payload => {
+      scheduleRefresh();
+      if (shouldRefreshOrdersFromNotification(payload?.event)) window.dispatchEvent(new Event('hdmarket:orders-refresh'));
+    });
+    socket.on('connect_error', startSse);
+    socket.on('disconnect', startSse);
+    fallbackTimer = setTimeout(startSse, 2500);
     return () => {
       cancelled = true;
-      closeSource();
-      clearRetry();
+      clearTimeout(fallbackTimer);
+      closeSse();
+      socket.disconnect();
+      clearTimeout(refreshTimer.current);
     };
-  }, [enabled, scheduleRefresh]);
+  }, [enabled, token, scheduleRefresh]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return () => {};
-    let cancelled = false;
-    let mountedSocket = null;
-
-    if (!enabled) {
-      if (socketRef.current) {
-        socketRef.current.disconnect();
-        socketRef.current = null;
-      }
-      return () => {};
-    }
-
-    const initializeSocket = async () => {
-      const token = await readAuthToken();
-      if (cancelled || !token) return;
-
-      const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5001/api';
-      const origin = apiBase.replace(/\/api\/?$/, '');
-      const socket = io(`${origin}/notifications`, {
-        auth: { token },
-        transports: ['websocket', 'polling'],
-        reconnectionAttempts: 20,
-        reconnectionDelay: 800
-      });
-      mountedSocket = socket;
-      if (cancelled) {
-        socket.disconnect();
-        return;
-      }
-      socketRef.current = socket;
-
-      socket.on('connect', () => {
-        scheduleRefresh();
-      });
-      socket.on('notification', () => {
-        scheduleRefresh();
-      });
-      socket.on('notifications:refresh', (payload) => {
-        scheduleRefresh();
-        if (
-          typeof window !== 'undefined' &&
-          shouldRefreshOrdersFromNotification(payload?.event)
-        ) {
-          window.dispatchEvent(new Event('hdmarket:orders-refresh'));
-        }
-      });
-      socket.on('connect_error', () => {
-        // SSE fallback remains active.
-      });
-    };
-
-    initializeSocket();
-
-    return () => {
-      cancelled = true;
-      if (mountedSocket) {
-        mountedSocket.disconnect();
-      }
-      if (socketRef.current === mountedSocket) {
-        socketRef.current = null;
-      }
-    };
-  }, [enabled, scheduleRefresh]);
-
-  useEffect(() => {
-    if (skipRefreshEvent) return;
-    const handler = (event) => {
+    if (!enabled) return;
+    const handler = event => {
       const detail = event?.detail && typeof event.detail === 'object' ? event.detail : null;
       const patchType = String(detail?.type || '').trim();
-      if (patchType) {
-        updateCounts((prev) => applyNotificationsPatch(prev, detail));
-      }
-      if (
-        patchType &&
-        ['markRead', 'markReadRollback', 'markAllRead', 'delete', 'reset'].includes(patchType) &&
-        detail?.refetch !== true
-      ) {
-        return;
-      }
+      if (patchType) updateCounts(prev => applyNotificationsPatch(prev, detail));
+      if (patchType && ['markRead', 'markReadRollback', 'markAllRead', 'delete', 'reset'].includes(patchType) && detail?.refetch !== true) return;
       scheduleRefresh();
     };
-    window.addEventListener(EVENT_KEY, handler);
-    return () => {
-      window.removeEventListener(EVENT_KEY, handler);
+    const refreshVisible = () => {
+      if (document.visibilityState !== 'hidden') void refreshIfStale();
     };
-  }, [scheduleRefresh, skipRefreshEvent, updateCounts]);
-
-  useEffect(() => {
+    window.addEventListener('hdmarket:notifications-refresh', handler);
+    window.addEventListener('online', refreshVisible);
+    document.addEventListener('visibilitychange', refreshVisible);
+    const poll = setInterval(refreshVisible, 60_000);
     return () => {
-      if (refreshTimerRef.current) {
-        clearTimeout(refreshTimerRef.current);
-        refreshTimerRef.current = null;
-      }
+      window.removeEventListener('hdmarket:notifications-refresh', handler);
+      window.removeEventListener('online', refreshVisible);
+      document.removeEventListener('visibilitychange', refreshVisible);
+      clearInterval(poll);
+      clearTimeout(refreshTimer.current);
     };
-  }, []);
+  }, [enabled, scheduleRefresh, updateCounts, refreshIfStale]);
 
-  return { counts, loading, error, refresh: fetchData, updateCounts };
+  const visibleState = state.session === session ? state : initial(enabled);
+  return { ...visibleState, refresh: fetchData, refreshIfStale, updateCounts, beginMutation };
 }
 
 export const triggerNotificationsRefresh = (detail = null) => {

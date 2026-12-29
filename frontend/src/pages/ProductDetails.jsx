@@ -52,7 +52,9 @@ import { useToast } from "../context/ToastContext";
 import useDesktopExternalLink from "../hooks/useDesktopExternalLink";
 import useIsMobile from "../hooks/useIsMobile";
 import useNetworkProfile from "../hooks/useNetworkProfile";
-import { loadOfflineSnapshot, saveOfflineSnapshot } from "../utils/offlineSnapshots";
+import { clearOfflineSnapshot } from "../utils/offlineSnapshots";
+import useCatalogCacheScope from "../hooks/useCatalogCacheScope";
+import { productDetailPreviewKey, readProductDetailPreview, saveProductDetailPreview, forgetProductDetailPreview, canRetainProductDetailPreview } from "../utils/productDetailPreview";
 import { Swiper, SwiperSlide } from "swiper/react";
 import { Zoom } from "swiper/modules";
 import { motion, useReducedMotion } from "framer-motion";
@@ -64,11 +66,11 @@ import { appAlert, appConfirm } from "../utils/appDialog";
 import SelectedAttributesList from "../components/orders/SelectedAttributesList";
 import QuotationRequestModal from "../components/quotations/QuotationRequestModal";
 
-const PRODUCT_DETAILS_SNAPSHOT_MAX_AGE_MS = 1000 * 60 * 15;
-
 const freshProductRequest = {
   silentGlobalError: true,
   skipCache: true,
+  skipDedupe: true,
+  keepOnNavigation: true,
   headers: { 'x-skip-cache': '1' }
 };
 
@@ -81,7 +83,21 @@ function WhatsappContactIcon({ className }) {
   );
 }
 
+// A change of account/market must synchronously unmount the old product
+// and every pending secondary response, not wait for a reset effect.
 export default function ProductDetails() {
+  const { slug } = useParams();
+  const { user } = useContext(AuthContext);
+  const scope = useCatalogCacheScope();
+  const { country, loading: countryLoading } = useCountry();
+  // On a cold launch wait for a real market if no saved market is available,
+  // so a provisional unknown-market request cannot duplicate the catalog read.
+  if (!scope || (!country && countryLoading && JSON.parse(scope)[1] === 'unknown')) return <div role="status" aria-label="Chargement du produit" className="min-h-[60vh] bg-gray-50 motion-safe:animate-pulse" />;
+  const previewKey = productDetailPreviewKey(JSON.stringify([scope, user?.role || '', user?.accountType || '']), slug);
+  return <ProductDetailsContent key={previewKey || slug} previewKey={previewKey} />;
+}
+
+function ProductDetailsContent({ previewKey }) {
   const { slug } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -92,7 +108,6 @@ export default function ProductDetails() {
   const { addItem, cart } = useContext(CartContext);
   const { toggleFavorite, isFavorite, loading: favoritesLoading } = useContext(FavoriteContext);
   const { showToast } = useToast();
-  const authLoading = Boolean(authContextValue?.loading);
   const { getRuntimeValue, isFeatureEnabled } = useAppSettings();
   const installmentsEnabled = isFeatureEnabled('enable_installments', { defaultValue: true });
   const groupBuyingEnabled = ['true', '1', 'yes', 'on'].includes(
@@ -100,7 +115,14 @@ export default function ProductDetails() {
   );
 
   const [product, setProduct] = useState(null);
-  const [offlineSnapshotActive, setOfflineSnapshotActive] = useState(false);
+  const [cachedPreview, setCachedPreview] = useState(() => readProductDetailPreview(previewKey));
+  const [previewImageIndex, setPreviewImageIndex] = useState(0);
+  const [productRefreshing, setProductRefreshing] = useState(false);
+  const [publiclyVerified, setPubliclyVerified] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const refreshProductRef = useRef(null);
+  const logoutRef = useRef(authContextValue?.logout);
+  logoutRef.current = authContextValue?.logout;
   const [loading, setLoading] = useState(true);
   const sawProductSkeleton=useRef(loading);
   useEffect(()=>{if(loading)sawProductSkeleton.current=true;},[loading]);
@@ -203,26 +225,19 @@ export default function ProductDetails() {
   };
   const [reportModal, setReportModal] = useState({ isOpen: false, type: null, commentId: null, photoUrl: null });
   const [deletingCommentId, setDeletingCommentId] = useState(null);
-  const {
-    rapid3GActive,
-    shouldUseOfflineSnapshot,
-    offlineBannerText,
-    rapid3GBannerText
-  } = useNetworkProfile();
+  const { rapid3GActive, rapid3GBannerText, offline } = useNetworkProfile();
+  const purchaseUnavailable = !publiclyVerified || productRefreshing || offline;
   const previewBackPath = useMemo(() => {
     const raw = location?.state?.previewBackPath;
     if (typeof raw !== "string") return "";
     const trimmed = raw.trim();
     return trimmed.startsWith("/product-preview/") ? trimmed : "";
   }, [location?.state?.previewBackPath]);
-  const productSnapshotKey = useMemo(() => `product-details:${slug || 'unknown'}`, [slug]);
 
   const handleSessionExpired = useCallback(() => {
-    if (typeof authContextValue?.logout === 'function') {
-      authContextValue.logout();
-    }
+    if (typeof logoutRef.current === 'function') logoutRef.current();
     navigate('/', { replace: true });
-  }, [authContextValue, navigate]);
+  }, [navigate]);
 
   const handleBackNavigation = useCallback(() => {
     // Prefer real history: when the user came from the preview, it IS the
@@ -621,236 +636,167 @@ export default function ProductDetails() {
     }
   };
 
-  // 🔄 CHARGEMENT DES DONNÉES
+  // The primary listing request never waits behind disk I/O or secondary
+  // sections. The saved preview remains read-only until the server confirms.
   useEffect(() => {
     if (!slug) {
       setError("Produit non trouvé ou indisponible");
       setLoading(false);
       return;
     }
-
-    if (authLoading) {
-      return;
-    }
-
+    const controller = new AbortController();
     let active = true;
+    let pending = false;
+    let loaded = false;
+    let secondaryTimer;
+    let lastRefreshAttempt = 0;
+    let secondaryGeneration = 0;
+    const request = { ...freshProductRequest, signal: controller.signal, ...(user?.token ? { matchesAuthSession: candidate => candidate === user.token } : {}) };
 
     const loadProduct = async () => {
-      let snapshot = null;
-      let hydratedFromSnapshot = false;
-
+      if (!active || pending) return;
+      pending = true;
+      lastRefreshAttempt = Date.now();
+      setError("");
+      if (!loaded) setLoading(true);
+      else setProductRefreshing(true);
       try {
-        setError("");
-        snapshot = await loadOfflineSnapshot(productSnapshotKey, {
-          maxAgeMs: PRODUCT_DETAILS_SNAPSHOT_MAX_AGE_MS
-        });
-        hydratedFromSnapshot = Boolean(snapshot && typeof snapshot === "object" && snapshot.product);
-        setCommentsLoading(false);
-        setRelatedLoading(false);
-
-        if (hydratedFromSnapshot && active) {
-          setProduct(snapshot.product || null);
-          setRelatedProducts(Array.isArray(snapshot.relatedProducts) ? snapshot.relatedProducts : []);
-          setShopGalleryProducts(Array.isArray(snapshot.shopGalleryProducts) ? snapshot.shopGalleryProducts : []);
-          setComments(Array.isArray(snapshot.comments) ? snapshot.comments : []);
-          setWhatsappClicks(Number(snapshot.whatsappClicks || snapshot.product?.whatsappClicks || 0));
-          setFavoriteCount(Number(snapshot.favoriteCount || snapshot.product?.favoritesCount || 0));
-          setOfflineSnapshotActive(false);
-          setLoading(false);
-        } else {
-          setLoading(true);
-          setComments([]);
-          setRelatedProducts([]);
-          setShopGalleryProducts([]);
-          setUserRating(0);
-          setRating(0);
-        }
-
         let data;
-        console.debug("Loading product", { slug });
+        let fromPublicEndpoint = true;
         try {
-          const response = await api.get(`/products/public/${slug}`, freshProductRequest);
+          const response = await api.get(`/products/public/${slug}`, request);
           data = response.data;
         } catch (publicError) {
-          const status = publicError?.response?.status;
-          if (status === 404 && user) {
-            try {
-              const response = await api.get(`/products/${slug}`, freshProductRequest);
-              data = response.data;
-            } catch (privateError) {
-              if (privateError?.response?.status === 401) {
-                handleSessionExpired();
-                return;
-              }
-              throw privateError;
-            }
-          } else {
-            if (status === 401) {
-              handleSessionExpired();
-              return;
-            }
-            throw publicError;
-          }
+          if (!active || controller.signal.aborted) return;
+          if (publicError?.response?.status === 404 && user) {
+            // The existing owner/admin route remains available, but is never
+            // eligible for a disk snapshot, even if it says "approved".
+            forgetProductDetailPreview(previewKey);
+            setCachedPreview(null);
+            fromPublicEndpoint = false;
+            const response = await api.get(`/products/${slug}`, request);
+            data = response.data;
+          } else throw publicError;
         }
-
-        if (!data) {
-          throw new Error("Produit non trouvé");
-        }
-
-        if (!active) return;
-        setProduct(data);
-        setOfflineSnapshotActive(false);
-        setWhatsappClicks(data.whatsappClicks || 0);
-        setFavoriteCount(data.favoritesCount || 0);
-        // Device-local footprint ("Vus récemment" shelf + /recent page).
-        trackRecentlyViewed(data);
-        // Fetch bundle suggestions
-        const pid = data._id || data.id;
-        if (pid) {
-          api.get(`/products/public/${pid}/bundle-suggestions`)
-            .then(({ data: bd }) => setBundleData(bd))
-            .catch(() => setBundleData(null));
-        }
-        if (!hydratedFromSnapshot) {
+        if (!active || controller.signal.aborted) return;
+        if (!data?._id) throw Object.assign(new Error("Produit non trouvé"), { response: { status: 404 } });
+        const isPublic = fromPublicEndpoint && data.status === 'approved';
+        setPubliclyVerified(isPublic);
+        if (isPublic) {
+          setCachedPreview(saveProductDetailPreview(previewKey, data));
+          if (!loaded) trackRecentlyViewed(data);
+        } else {
+          forgetProductDetailPreview(previewKey);
+          setCachedPreview(null);
+          secondaryGeneration++;
+          clearTimeout(secondaryTimer);
           setComments([]);
-          setRelatedProducts([]);
-          setShopGalleryProducts([]);
+          setCommentsLoading(false);
           setUserRating(0);
           setRating(0);
-        }
-        setLoading(false);
-
-        // Load secondary data after the product itself is visible.
-        if (data.status === 'approved') {
-          setCommentsLoading(true);
-          void Promise.all([
-            loadComments(data._id || data.slug),
-            loadUserRating(data._id)
-          ]).finally(() => {
-            if (active) setCommentsLoading(false);
-          });
-        } else {
-          if (active) {
-            setComments([]);
-            setUserRating(0);
-            setRating(0);
-            setCommentsLoading(false);
-          }
-        }
-
-        if (data.category) {
-          const relatedLimit = rapid3GActive ? 2 : 4;
-          setRelatedLoading(true);
-          void api
-            .get(`/tags/products/${data._id}/related?limit=${relatedLimit}`)
-            .then((relatedResponse) => {
-              const relatedItems = Array.isArray(relatedResponse.data) ? relatedResponse.data : [];
-              if (!relatedItems.length) {
-                return api.get(`/products/public?category=${data.category}&limit=${relatedLimit + 1}`)
-                  .then((fallbackResponse) => fallbackResponse.data?.items || []);
-              }
-              return relatedItems;
-            })
-            .then((relatedItems) => {
-              const filteredItems = relatedItems.filter((item) => {
-                if (!item) return false;
-                if (data?._id && item._id && item._id === data._id) return false;
-                if (data?.slug && item.slug && item.slug === data.slug) return false;
-                return true;
-              });
-              if (active) setRelatedProducts(filteredItems.slice(0, relatedLimit));
-            })
-            .catch((relatedError) => {
-              console.error("Erreur chargement produits similaires:", relatedError);
-              if (active) setRelatedProducts([]);
-            })
-            .finally(() => {
-              if (active) setRelatedLoading(false);
-            });
-        } else if (active) {
+          setBundleData(null);
           setRelatedProducts([]);
           setRelatedLoading(false);
         }
+        setProduct(data);
+        setWhatsappClicks(Number(data.whatsappClicks || 0));
+        setFavoriteCount(Number(data.favoritesCount || 0));
+        setLoading(false);
+        if (!loaded && isPublic) {
+          // Let the main page paint before starting optional network jobs.
+          const pid = data._id;
+          const generation = ++secondaryGeneration;
+          const stillCurrent = () => active && secondaryGeneration === generation;
+          setCommentsLoading(true);
+          setRelatedLoading(Boolean(data.category));
+          secondaryTimer = setTimeout(() => {
+            if (!stillCurrent()) return;
+            const optionalRequest = { signal: controller.signal, silentGlobalError: true, skipDedupe: true, keepOnNavigation: true };
+            void Promise.allSettled([
+              loadComments(pid, controller.signal, stillCurrent),
+              loadUserRating(pid, controller.signal, stillCurrent)
+            ]).finally(() => { if (stillCurrent()) setCommentsLoading(false); });
+            void api.get(`/products/public/${pid}/bundle-suggestions`, optionalRequest)
+              .then(({ data: bd }) => { if (stillCurrent()) setBundleData(bd); })
+              .catch(() => { if (stillCurrent()) setBundleData(null); });
+
+            if (data.category) {
+              const relatedLimit = rapid3GActive ? 2 : 4;
+              void api.get(`/tags/products/${pid}/related`, { ...optionalRequest, params: { limit: relatedLimit } })
+                .then(({ data: items }) => {
+                  if (!stillCurrent()) return [];
+                  if (Array.isArray(items) && items.length) return items;
+                  return api.get('/products/public', { ...optionalRequest, params: { category: data.category, limit: relatedLimit + 1 } })
+                    .then(response => response.data?.items || []);
+                }).then(items => {
+                  if (!stillCurrent()) return;
+                  setRelatedProducts(items.filter(item => item && item._id !== pid && item.slug !== data.slug).slice(0, relatedLimit));
+                }).catch(() => { if (stillCurrent()) setRelatedProducts([]); })
+                .finally(() => { if (stillCurrent()) setRelatedLoading(false); });
+            }
+          }, 100);
+        }
+        loaded = true;
       } catch (err) {
-        if (!active) return;
+        if (!active || controller.signal.aborted) return;
+        if (!canRetainProductDetailPreview(err)) {
+          forgetProductDetailPreview(previewKey);
+          setCachedPreview(null);
+        }
+        setPubliclyVerified(false);
+        setProduct(null);
+        loaded = false;
+        secondaryGeneration++;
+        clearTimeout(secondaryTimer);
         setCommentsLoading(false);
         setRelatedLoading(false);
-        if (err.response?.status === 401) {
-          handleSessionExpired();
-          return;
-        }
-        if (snapshot && typeof snapshot === 'object' && snapshot.product) {
-          setProduct(snapshot.product || null);
-          setRelatedProducts(Array.isArray(snapshot.relatedProducts) ? snapshot.relatedProducts : []);
-          setShopGalleryProducts(Array.isArray(snapshot.shopGalleryProducts) ? snapshot.shopGalleryProducts : []);
-          setComments(Array.isArray(snapshot.comments) ? snapshot.comments : []);
-          setWhatsappClicks(Number(snapshot.whatsappClicks || snapshot.product?.whatsappClicks || 0));
-          setFavoriteCount(Number(snapshot.favoriteCount || snapshot.product?.favoritesCount || 0));
-          setOfflineSnapshotActive(Boolean(shouldUseOfflineSnapshot));
-          setError("");
-          return;
-        }
-        setError(err.response?.data?.message || "Produit non trouvé ou indisponible");
-        console.error("Erreur chargement produit:", err);
-      } finally {
-        if (active && !hydratedFromSnapshot) setLoading(false);
-      }
-    };
-
-    loadProduct();
-    return () => {
-      active = false;
-    };
-  }, [slug, user?._id, authLoading, handleSessionExpired, productSnapshotKey, rapid3GActive, shouldUseOfflineSnapshot]);
-
-  // Revalidate the gallery on return without resetting the buyer's selections.
-  useEffect(() => {
-    if (!slug || !product?._id || loading) return;
-    const controller = new AbortController();
-    let pending = false;
-    const refreshPhotos = async () => {
-      if (pending || document.hidden || !navigator.onLine) return;
-      pending = true;
-      try {
-        const { data } = await api.get(`/products/public/${slug}`, {
-          ...freshProductRequest,
-          signal: controller.signal
-        });
-        if (controller.signal.aborted || !Array.isArray(data?.images)) return;
-        setProduct(current => {
-          if (current?._id !== data._id || Date.parse(current.updatedAt) > Date.parse(data.updatedAt)) return current;
-          return {
-            ...current,
-            images: data.images,
-            imageRatios: data.imageRatios,
-            imageDescriptions: data.imageDescriptions,
-            video: data.video
-          };
-        });
-      } catch {
-        // Keep the last usable gallery while offline or if the listing is private.
+        setError(err.response?.data?.message || "Connexion indisponible. Réessayez pour vérifier le produit.");
+        if (err.response?.status === 401) handleSessionExpired();
       } finally {
         pending = false;
+        if (active) {
+          setProductRefreshing(false);
+          setLoading(false);
+        }
       }
     };
-    window.addEventListener('focus', refreshPhotos);
-    window.addEventListener('online', refreshPhotos);
-    document.addEventListener('visibilitychange', refreshPhotos);
-    return () => {
-      controller.abort();
-      window.removeEventListener('focus', refreshPhotos);
-      window.removeEventListener('online', refreshPhotos);
-      document.removeEventListener('visibilitychange', refreshPhotos);
+
+    // Remove the old unsafe slug-only key without reading its contents.
+    void clearOfflineSnapshot(`product-details:${slug}`);
+    refreshProductRef.current = () => loadProduct();
+    void loadProduct();
+    const refreshVisible = () => {
+      if (document.hidden || !navigator.onLine) return;
+      // Focus and visibility often fire together; collapse the pair without
+      // delaying an actual return from outside the app.
+      if (Date.now() - lastRefreshAttempt < 1500) return;
+      void loadProduct();
     };
-  }, [slug, product?._id, loading]);
+    const reconnect = () => { if (!document.hidden) void loadProduct(); };
+    window.addEventListener('focus', refreshVisible);
+    window.addEventListener('online', reconnect);
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => {
+      active = false;
+      controller.abort();
+      clearTimeout(secondaryTimer);
+      refreshProductRef.current = null;
+      window.removeEventListener('focus', refreshVisible);
+      window.removeEventListener('online', reconnect);
+      document.removeEventListener('visibilitychange', refreshVisible);
+    };
+    // A viewer, market or slug change remounts this component. Updates to
+    // unrelated user/context properties must not restart the inbox of requests.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug, previewKey, retry]);
 
   useEffect(() => {
-    if (!product?._id) return;
+    if (!product?._id || !publiclyVerified) return;
     recordProductView(product);
-  }, [product?._id, product?.category]);
+  }, [product?._id, product?.category, publiclyVerified]);
 
   useEffect(() => {
-    if (!product?._id || product?.status !== 'approved') return;
+    if (!product?._id || !publiclyVerified) return;
     const dedupeKey = String(product._id);
     if (trackedProductViewsRef.current.has(dedupeKey)) return;
     trackedProductViewsRef.current.add(dedupeKey);
@@ -894,7 +840,7 @@ export default function ProductDetails() {
     return () => {
       cancelled = true;
     };
-  }, [product?._id, product?.slug, product?.status]);
+  }, [product?._id, product?.slug, publiclyVerified]);
 
   // Route scroll restoration is handled centrally.
   useEffect(() => {
@@ -961,12 +907,8 @@ export default function ProductDetails() {
   );
 
   useEffect(() => {
-    if (!product || !canOpenShopProfile) {
+    if (!product || !publiclyVerified || !canOpenShopProfile) {
       setShopGalleryProducts([]);
-      return;
-    }
-
-    if (offlineSnapshotActive && shouldUseOfflineSnapshot) {
       return;
     }
 
@@ -977,9 +919,10 @@ export default function ProductDetails() {
     }
 
     let active = true;
+    const controller = new AbortController();
     const loadShopGallery = async () => {
       try {
-        const { data } = await api.get(`/shops/${shopId}`, { params: { limit: 12 } });
+        const { data } = await api.get(`/shops/${shopId}`, { params: { limit: 12 }, signal: controller.signal, silentGlobalError: true, skipDedupe: true, keepOnNavigation: true });
         const items = Array.isArray(data?.products) ? data.products : [];
         const filtered = items.filter((item) => {
           if (!item) return false;
@@ -993,42 +936,20 @@ export default function ProductDetails() {
       }
     };
 
-    loadShopGallery();
+    const timer = setTimeout(loadShopGallery, 150);
     return () => {
       active = false;
+      clearTimeout(timer);
+      controller.abort();
     };
   }, [
     canOpenShopProfile,
     isProfessional,
-    offlineSnapshotActive,
+    publiclyVerified,
     product?._id,
     product?.slug,
     product?.user?._id,
-    product?.user?.slug,
-    shouldUseOfflineSnapshot
-  ]);
-
-  useEffect(() => {
-    if (!product?._id) return;
-    if (shouldUseOfflineSnapshot) return;
-    saveOfflineSnapshot(productSnapshotKey, {
-      product,
-      relatedProducts,
-      shopGalleryProducts,
-      comments,
-      whatsappClicks,
-      favoriteCount
-    });
-  }, [
-    comments,
-    favoriteCount,
-    product,
-    product?._id,
-    productSnapshotKey,
-    relatedProducts,
-    shopGalleryProducts,
-    shouldUseOfflineSnapshot,
-    whatsappClicks
+    product?.user?.slug
   ]);
 
   useEffect(() => {
@@ -1041,14 +962,16 @@ export default function ProductDetails() {
   }, [product?._id]);
 
   // 💬 CHARGEMENT DES COMMENTAIRES
-  const loadComments = async (identifier) => {
+  const loadComments = async (identifier, signal, current = () => true) => {
     const target = identifier || slug;
     try {
-      const { data } = await api.get(`/products/public/${target}/comments`, { skipCache: true });
+      const { data } = await api.get(`/products/public/${target}/comments`, { skipCache: true, signal, silentGlobalError: true, skipDedupe: true, keepOnNavigation: Boolean(signal) });
+      if (signal?.aborted || !current()) return [];
       const normalizedComments = organizeComments(Array.isArray(data) ? data : []);
       setComments(normalizedComments);
       return normalizedComments;
     } catch (error) {
+      if (signal?.aborted || !current()) return [];
       if (error.response?.status === 404) {
         setComments([]);
         return [];
@@ -1212,20 +1135,22 @@ export default function ProductDetails() {
   };
 
   // ⭐ CHARGEMENT DE LA NOTE UTILISATEUR
-  const loadUserRating = async (identifier) => {
+  const loadUserRating = async (identifier, signal, current = () => true) => {
     if (!user) return;
 
     try {
       const target = identifier;
       if (!target) return;
       const { data } = await api.get(`/products/${target}/rating`, {
-        params: { productId: target }
+        params: { productId: target }, skipCache: true, signal, silentGlobalError: true, skipDedupe: true, keepOnNavigation: Boolean(signal)
       });
+      if (signal?.aborted || !current()) return 0;
       const nextValue = Number(data?.value || 0);
       setUserRating(nextValue);
       setRating(nextValue);
       return nextValue;
     } catch (error) {
+      if (signal?.aborted || !current()) return 0;
       console.error("Erreur chargement note utilisateur:", error);
       setUserRating(0);
       setRating(0);
@@ -1233,31 +1158,36 @@ export default function ProductDetails() {
     }
   };
 
+  const mergeEngagement = data => {
+    if (!data?._id) return;
+    setProduct(prev => {
+      if (!prev || String(prev._id) !== String(data._id)) return prev;
+      return { ...prev, ...Object.fromEntries(
+        ['commentCount', 'ratingAverage', 'ratingCount', 'ratingDistribution', 'favoritesCount', 'whatsappClicks']
+          .filter(key => data[key] !== undefined).map(key => [key, data[key]])
+      ) };
+    });
+    setWhatsappClicks(Number(data.whatsappClicks || 0));
+    setFavoriteCount(Number(data.favoritesCount || 0));
+  };
+
   const refreshProductEngagement = async () => {
     if (!slug) return null;
     try {
       const { data } = await api.get(`/products/public/${slug}`, {
-        skipCache: true,
+        skipCache: true, skipDedupe: true,
         silentGlobalError: true
       });
-      if (data) {
-        setProduct(data);
-        setWhatsappClicks(Number(data.whatsappClicks || 0));
-        setFavoriteCount(Number(data.favoritesCount || 0));
-      }
+      if (data) mergeEngagement(data);
       return data ?? null;
     } catch (publicError) {
       if (publicError?.response?.status === 404 && user) {
         try {
           const { data } = await api.get(`/products/${slug}`, {
-            skipCache: true,
+            skipCache: true, skipDedupe: true,
             silentGlobalError: true
           });
-          if (data) {
-            setProduct(data);
-            setWhatsappClicks(Number(data.whatsappClicks || 0));
-            setFavoriteCount(Number(data.favoritesCount || 0));
-          }
+          if (data) mergeEngagement(data);
           return data ?? null;
         } catch {
           return null;
@@ -1407,8 +1337,7 @@ export default function ProductDetails() {
       await loadComments(product?._id || product?.slug);
 
       // Reload product to update commentCount
-      const { data: updatedProduct } = await api.get(`/products/public/${slug}`, { skipCache: true });
-      setProduct(updatedProduct);
+      await refreshProductEngagement();
 
       showToast('Commentaire supprimé avec succès.', { variant: 'success' });
     } catch (error) {
@@ -1567,7 +1496,7 @@ export default function ProductDetails() {
   const handleAddToCart = async (event) => {
     const button = event?.currentTarget;
     if (!product) return;
-    if (addingToCart || isPurchaseOutOfStock) return;
+    if (purchaseUnavailable || addingToCart || isPurchaseOutOfStock) return;
     const safeQty = normalizedQuantity;
     const selectedCombinations = requireSelectedProductOptionCombinations();
     if (!selectedCombinations) return;
@@ -1607,7 +1536,7 @@ export default function ProductDetails() {
   };
 
   const handleBuyNow = () => {
-    if (!product || addingToCart || isPurchaseOutOfStock) return;
+    if (!product || purchaseUnavailable || addingToCart || isPurchaseOutOfStock) return;
     const selections = requireSelectedProductOptionCombinations();
     if (!selections) return;
     try {
@@ -2073,7 +2002,7 @@ export default function ProductDetails() {
     : addingToCart
       ? 'Traitement...'
       : 'Acheter maintenant';
-  const quotationAvailable = product?.quotationEnabled !== false && !isPurchaseOutOfStock && !isOwnProduct;
+  const quotationAvailable = !purchaseUnavailable && product?.quotationEnabled !== false && !isPurchaseOutOfStock && !isOwnProduct;
   const quotationModalProducts = useMemo(
     () => {
       if (!product) return [];
@@ -2095,6 +2024,7 @@ export default function ProductDetails() {
     });
   }, [product, shopGalleryProducts]);
   const openQuotationModal = (mode = 'single') => {
+    if (purchaseUnavailable) return;
     if (!user) {
       navigate('/login', { state: { from: `/product/${slug}` } });
       return;
@@ -2362,6 +2292,39 @@ export default function ProductDetails() {
   };
 
 
+  if (!product && cachedPreview) {
+    const images = cachedPreview.images;
+    return (
+      <div className="mx-auto min-h-screen max-w-7xl bg-white px-0 pb-16 sm:px-4 lg:py-6" data-product-cached-preview="">
+        <div className="grid lg:grid-cols-2 lg:gap-8">
+          <div>
+            <div className="aspect-[4/5] bg-gray-50 sm:rounded-2xl">
+              <img src={fittedImageUrl(images[previewImageIndex] || images[0] || PLACEHOLDER_IMAGE, 1000)}
+                alt={cachedPreview.title} className="h-full w-full object-contain" fetchPriority="high" />
+            </div>
+            {images.length > 1 && <div className="flex gap-2 overflow-x-auto p-3">
+              {images.map((src, index) => <button key={index} type="button" aria-label={`Afficher la photo ${index + 1}`}
+                aria-pressed={index === previewImageIndex} onClick={() => setPreviewImageIndex(index)}
+                className="h-12 w-12 shrink-0 rounded-lg border border-gray-200">
+                <img src={fittedImageUrl(src, 160)} alt="" loading="lazy" className="h-full w-full rounded object-contain" />
+              </button>)}
+            </div>}
+          </div>
+          <div className="space-y-4 p-4">
+            <h1 className="text-xl font-black text-gray-900 sm:text-3xl">{cachedPreview.title}</h1>
+            <div role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+              {loading ? "Actualisation du prix et de la disponibilité…" : "Aperçu enregistré. Le prix et la disponibilité n’ont pas encore été vérifiés."}
+              {!loading && <button type="button" onClick={() => refreshProductRef.current?.()} className="ml-2 min-h-10 font-bold underline">Réessayer</button>}
+            </div>
+            <button type="button" disabled className="w-full rounded-full bg-gray-200 p-3 font-bold text-gray-500">Acheter maintenant</button>
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-gray-700">{cachedPreview.description}</p>
+            <button type="button" onClick={handleBackNavigation} className="min-h-11 text-sm font-semibold underline">Retour</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // 🏗️ AFFICHAGE DU CHARGEMENT
   if (loading) {
     if (isMobileView) {
@@ -2436,6 +2399,7 @@ export default function ProductDetails() {
           <p className="text-gray-600 mb-6">
             {error || "Le produit que vous recherchez n'existe pas ou a été supprimé."}
           </p>
+          <button type="button" onClick={() => setRetry(value => value + 1)} className="mr-2 min-h-11 px-4 font-semibold underline">Réessayer</button>
           <Link
             to="/"
             className="inline-flex items-center px-6 py-3 bg-neutral-900 text-white font-semibold rounded-2xl hover:bg-neutral-800 transition-all"
@@ -3206,7 +3170,7 @@ export default function ProductDetails() {
       {shopGallery}
 
       {/* ── GROUP BUY ── */}
-      {groupBuyingEnabled && product?._id && (
+      {groupBuyingEnabled && !purchaseUnavailable && product?._id && (
         <>
           <div className="h-2 bg-[#F6F6F6]" />
           <section className="bg-white px-4 py-4">
@@ -3221,12 +3185,12 @@ export default function ProductDetails() {
 
       <ComplementaryProducts key={product._id} productId={product._id} />
       {/* ── BUNDLE DEALS ── */}
-      {bundleData && bundleData.bundle && bundleData.bundle.length > 0 && (
+      {!purchaseUnavailable && bundleData && bundleData.bundle && bundleData.bundle.length > 0 && (
         <>
           <div className="h-2 bg-[#F6F6F6]" />
           <section className="bg-white px-4 py-4">
             <BundleDeal bundleData={bundleData}
-              onAddAll={async (items) => { for (const item of items) await addItem(item._id, 1); }} />
+              onAddAll={async (items) => { if (purchaseUnavailable) return; for (const item of items) await addItem(item._id, 1); }} />
           </section>
         </>
       )}
@@ -3382,13 +3346,13 @@ export default function ProductDetails() {
             <div className="flex min-w-0 flex-1 items-center gap-2 px-2">
               <button type="button" onClick={isOptionSelectionBlocked ? promptProductOptionSelection : handleAddToCart}
                 aria-label={inCart ? 'Déjà dans le panier' : 'Ajouter au panier'}
-                disabled={addingToCart || inCart || isPurchaseOutOfStock}
+                disabled={purchaseUnavailable || addingToCart || inCart || isPurchaseOutOfStock}
                 className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[#e85d00] bg-orange-50 text-[#e85d00] disabled:border-gray-200 disabled:bg-gray-100 disabled:text-gray-400">
                 <ShoppingCartIcon className="h-5 w-5" />
               </button>
               <button type="button"
                 onClick={isPurchaseOutOfStock ? handleNotifyMe : isOptionSelectionBlocked ? promptProductOptionSelection : handleBuyNow}
-                disabled={addingToCart}
+                disabled={purchaseUnavailable || addingToCart}
                 className="product-buy-button flex min-h-12 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#e85d00] px-3 text-sm font-black text-white disabled:opacity-50">
                 {isPurchaseOutOfStock ? <BellIcon className="h-4 w-4 shrink-0" /> : <BoltIcon className="h-4 w-4 shrink-0" />}
                 <span className="flex min-w-0 flex-col items-center leading-tight">
@@ -3526,7 +3490,7 @@ export default function ProductDetails() {
               <div className="flex gap-2 border-t border-gray-100 px-4 py-3">
                 <button type="button"
                   onClick={() => { setIsVariantSheetOpen(false); handleAddToCart(); }}
-                  disabled={addingToCart || inCart || isPurchaseOutOfStock || isOptionSelectionBlocked}
+                  disabled={purchaseUnavailable || addingToCart || inCart || isPurchaseOutOfStock || isOptionSelectionBlocked}
                   className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-3 text-sm font-black transition active:scale-[0.97] disabled:active:scale-100 ${inCart || isPurchaseOutOfStock || isOptionSelectionBlocked
                     ? 'bg-gray-100 text-gray-400'
                     : 'border border-[#FF5000] bg-[#FFEDE3] text-[#FF5000]'}`}>
@@ -3534,7 +3498,7 @@ export default function ProductDetails() {
                 </button>
                 <button type="button"
                   onClick={() => { setIsVariantSheetOpen(false); handleBuyNow(); }}
-                  disabled={addingToCart || isPurchaseOutOfStock || isOptionSelectionBlocked}
+                  disabled={purchaseUnavailable || addingToCart || isPurchaseOutOfStock || isOptionSelectionBlocked}
                   className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-3 text-sm font-black transition active:scale-[0.97] disabled:active:scale-100 ${isPurchaseOutOfStock || isOptionSelectionBlocked
                     ? 'bg-gray-200 text-gray-400'
                     : 'bg-[#FF5000] text-white shadow-sm'}`}>
@@ -3907,7 +3871,7 @@ className="text-white drop-shadow-md h-5 w-5"
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" data-product-purchase-actions="">
                     <button data-hd-magnetic=""
                       onClick={isOptionSelectionBlocked ? promptProductOptionSelection : handleAddToCart}
-                      disabled={addingToCart || inCart || isPurchaseOutOfStock}
+                      disabled={purchaseUnavailable || addingToCart || inCart || isPurchaseOutOfStock}
                       className={`group inline-flex min-h-[54px] items-center justify-center gap-2.5 rounded-2xl px-5 py-3.5 text-sm font-bold transition-all duration-200 active:scale-[0.98] ${inCart || isPurchaseOutOfStock
                         ? 'cursor-not-allowed bg-slate-200 text-slate-500 opacity-70'
                         : 'border border-[#FF5000] bg-[#FFEDE3] text-[#FF5000] hover:bg-[#ffe4cf]'
@@ -3925,7 +3889,7 @@ className="text-white drop-shadow-md h-5 w-5"
                     <button data-hd-magnetic=""
                       type="button"
                       onClick={isOptionSelectionBlocked ? promptProductOptionSelection : handleBuyNow}
-                      disabled={addingToCart || isPurchaseOutOfStock}
+                      disabled={purchaseUnavailable || addingToCart || isPurchaseOutOfStock}
                       className={`group inline-flex min-h-[54px] items-center justify-center gap-2.5 rounded-2xl px-5 py-3.5 text-sm font-bold transition-all duration-200 active:scale-[0.98] ${isPurchaseOutOfStock
                         ? 'cursor-not-allowed bg-slate-200 text-slate-500 opacity-70'
                         : isOptionSelectionBlocked
@@ -5098,17 +5062,17 @@ className={`h-7 w-7 ${star <= userRating
 
   return (
     <>
-      {(offlineSnapshotActive || rapid3GActive) && (
+      {(offline || productRefreshing || rapid3GActive) && (
         <div className="mx-auto max-w-7xl px-4 pt-4">
           <section
             className={`rounded-2xl border px-4 py-3 text-sm shadow-sm ${
-              offlineSnapshotActive
+              (offline || productRefreshing)
                 ? 'border-amber-200 bg-amber-50 text-amber-800'
                 : 'border-sky-200 bg-sky-50 text-sky-800'
             }`}
           >
             <p className="font-semibold">
-              {offlineSnapshotActive ? offlineBannerText : rapid3GBannerText}
+              {offline ? "Vous êtes hors ligne. Achat indisponible pour le moment." : productRefreshing ? "Actualisation du prix et de la disponibilité…" : rapid3GBannerText}
             </p>
           </section>
         </div>

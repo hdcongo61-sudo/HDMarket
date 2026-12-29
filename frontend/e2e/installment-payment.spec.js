@@ -11,6 +11,9 @@ test.beforeEach(async ({ page, context }) => {
   await context.route('https://**', route => route.abort());
   await context.route('**/api/**', route => route.fulfill({ json: { items: [] } }));
   await page.addInitScript(({ countryId }) => {
+    // Checkout may mount a sandboxed payment/map iframe. Test fixture state
+    // belongs to the app document; an injected script must not touch frame storage.
+    if (window.top !== window.self) return;
     localStorage.setItem('test-auth', '1');
     sessionStorage.setItem(`hdmarket:checkout-draft:bbbbbbbbbbbbbbbbbbbbbbbb:${countryId}`, JSON.stringify({ savedAt: Date.now(), draft: {
       paymentMode: 'installment', deliveryMode: 'DELIVERY', shippingAddress: { cityId: 'dddddddddddddddddddddddd', communeId: 'eeeeeeeeeeeeeeeeeeeeeeee', addressLine: 'Adresse test', phone: '+242060000001' }
@@ -88,6 +91,13 @@ for (const cancelled of [false, true]) {
       submitted = route.request().postDataJSON();
       return route.fulfill({ status: 400, json: { message: 'Arrêt du test avant prestataire.' } });
     });
+    // The fixture document is conversion.html, but the SPA's order route must
+    // carry the actual mocked order ID rather than the fixture's filename.
+    await page.addInitScript(({ id }) => {
+      if (window.top === window.self && new URLSearchParams(location.search).get('screen') === 'installment-order') {
+        history.replaceState(history.state, '', '/e2e/fixtures/' + id + location.search);
+      }
+    }, { id: order._id });
     await page.goto(`${path}?screen=installment-order`, { waitUntil: 'domcontentloaded' });
     await expect(page.getByText('Échéancier et preuves transactionnelles')).toBeVisible();
     const button = page.getByRole('button', { name: 'Payer la tranche avec PawaPay' });

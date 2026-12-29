@@ -92,7 +92,8 @@ const isTruthyFlag = (value) => {
 };
 
 const Cart = React.lazy(() => import('../pages/Cart'));
-const NotificationPage = React.lazy(() => import('../pages/NotificationPage'));
+const loadNotificationPage = () => import('../pages/NotificationPage');
+const NotificationPage = React.lazy(loadNotificationPage);
 
 export default function Navbar({ hideMobileTabBar = false, pageSearch = false, home = false }) {
   const navigate = useNavigate();
@@ -234,7 +235,18 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
   const adminPendingTotal = hasAdminMenuAccess
     ? waitingPayments + unreadFeedback + pendingAdminTasks
     : 0;
-  const { counts: userNotifications } = useUserNotifications(Boolean(user));
+  const { counts: userNotifications } = useUserNotifications();
+  useEffect(() => {
+    if (!user || navigator.connection?.saveData) return;
+    // Warm the view after initial rendering, not during app startup.
+    const warm = () => { void loadNotificationPage().catch(() => {}); };
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(warm, { timeout: 2000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = setTimeout(warm, 1200);
+    return () => clearTimeout(id);
+  }, [user?._id, user?.id]);
   const commentAlerts = userNotifications.commentAlerts || 0;
   const hasActiveOrders = activeOrders > 0;
   const activeOrdersBadge = activeOrders > 99 ? '99+' : activeOrders;
@@ -4223,7 +4235,7 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
           aria-label={cartOpen ? t('nav.cart', 'Panier') : t('nav.notifications', 'Notifications')}
           className="hd-notification-panel fixed inset-x-0 bottom-0 z-[49] overflow-y-auto overscroll-contain bg-white pb-24 dark:bg-neutral-950 md:pb-0"
         >
-          <React.Suspense fallback={<div role="status" className="p-6 text-center">…</div>}>
+          <React.Suspense fallback={<div role="status" className="p-6 text-center text-sm text-neutral-500">{cartOpen ? t('common.loading', 'Chargement…') : t('notifications.title', 'Notifications')}</div>}>
             {cartOpen ? <Cart onClose={() => setCartOpen(false)} /> : <NotificationPage onClose={() => setNotificationsOpen(false)} />}
           </React.Suspense>
         </section>

@@ -1,4 +1,4 @@
-import { createAppError } from '../utils/appError.js';
+import { createAppError, REQUEST_TIMEOUT_MESSAGE } from '../utils/appError.js';
 import { getRuntimeConfig } from '../services/configService.js';
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
@@ -206,7 +206,7 @@ export const requestTimeoutMiddleware = (req, res, next) => {
     console.warn(
       `[timeout] ${req.method} ${req.originalUrl} exceeded ${timeoutMs}ms (elapsed ${elapsedMs}ms)`
     );
-    const timeoutError = createAppError('Le serveur met trop de temps à répondre. Réessayez.', {
+    const timeoutError = createAppError(REQUEST_TIMEOUT_MESSAGE, {
       status: 504,
       code: 'TIMEOUT_ERROR',
       details: { elapsedMs, timeoutMs, requestId: res.locals?.requestId || req.requestId || '' }

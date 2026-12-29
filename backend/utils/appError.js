@@ -1,3 +1,5 @@
+export const REQUEST_TIMEOUT_MESSAGE = 'La connexion prend plus de temps que prévu. Veuillez réessayer.';
+
 export class AppError extends Error {
   constructor(
     message,

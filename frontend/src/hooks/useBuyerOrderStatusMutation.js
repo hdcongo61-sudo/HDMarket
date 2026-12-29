@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import useReliableMutation from './useReliableMutation';
-import { orderQueryKeys } from './useOrderQueryKeys';
+import { buyerOrderKeys, buyerOrderRequest } from './useBuyerOrderScope';
 
 const matchesTargetStatus = (order, nextStatus) => {
   if (!order || !nextStatus) return false;
@@ -33,33 +33,24 @@ const dispatchOrderStatusSnapshot = (order) => {
   );
 };
 
-export const useBuyerOrderStatusMutation = ({ orderId, onApplied, onFailed } = {}) => {
+export const useBuyerOrderStatusMutation = ({ orderId, scope, onApplied, onFailed } = {}) => {
   const queryClient = useQueryClient();
-  const detailKey = orderQueryKeys.detail('user', orderId);
+  const detailKey = buyerOrderKeys.detail(scope, orderId);
 
   return useReliableMutation({
     mutationFn: async ({ nextStatus, idempotencyKey }) => {
       const { data } = await api.patch(
         `/orders/${orderId}/status`,
         { status: nextStatus },
-        {
-          silentGlobalError: true,
-          headers: {
-            'Idempotency-Key': idempotencyKey
-          }
-        }
+        buyerOrderRequest(scope, { headers: { 'Idempotency-Key': idempotencyKey } })
       );
       return data;
     },
     verifyFn: async ({ nextStatus }) => {
       if (!orderId || !nextStatus) return false;
-      const { data } = await api.get(`/orders/detail/${orderId}`, {
-        skipCache: true,
-        skipDedupe: true,
-        silentGlobalError: true,
-        headers: { 'x-skip-cache': '1', 'x-skip-dedupe': '1' },
-        timeout: 12_000
-      });
+      const { data } = await api.get(`/orders/detail/${orderId}`, buyerOrderRequest(scope, {
+        skipDedupe: true, headers: { 'x-skip-dedupe': '1' }, timeout: 12_000
+      }));
       return matchesTargetStatus(data, nextStatus) ? data : false;
     },
     onMutate: async ({ nextStatus }) => {
@@ -90,7 +81,7 @@ export const useBuyerOrderStatusMutation = ({ orderId, onApplied, onFailed } = {
         queryClient.invalidateQueries({ queryKey: detailKey, refetchType: 'active' }).catch(() => {});
       }
       queryClient.invalidateQueries({
-        queryKey: orderQueryKeys.listRoot('user'),
+        queryKey: buyerOrderKeys.listRoot(scope),
         refetchType: 'active'
       }).catch(() => {});
       if (typeof onApplied === 'function') {

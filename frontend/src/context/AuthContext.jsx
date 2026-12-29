@@ -10,6 +10,7 @@ import { clearSearchCache } from '../utils/searchCache';
 import { clearUserDataOnLogout } from '../utils/clearUserDataOnLogout';
 import { queryClient } from '../lib/queryClient';
 import { clearSellerSessionMemory } from '../utils/sellerSessionMemory';
+import { clearNotificationSnapshots } from '../utils/notificationSnapshots';
 import { normalizeUser } from '../utils/normalizeUser';
 import { appAlert } from '../utils/appDialog';
 import { setErrorTrackingUser } from '../utils/errorTracking';
@@ -115,6 +116,7 @@ export const AuthProvider = ({ children }) => {
     clearSellerSessionMemory();
     queryClient.clear();
     if (user?.token) abortPendingRequests('USER_LOGIN');
+    await clearNotificationSnapshots();
     const userData = normalizeUser(data);
     await persistUser(userData);
     setUser(userData);
@@ -139,7 +141,8 @@ export const AuthProvider = ({ children }) => {
     // Finish local removal before navigating, even when the network is unavailable.
     await Promise.allSettled([
       storage.remove('qm_token'),
-      storage.remove('qm_user')
+      storage.remove('qm_user'),
+      clearNotificationSnapshots()
     ]);
     storage.setRememberMe(true);
     const authConfig = {

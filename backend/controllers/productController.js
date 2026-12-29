@@ -2512,7 +2512,10 @@ export const getPublicProductById = asyncHandler(async (req, res) => {
     return res.status(403).json({ message: 'Ce vendeur a été suspendu. Cette annonce n’est plus accessible.' });
   }
 
-  const [commentCount, ratingData] = await Promise.all([
+  // These read-only statistics are independent once listing access and fees
+  // have been validated. Load them concurrently rather than serializing
+  // database/cache round trips on every product detail open.
+  const [commentCount, ratingData, todayViewsCount, responseStats] = await Promise.all([
     Comment.countDocuments({ product: productDoc._id }),
     Rating.aggregate([
       { $match: { product: productDoc._id } },
@@ -2524,7 +2527,9 @@ export const getPublicProductById = asyncHandler(async (req, res) => {
           `stars${value}`, { $sum: { $cond: [{ $eq: ['$value', value] }, 1, 0] } }
         ]))
       } }
-    ])
+    ]),
+    getTodayViewsCount(productDoc._id),
+    productDoc.user?._id ? getSellerResponseStats(productDoc.user._id).catch(() => null) : Promise.resolve(null)
   ]);
 
   const rating = ratingData[0]
@@ -2543,18 +2548,13 @@ export const getPublicProductById = asyncHandler(async (req, res) => {
   product.viewsCount = Number(product.viewsCount || 0);
   product.uniqueViewsCount = Number(product.uniqueViewsCount || 0);
   product.views = product.viewsCount;
-  product.todayViewsCount = await getTodayViewsCount(productDoc._id);
+  product.todayViewsCount = todayViewsCount;
 
-  if (product.user?._id) {
-    try {
-      const stats = await getSellerResponseStats(product.user._id);
-      if (stats.responseRate != null) product.user.responseRate = stats.responseRate;
-      if (stats.responseTime) {
-        product.user.responseTime = stats.responseTime;
-        product.user.averageResponseTime = stats.responseTime;
-      }
-    } catch (_) {
-      // Non-fatal: leave responseRate/responseTime undefined (frontend shows N/A)
+  if (product.user?._id && responseStats) {
+    if (responseStats.responseRate != null) product.user.responseRate = responseStats.responseRate;
+    if (responseStats.responseTime) {
+      product.user.responseTime = responseStats.responseTime;
+      product.user.averageResponseTime = responseStats.responseTime;
     }
   }
 

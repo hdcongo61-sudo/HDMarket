@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, useQuery } from '@tanstack/react-query';
 import api, { isApiPossiblyCommittedError } from '../services/api';
 import { ArrowDownTrayIcon, ArrowLeftIcon, ArrowPathIcon, ArrowTrendingUpIcon, BuildingStorefrontIcon, CalendarIcon, CheckCircleIcon, ChevronDownIcon, ChevronRightIcon, ClipboardDocumentListIcon, ClockIcon, CreditCardIcon, CubeIcon, CurrencyDollarIcon, DocumentTextIcon, EnvelopeIcon, ExclamationCircleIcon, EyeIcon, InformationCircleIcon, ListBulletIcon, MapPinIcon, PhoneIcon, ReceiptPercentIcon, ShieldCheckIcon, SparklesIcon, Squares2X2Icon, TruckIcon, UserIcon, UsersIcon, WifiIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { buildProductPath } from '../utils/links';
@@ -40,9 +40,8 @@ import {
 import useReliableMutation from '../hooks/useReliableMutation';
 import useOrderRealtimeSync from '../hooks/useOrderRealtimeSync';
 import useBuyerOrdersListQuery from '../hooks/useBuyerOrdersListQuery';
-import { orderQueryKeys } from '../hooks/useOrderQueryKeys';
+import { buyerOrderKeys, buyerOrderRequest, removeLegacyBuyerOrderSnapshots, useBuyerOrderScope } from '../hooks/useBuyerOrderScope';
 import { appAlert, appConfirm } from '../utils/appDialog';
-import { fetchOrderUnreadCounts } from '../queries/orderChatApi';
 
 const STATUS_LABELS = {
   pending_payment: 'Paiement en attente',
@@ -900,20 +899,50 @@ const OrderSummaryCard = ({ order, assistantShop, index = 0 }) => {
 };
 
 export default function UserOrders() {
+  const scope = useBuyerOrderScope();
+  const { status } = useParams();
+  const activeStatus = normalizeStatusFilter(status);
+  // Never render a mounted account/filter's local state under a new identity.
+  return <BuyerOrdersScreen key={scope.key + ':' + activeStatus} scope={scope} activeStatus={activeStatus} />;
+}
+
+const EMPTY_STATS = { total: 0, totalAmount: 0, byStatus: {}, byGroup: {} };
+const readList = cached => {
+  const pages = Array.isArray(cached?.pages) ? cached.pages : [];
+  const items = dedupeOrders(pages.flatMap(entry => Array.isArray(entry?.items) ? entry.items : []));
+  const last = pages.at(-1) || {};
+  return { items, meta: { total: Number(last.total ?? items.length), totalPages: Math.max(1, Number(last.totalPages || 1)) } };
+};
+
+function BuyerOrdersScreen({ scope, activeStatus }) {
   const externalLinkProps = useDesktopExternalLink();
   const { user } = useContext(AuthContext);
   const { t } = useAppSettings();
   const queryClient = useQueryClient();
-  const [orders, setOrders] = useState([]);
-  const [page, setPage] = useState(1);
-  const [meta, setMeta] = useState({ total: 0, totalPages: 1 });
-  const [stats, setStats] = useState({ total: 0, totalAmount: 0, byStatus: {}, byGroup: {} });
-  const [statsLoading, setStatsLoading] = useState(false);
+  const initialList = () => readList(queryClient.getQueryData(buyerOrderKeys.list(scope, { limit: PAGE_SIZE, status: activeStatus, mode: 'infinite' })));
+  const [orders, setOrders] = useState(() => initialList().items);
+  const [meta, setMeta] = useState(() => initialList().meta);
+  const summaryKey = useMemo(() => buyerOrderKeys.summary(scope), [scope.key]);
+  const summaryQuery = useQuery({
+    queryKey: summaryKey,
+    enabled: Boolean(scope.userId),
+    queryFn: async () => {
+      const { data } = await api.get('/orders/summary', buyerOrderRequest(scope));
+      return normalizeOrderSummaryStats(data, 'buyer');
+    },
+    staleTime: 30_000,
+    gcTime: 10 * 60_000,
+    refetchOnWindowFocus: false
+  });
+  const stats = summaryQuery.data || EMPTY_STATS;
+  const statsLoading = !summaryQuery.data;
+  const setStats = useCallback(updater => queryClient.setQueryData(summaryKey, previous =>
+    previous ? updater(previous) : previous
+  ), [queryClient, summaryKey]);
   const [editAddressModalOpen, setEditAddressModalOpen] = useState(false);
   const [selectedOrderForEdit, setSelectedOrderForEdit] = useState(null);
   const [reordering, setReordering] = useState(false);
   const [skipLoadingId, setSkipLoadingId] = useState(null);
-  const [orderUnreadCounts, setOrderUnreadCounts] = useState({});
   const [viewMode, setViewMode] = useState('card'); // 'card' or 'list'
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
@@ -925,34 +954,27 @@ export default function UserOrders() {
   const [pullDistance, setPullDistance] = useState(0);
   const containerRef = useRef(null);
   const loadMoreRef = useRef(null);
-  const { status: statusParam } = useParams();
   const { addItem } = useContext(CartContext);
   const navigate = useNavigate();
   const isMobile = useIsMobile(768);
-  const [assistantShop, setAssistantShop] = useState(null); // { _id, shopName } if user is an assistant
-  const [activeStatus, setActiveStatus] = useState(() => normalizeStatusFilter(statusParam));
-  const previousActiveStatusRef = useRef(activeStatus);
-  const [initialLoadingDone, setInitialLoadingDone] = useState(false);
+  useEffect(() => { void removeLegacyBuyerOrderSnapshots(); }, []);
 
-  useEffect(() => {
-    const normalizedStatus = normalizeStatusFilter(statusParam);
-    setActiveStatus((currentStatus) =>
-      currentStatus === normalizedStatus ? currentStatus : normalizedStatus
-    );
-    setPage(1);
-  }, [statusParam]);
-
-  // Check if user is a shop assistant
-  useEffect(() => {
-    if (!user?._id) return;
-    api.get('/shops/me/assistant-shop')
-      .then(({ data }) => {
-        if (data?.data?.shop) {
-          setAssistantShop({ _id: data.data.shop._id, shopName: data.data.shop.shopName || data.data.shop.name });
-        }
-      })
-      .catch(() => setAssistantShop(null));
-  }, [user?._id]);
+  // Optional assistant metadata is shared across filters; late results cannot
+  // cross the account/country boundary.
+  const assistantQuery = useQuery({
+    queryKey: ['orders', 'buyer-assistant-shop', scope.key],
+    enabled: Boolean(scope.userId),
+    queryFn: async () => {
+      const { data } = await api.get('/shops/me/assistant-shop', buyerOrderRequest(scope));
+      const shop = data?.data?.shop;
+      return shop ? { _id: shop._id, shopName: shop.shopName || shop.name } : null;
+    },
+    staleTime: 60_000,
+    gcTime: 10 * 60_000,
+    retry: false,
+    refetchOnWindowFocus: false
+  });
+  const assistantShop = assistantQuery.data || null;
 
   const ordersListQuery = useBuyerOrdersListQuery({
     limit: PAGE_SIZE,
@@ -966,19 +988,12 @@ export default function UserOrders() {
       const newStatus = String(updatedOrder?.status || '').toLowerCase();
       const isTerminal = TERMINAL_ORDER_STATUSES.has(newStatus);
 
+      const previousOrder = orders.find(entry => String(entry?._id || '') === String(updatedOrder._id));
+      const previousStatus = String(previousOrder?.status || '').trim().toLowerCase();
+      if (previousStatus && previousStatus !== newStatus) {
+        setStats(current => patchOrderSummaryStatusCounters(current, { previousStatus, nextStatus: newStatus, role: 'buyer' }));
+      }
       setOrders((prev) => {
-        const previousOrder = prev.find((entry) => String(entry?._id || '') === String(updatedOrder._id));
-        const previousStatus = String(previousOrder?.status || '').trim().toLowerCase();
-        // Bump stats counters when status changed
-        if (previousOrder && previousStatus && previousStatus !== newStatus) {
-          setStats((current) =>
-            patchOrderSummaryStatusCounters(current, {
-              previousStatus,
-              nextStatus: newStatus,
-              role: 'buyer'
-            })
-          );
-        }
         // Remove terminal orders from list immediately
         if (isTerminal) {
           return prev.filter((entry) => String(entry?._id || '') !== String(updatedOrder._id));
@@ -990,7 +1005,7 @@ export default function UserOrders() {
       });
 
       queryClient.setQueriesData(
-        { queryKey: orderQueryKeys.listRoot('user') },
+        { queryKey: buyerOrderKeys.listRoot(scope) },
         (existing) => {
           // Remove terminal orders from cache too
           if (isTerminal) {
@@ -1021,7 +1036,7 @@ export default function UserOrders() {
         }
       );
       queryClient.setQueryData(
-        orderQueryKeys.detail('user', String(updatedOrder._id)),
+        buyerOrderKeys.detail(scope, String(updatedOrder._id)),
         (existing) => ({
           ...(existing || {}),
           order: updatedOrder,
@@ -1029,22 +1044,22 @@ export default function UserOrders() {
         })
       );
     },
-    [activeStatus, queryClient]
+    [activeStatus, orders, queryClient, scope.key, setStats]
   );
 
   const invalidateOrderItem = useCallback(
     async (orderId) => {
       if (!orderId) return;
       await queryClient.invalidateQueries({
-        queryKey: orderQueryKeys.detail('user', String(orderId)),
+        queryKey: buyerOrderKeys.detail(scope, String(orderId)),
         refetchType: 'inactive'
       });
       await queryClient.invalidateQueries({
-        queryKey: orderQueryKeys.listRoot('user'),
+        queryKey: buyerOrderKeys.listRoot(scope),
         refetchType: 'active'
       });
     },
-    [queryClient]
+    [queryClient, scope.key]
   );
 
   // Online/Offline detection
@@ -1068,24 +1083,9 @@ export default function UserOrders() {
   useOrderRealtimeSync({
     scope: 'user',
     enabled: Boolean(user?._id || user?.id),
-    pollIntervalMs: 15000,
+    pollIntervalMs: 0,
     currentStatus: hasActiveOrders ? 'pending_payment' : 'delivered'
   });
-
-  const loadOrderStats = useCallback(async ({ silent = false } = {}) => {
-    if (!silent) setStatsLoading(true);
-    try {
-      const { data } = await api.get('/orders/summary', {
-        skipCache: true,
-        headers: { 'x-skip-cache': '1' }
-      });
-      setStats(normalizeOrderSummaryStats(data, 'buyer'));
-    } catch (err) {
-      console.error('Error loading stats:', err);
-    } finally {
-      if (!silent) setStatsLoading(false);
-    }
-  }, []);
 
   useEffect(() => {
     const onStatusUpdated = (event) => {
@@ -1113,49 +1113,13 @@ export default function UserOrders() {
     window.addEventListener('hdmarket:orders-status-updated', onStatusUpdated);
     return () =>
       window.removeEventListener('hdmarket:orders-status-updated', onStatusUpdated);
-  }, [activeStatus, orders]);
+  }, [activeStatus, orders, setStats]);
 
   useEffect(() => {
-    loadOrderStats();
-  }, [loadOrderStats]);
-
-  useEffect(() => {
-    const refreshStats = () => loadOrderStats({ silent: true });
+    const refreshStats = () => queryClient.invalidateQueries({ queryKey: summaryKey }, { cancelRefetch: false });
     window.addEventListener('hdmarket:orders-refresh', refreshStats);
-    return () => {
-      window.removeEventListener('hdmarket:orders-refresh', refreshStats);
-    };
-  }, [loadOrderStats]);
-
-  // Cache orders for offline access
-  useEffect(() => {
-    if (orders.length > 0 && isOnline) {
-      try {
-        localStorage.setItem('cached_orders', JSON.stringify({
-          orders,
-          timestamp: Date.now(),
-          status: activeStatus
-        }));
-      } catch (e) {
-        console.warn('Failed to cache orders:', e);
-      }
-    }
-  }, [orders, isOnline, activeStatus]);
-
-  // Load cached orders when offline
-  useEffect(() => {
-    if (!isOnline && orders.length === 0) {
-      try {
-        const cached = localStorage.getItem('cached_orders');
-        if (cached) {
-          const { orders: cachedOrders } = JSON.parse(cached);
-          setOrders(cachedOrders);
-        }
-      } catch (e) {
-        console.warn('Failed to load cached orders:', e);
-      }
-    }
-  }, [isOnline, orders.length]);
+    return () => window.removeEventListener('hdmarket:orders-refresh', refreshStats);
+  }, [queryClient, summaryKey]);
 
   // Pull-to-refresh handlers
   const handleTouchStart = useCallback((e) => {
@@ -1177,7 +1141,7 @@ export default function UserOrders() {
     if (pullDistance > 80 && !isRefreshing && isOnline) {
       setIsRefreshing(true);
       try {
-        await ordersListQuery.refetch();
+        await Promise.all([ordersListQuery.refetch({ cancelRefetch: false }), summaryQuery.refetch({ cancelRefetch: false })]);
       } catch (err) {
         console.error('Refresh failed:', err);
       } finally {
@@ -1187,7 +1151,7 @@ export default function UserOrders() {
     pullStartY.current = 0;
     pullMoveY.current = 0;
     setPullDistance(0);
-  }, [pullDistance, isRefreshing, isOnline, ordersListQuery]);
+  }, [pullDistance, isRefreshing, isOnline, ordersListQuery, summaryQuery]);
 
   // Swipe action handlers
   const minSwipeDistance = 50;
@@ -1220,42 +1184,12 @@ export default function UserOrders() {
     setTouchEnd(null);
   };
 
-  const loadUnreadCounts = async (orderIds) => {
-    if (!orderIds || orderIds.length === 0 || !user?._id) return {};
-    try {
-      return await fetchOrderUnreadCounts(orderIds);
-    } catch (err) {
-      console.warn('[UserOrders] Failed to fetch unread message counts', err);
-      return {};
-    }
-  };
-
   useEffect(() => {
     if (!ordersListQuery.data) return;
-    const pages = Array.isArray(ordersListQuery.data.pages) ? ordersListQuery.data.pages : [];
-    const items = dedupeOrders(
-      pages.flatMap((entry) => (Array.isArray(entry?.items) ? entry.items : []))
-    );
-    const lastPage = pages[pages.length - 1] || {};
+    const { items, meta: nextMeta } = readList(ordersListQuery.data);
     setOrders(items);
-    setMeta({
-      total: Number(lastPage.total || items.length),
-      totalPages: Math.max(1, Number(lastPage.totalPages || 1))
-    });
-    setPage(Math.max(1, Number(lastPage.page || pages.length || 1)));
-    if (!initialLoadingDone) {
-      setInitialLoadingDone(true);
-    }
-  }, [initialLoadingDone, ordersListQuery.data]);
-
-  useEffect(() => {
-    if (previousActiveStatusRef.current === activeStatus) return;
-    previousActiveStatusRef.current = activeStatus;
-    setOrders([]);
-    setMeta({ total: 0, totalPages: 1 });
-    setPage(1);
-    setInitialLoadingDone(false);
-  }, [activeStatus]);
+    setMeta(nextMeta);
+  }, [ordersListQuery.data]);
 
   useEffect(() => {
     const node = loadMoreRef.current;
@@ -1281,25 +1215,6 @@ export default function UserOrders() {
     ordersListQuery.isFetchingNextPage,
     ordersListQuery.fetchNextPage
   ]);
-
-  useEffect(() => {
-    if (!orders.length || !user?._id) {
-      setOrderUnreadCounts({});
-      return;
-    }
-    let active = true;
-    const run = async () => {
-      const orderIds = orders.map((order) => order._id).filter(Boolean);
-      const unreadCounts = await loadUnreadCounts(orderIds);
-      if (active) {
-        setOrderUnreadCounts(unreadCounts);
-      }
-    };
-    run();
-    return () => {
-      active = false;
-    };
-  }, [orders, user?._id]);
 
   const emptyMessage =
     activeStatus === 'all'
@@ -1361,24 +1276,15 @@ export default function UserOrders() {
       const { data } = await api.patch(
         `/orders/${orderId}/status`,
         { status: 'cancelled' },
-        {
-          silentGlobalError: true,
-          headers: {
-            'Idempotency-Key': idempotencyKey
-          }
-        }
+        buyerOrderRequest(scope, { headers: { 'Idempotency-Key': idempotencyKey } })
       );
       return data;
     },
     verifyFn: async ({ orderId }) => {
       if (!orderId) return false;
-      const { data } = await api.get(`/orders/detail/${orderId}`, {
-        skipCache: true,
-        skipDedupe: true,
-        silentGlobalError: true,
-        headers: { 'x-skip-cache': '1', 'x-skip-dedupe': '1' },
-        timeout: 12_000
-      });
+      const { data } = await api.get(`/orders/detail/${orderId}`, buyerOrderRequest(scope, {
+        skipDedupe: true, headers: { 'x-skip-dedupe': '1' }, timeout: 12_000
+      }));
       return String(data?.status || '') === 'cancelled' ? data : false;
     },
     onSuccess: async (result, variables) => {
@@ -1389,7 +1295,7 @@ export default function UserOrders() {
         mergeOrderUpdate(nextOrder);
       } else if (variables?.orderId) {
         await queryClient.invalidateQueries({
-          queryKey: orderQueryKeys.detail('user', String(variables.orderId)),
+          queryKey: buyerOrderKeys.detail(scope, String(variables.orderId)),
           refetchType: 'active'
         });
       }
@@ -1406,7 +1312,7 @@ export default function UserOrders() {
 
     setSkipLoadingId(orderId);
     try {
-      const { data } = await api.post(`/orders/${orderId}/skip-cancellation-window`);
+      const { data } = await api.post(`/orders/${orderId}/skip-cancellation-window`, undefined, buyerOrderRequest(scope));
       mergeOrderUpdate(data);
       await invalidateOrderItem(orderId);
     } catch (err) {
@@ -1441,7 +1347,7 @@ export default function UserOrders() {
     if (!selectedOrderForEdit) return;
     
     try {
-      const { data } = await api.patch(`/orders/${selectedOrderForEdit._id}/address`, addressData);
+      const { data } = await api.patch(`/orders/${selectedOrderForEdit._id}/address`, addressData, buyerOrderRequest(scope));
       mergeOrderUpdate(data);
       await invalidateOrderItem(selectedOrderForEdit._id);
       setEditAddressModalOpen(false);
@@ -1625,12 +1531,20 @@ export default function UserOrders() {
     pdfWindow.focus();
   };
 
-  const loading = !initialLoadingDone && ordersListQuery.isLoading && orders.length === 0;
+  const forbidden = [401, 403, 404].includes(Number(ordersListQuery.error?.response?.status));
+  const loading = ordersListQuery.isPending && isOnline && Boolean(scope.userId) && orders.length === 0;
   const queryErrorMessage =
     ordersListQuery.error?.response?.data?.message ||
     ordersListQuery.error?.message ||
     '';
-  const error = !isOnline && orders.length > 0 ? '' : queryErrorMessage;
+  const error = !isOnline && orders.length > 0 ? '' : queryErrorMessage || (!isOnline && !ordersListQuery.data ? 'Les commandes ne sont pas encore disponibles hors ligne.' : '');
+
+  if (forbidden || !scope.userId) {
+    return <div className="hd-order-flow min-h-screen p-4">
+      <GlassHeader title={t('orders.title', 'Mes commandes')} backTo="/" />
+      <p role="alert">{t('orders.loadErrorTitle', 'Accès aux commandes indisponible')}</p>
+    </div>;
+  }
 
   if (loading && orders.length === 0) {
     return (
@@ -1701,7 +1615,7 @@ export default function UserOrders() {
           <OrderCommandCenter
             eyebrow={t('orders.buyerCommandCenter', 'Suivi personnel')}
             title={t('orders.buyerHubTitle', 'Vos commandes, sans effort')}
-            subtitle={t('orders.buyerHubSubtitle', `${formatCurrency(stats.totalAmount)} d’achats suivis. Les commandes importantes restent accessibles en premier.`)}
+            subtitle={statsLoading ? 'Les commandes importantes restent accessibles en premier.' : t('orders.buyerHubSubtitle', `${formatCurrency(stats.totalAmount)} d’achats suivis. Les commandes importantes restent accessibles en premier.`)}
             metrics={commandMetrics}
             actions={commandActions}
           />

@@ -23,7 +23,6 @@ import { invalidateUserCache } from '../utils/cache.js';
 import { findShopNameConflict, normalizeShopName } from '../utils/shopNameUtils.js';
 import { capitalizeName } from '../utils/nameFormatting.js';
 import {
-  getUnreadCount,
   syncUnreadCount
 } from '../utils/notificationUnreadCounter.js';
 import { buildVisibleNotificationFilter, buildUnreadNotificationFilter } from '../utils/notificationVisibility.js';
@@ -1947,9 +1946,10 @@ const resolveNotificationTitle = (notification, fallback = 'Notification') => {
 
 export const getNotifications = asyncHandler(async (req, res) => {
   const preview = req.query?.view === 'login';
-  const [notifications, userDoc] = await Promise.all([
-    Notification.find(preview ? buildUnreadNotificationFilter(req.user.id) : buildVisibleNotificationFilter(req.user.id))
-      .sort(preview ? { receivedAt: -1, createdAt: -1, _id: -1 } : { pinnedAt: -1, receivedAt: -1, createdAt: -1 })
+  const now = new Date();
+  const [notifications, userDoc, totalUnread] = await Promise.all([
+    Notification.find(preview ? buildUnreadNotificationFilter(req.user.id, now) : buildVisibleNotificationFilter(req.user.id, now))
+      .sort(preview ? { receivedAt: -1, createdAt: -1, _id: -1 } : { pinnedAt: -1, receivedAt: -1, createdAt: -1, _id: -1 })
       .limit(preview ? 4 : 50)
       .select(
         'actor product shop type metadata display snapshot priority audience channels deepLink actionLink actionRequired actionType actionStatus actionDueAt validationType entityType entityId readAt receivedAt pinnedAt snoozedUntil clickedAt clickCount createdAt updatedAt'
@@ -1958,7 +1958,8 @@ export const getNotifications = asyncHandler(async (req, res) => {
       .populate('product', 'title slug status images')
       .populate('shop', 'shopName name slug shopLogo profileImage')
       .lean(),
-    User.findById(req.user.id).select('notificationPreferences')
+    User.findById(req.user.id).select('notificationPreferences').lean(),
+    preview ? Promise.resolve(null) : Notification.countDocuments(buildUnreadNotificationFilter(req.user.id, now)).catch(() => null)
   ]);
 
   if (!userDoc) {
@@ -2452,10 +2453,9 @@ export const getNotifications = asyncHandler(async (req, res) => {
 
   if (preview) return res.set('Cache-Control', 'private, no-store').json({ alerts });
   const fallbackUnreadCount = alerts.filter((alert) => alert.isNew).length;
-  let unreadCount = await getUnreadCount(req.user.id).catch(() => fallbackUnreadCount);
-  if (Number(unreadCount || 0) < fallbackUnreadCount) {
-    unreadCount = await syncUnreadCount(req.user.id).catch(() => fallbackUnreadCount);
-  }
+  // The indexed database count is authoritative. Fetch it concurrently with
+  // the inbox; a read does not need to synchronize the Redis counter.
+  const unreadCount = Math.max(fallbackUnreadCount, Number(totalUnread || 0));
   const preferences = mergeNotificationPreferences(userDoc.notificationPreferences);
 
   res.json({

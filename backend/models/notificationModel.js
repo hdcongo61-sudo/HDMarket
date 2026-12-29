@@ -271,6 +271,7 @@ const notificationSchema = new mongoose.Schema(
 
 notificationSchema.index({ user: 1, createdAt: -1 });
 notificationSchema.index({ user: 1, receivedAt: -1, createdAt: -1 });
+notificationSchema.index({ user: 1, deletedAt: 1, pinnedAt: -1, receivedAt: -1, createdAt: -1, _id: -1 });
 notificationSchema.index({ user: 1, readAt: 1, createdAt: -1 });
 notificationSchema.index({ user: 1, type: 1, groupingKey: 1, createdAt: -1 });
 notificationSchema.index({ priority: 1, createdAt: -1 });

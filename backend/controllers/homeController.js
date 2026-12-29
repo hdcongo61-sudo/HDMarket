@@ -213,7 +213,6 @@ export const getHomeFeed = asyncHandler(async (req, res) => {
     usedProducts,
     installmentProducts,
     topSales,
-    discountProducts,
     verifiedShops,
     promoHome,
     activeFlashSales,
@@ -237,7 +236,6 @@ export const getHomeFeed = asyncHandler(async (req, res) => {
       limit: secondaryLimit
     }),
     listProducts({ countryFilter, filter: { salesCount: { $gt: 0 } }, sort: { salesCount: -1, createdAt: -1 }, limit: secondaryLimit }),
-    listProducts({ countryFilter, filter: { discount: { $gt: 0 } }, sort: { discount: -1, createdAt: -1 }, limit: secondaryLimit }),
     listVerifiedShops(secondaryLimit, countryFilter),
     getPromoHomeData({ shopLimit: secondaryLimit, flashLimit: secondaryLimit, countryFilter }),
     FlashSale.find({ status: 'active', isVisible: { $ne: false }, endDate: { $gte: now }, ...countryFilter })
@@ -269,7 +267,8 @@ export const getHomeFeed = asyncHandler(async (req, res) => {
       cityHighlights: {}
     },
     topSales,
-    discountProducts,
+    // Both response fields have the same filter, ordering and limit.
+    discountProducts: topDiscounts,
     verifiedShops,
     promoShops: promoHome.promoShops,
     flashDeals: promoHome.flashDeals,

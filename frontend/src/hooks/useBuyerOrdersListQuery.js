@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import api from '../services/api';
-import { orderQueryKeys } from './useOrderQueryKeys';
+import { buyerOrderKeys, buyerOrderRequest, useBuyerOrderScope } from './useBuyerOrderScope';
 import useNetworkProfile from './useNetworkProfile';
 import { isOrderGroupKey } from '../utils/orderStatusEngine';
 
@@ -20,7 +20,8 @@ const ACTIVE_ORDER_STATUSES = new Set([
 ]);
 
 const normalizeOrdersListPayload = (payload, fallbackPage = 1) => {
-  const items = Array.isArray(payload) ? payload : payload?.items || [];
+  const items = Array.isArray(payload) ? payload : payload?.items;
+  if (!Array.isArray(items)) throw new Error('Liste des commandes indisponible.');
   return {
     items,
     total: Number(payload?.total ?? items.length),
@@ -37,12 +38,13 @@ export const useBuyerOrdersListQuery = ({
   enabled = true
 } = {}) => {
   const { rapid3GActive } = useNetworkProfile();
+  const scope = useBuyerOrderScope();
 
   return useInfiniteQuery({
-    queryKey: orderQueryKeys.list('user', { limit, status, mode: 'infinite' }),
+    queryKey: buyerOrderKeys.list(scope, { limit, status, mode: 'infinite' }),
     initialPageParam: '',
-    enabled: Boolean(enabled),
-    queryFn: async ({ pageParam = '' }) => {
+    enabled: Boolean(enabled && scope.userId),
+    queryFn: async ({ pageParam = '', signal }) => {
       const cursor = String(pageParam || '');
       const params = { limit, cursorMode: '1' };
       if (cursor) params.cursor = cursor;
@@ -53,14 +55,11 @@ export const useBuyerOrdersListQuery = ({
           params.status = status;
         }
       }
-      const { data } = await api.get('/orders', {
-        params,
-        skipCache: true,
-        headers: { 'x-skip-cache': '1' }
-      });
+      const { data } = await api.get('/orders', buyerOrderRequest(scope, { params, signal }));
       return normalizeOrdersListPayload(data, 1);
     },
     staleTime: rapid3GActive ? 45_000 : 20_000,
+    gcTime: 10 * 60_000,
     getNextPageParam: (lastPage) => {
       return lastPage?.nextCursor || undefined;
     },

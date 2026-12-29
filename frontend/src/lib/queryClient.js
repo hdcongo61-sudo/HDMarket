@@ -1,3 +1,4 @@
+import { normalizeTimeoutMessage, REQUEST_TIMEOUT_MESSAGE } from '../utils/timeoutMessage';
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 
 const QUERY_RETRY_DELAY_MS = 2000;
@@ -9,11 +10,13 @@ const isRetryableClientError = (error) => {
 };
 
 const getSafeErrorMessage = (error) =>
-  error?.response?.data?.message ||
-  error?.userMessage ||
-  (error?.isTimeout
-    ? 'Le serveur met trop de temps à répondre. Réessayez.'
-    : 'Une erreur est survenue. Veuillez réessayer.');
+  normalizeTimeoutMessage(
+    error?.response?.data?.message ||
+    error?.userMessage ||
+    (error?.isTimeout
+      ? REQUEST_TIMEOUT_MESSAGE
+      : 'Une erreur est survenue. Veuillez réessayer.')
+  );
 
 const dispatchGlobalQueryError = (error, type) => {
   if (typeof window === 'undefined') return;

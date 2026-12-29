@@ -1,3 +1,4 @@
+import NotificationProvider from './context/NotificationProvider';
 import ProductMonitoring from './components/ProductMonitoring';
 import React, { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, matchPath, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -1478,11 +1479,13 @@ export default function App() {
         v7_relativeSplatPath: true
       }}
     >
-      <ShopProfileLoadProvider>
-        <MicroInteractionRuntime />
-        <OfflineOverlay />
-        <AppContent key={`lang-${language || 'fr'}`} />
-      </ShopProfileLoadProvider>
+      <NotificationProvider>
+        <ShopProfileLoadProvider>
+          <MicroInteractionRuntime />
+          <OfflineOverlay />
+          <AppContent key={`lang-${language || 'fr'}`} />
+        </ShopProfileLoadProvider>
+      </NotificationProvider>
     </BrowserRouter>
   );
 }

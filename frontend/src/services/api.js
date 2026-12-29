@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { normalizeTimeoutMessage, REQUEST_TIMEOUT_MESSAGE } from '../utils/timeoutMessage.js';
 import storage from '../utils/storage.js';
 import indexedDB, { STORES } from '../utils/indexedDB.js';
 import { recordNetworkMetric } from '../utils/networkMetrics.js';
@@ -238,11 +239,13 @@ const normalizeAuthErrorMessage = (error) => {
 };
 
 const resolveApiErrorMessage = (error, fallback = 'Une erreur est survenue.') =>
-  normalizeAuthErrorMessage(error) ||
-  error?.response?.data?.message ||
-  error?.userMessage ||
-  error?.message ||
-  fallback;
+  normalizeTimeoutMessage(
+    normalizeAuthErrorMessage(error) ||
+    error?.response?.data?.message ||
+    error?.userMessage ||
+    error?.message ||
+    fallback
+  );
 
 const resolveAbortReason = (error, config = {}) => {
   const signalReason = config?.__abortController?.signal?.reason;
@@ -919,7 +922,7 @@ api.interceptors.response.use(
       error.isTimeout = true;
       error.userMessage = isMutationMethod
         ? 'Action en cours de confirmation. Synchronisation automatique.'
-        : 'Le serveur met trop de temps à répondre. Réessayez.';
+        : REQUEST_TIMEOUT_MESSAGE;
       error.possiblyCommitted = Boolean(isMutationMethod);
       if (!error.response) {
         error.message = error.userMessage;
@@ -938,6 +941,9 @@ api.interceptors.response.use(
         headers: {},
         config
       };
+    }
+    if (typeof error.response?.data?.message === 'string') {
+      error.response.data.message = normalizeTimeoutMessage(error.response.data.message);
     }
     const authMessage = normalizeAuthErrorMessage(error);
     if (authMessage) {
