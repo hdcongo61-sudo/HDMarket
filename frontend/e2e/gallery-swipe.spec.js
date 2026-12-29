@@ -20,7 +20,7 @@ for (const touch of [true, false]) {
     const gallery = page.locator('.swiper[aria-label="Photos du produit"]');
     const active = gallery.locator('.swiper-slide-active img');
     await expect(active).toHaveAttribute('src', images[0], { timeout: 15000 });
-    const price = page.locator('.home-anim-pop:visible').filter({ hasText: /[0-9]/ }).first();
+    const price = page.locator('span.font-black:visible').filter({ hasText: /[0-9]\s*FCFA/i }).first();
     await expect(price).toContainText(/13\s*500/);
     const { x, y, width, height } = await active.boundingBox();
     const cy = y + height * 0.45;
