@@ -12,8 +12,6 @@ export function OrderCommandCenter({
 }) {
   return (
     <section className={`relative overflow-hidden rounded-[28px] bg-[#171411] text-white shadow-[0_16px_45px_rgba(35,31,27,0.16)] ${className}`}>
-      <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-[#e85d00]/35 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-24 left-1/3 h-44 w-44 rounded-full bg-amber-400/10 blur-3xl" />
 
       <div className="relative p-4 sm:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">

@@ -75,9 +75,7 @@ export default function TaobaoProfileHeader({
   return (
     <section className="mb-5 overflow-hidden rounded-2xl shadow-sm sm:mb-8">
       {/* ── Orange identity band ── */}
-      <div className="relative bg-[linear-gradient(160deg,#ff8a1e_0%,#ff5000_55%,#ff3d00_100%)] px-4 pb-16 pt-3 text-white sm:px-6">
-        <div className="absolute -right-10 -top-16 h-48 w-48 rounded-full border-[28px] border-white/10" aria-hidden="true" />
-        <div className="absolute -bottom-20 left-1/4 h-40 w-40 rounded-full bg-white/10 blur-2xl" aria-hidden="true" />
+      <div className="relative bg-[#c2410c] px-4 pb-16 pt-3 text-white sm:px-6">
 
         <div className="relative flex items-center justify-end gap-2">
           <button

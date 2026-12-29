@@ -89,7 +89,6 @@ export default function DraftOrders() {
       <GlassHeader title="Commandes en brouillon" subtitle={`${drafts.length} commande${drafts.length > 1 ? 's' : ''} à finaliser`} backTo="/orders" />
       <div className="mx-auto max-w-5xl space-y-4 px-3 py-4 pb-28 sm:px-6 sm:py-6">
         <header className="relative overflow-hidden rounded-[28px] bg-[#171411] p-5 text-white shadow-[0_16px_45px_rgba(35,31,27,0.16)] sm:p-7">
-          <div className="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-[#e85d00]/40 blur-3xl" />
           <div className="relative flex items-center gap-4">
             <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[#e85d00]">
               <ClipboardDocumentListIcon className="h-[23px] w-[23px]" />

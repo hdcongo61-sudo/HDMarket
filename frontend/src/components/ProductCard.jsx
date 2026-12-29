@@ -670,7 +670,7 @@ function ProductCard({
       <>
         <article
           ref={cardRef}
-          className={`hd-product-card group relative flex h-full min-w-0 overflow-hidden transition duration-200 hover:-translate-y-0.5 dark:border-neutral-800 dark:bg-neutral-950 ${useHomeFeed ? 'hd-home-product-card' : ''} ${exclusiveShelf ? 'hd-exclusive-product-card' : ''} ${cardRadius} ${
+          className={`hd-product-card group relative flex h-full min-w-0 overflow-hidden transition-colors duration-150 dark:border-neutral-800 dark:bg-neutral-950 ${useHomeFeed ? 'hd-home-product-card' : ''} ${exclusiveShelf ? 'hd-exclusive-product-card' : ''} ${cardRadius} ${
             useCommerceMobileCard
               ? useHomeFeed
                 ? 'border-0 bg-white shadow-none hover:shadow-none'
@@ -928,7 +928,7 @@ function ProductCard({
                         handleAddToCart(event.currentTarget);
                       }}
                       disabled={adding || inCart}
-                      className={`no-ui-btn hd-cart-action min-w-0 flex-1 inline-flex min-h-11 items-center justify-center rounded-xl px-1 font-bold transition active:scale-95 disabled:cursor-default ${exclusiveShelf ? 'gap-1 text-[11px] hd-exclusive-cart-action' : 'gap-1.5 text-[13px]'} ${inCart ? 'bg-emerald-50 text-emerald-800' : exclusiveShelf ? 'bg-[#c54b05] text-white hover:bg-[#b44304]' : 'bg-gradient-to-r from-[#d34506] to-[#bd3808] text-white shadow-sm hover:brightness-110'}`}
+                      className={`no-ui-btn hd-cart-action min-w-0 flex-1 inline-flex min-h-11 items-center justify-center rounded-xl px-1 font-bold transition active:scale-95 disabled:cursor-default ${exclusiveShelf ? 'gap-1 text-[11px] hd-exclusive-cart-action' : 'gap-1.5 text-[13px]'} ${inCart ? 'bg-emerald-50 text-emerald-800' : exclusiveShelf ? 'bg-[#c54b05] text-white hover:bg-[#b44304]' : 'bg-[#c2410c] text-white hover:bg-[#9a3412]'}`}
                       aria-label={[inCart ? 'Déjà dans le panier' : (singleColumn || exclusiveShelf) && hasOptions ? 'Choisir les options' : 'Ajouter au panier', p.title].filter(Boolean).join(' — ')}
                     >
                       <span className={`inline-flex min-w-0 items-center ${exclusiveShelf ? "gap-1" : "gap-1.5"}`}>

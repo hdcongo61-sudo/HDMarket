@@ -25,7 +25,6 @@ import RecentlyViewedShelf from "../components/RecentlyViewedShelf";
 import OnboardingChecklistCard from "../components/OnboardingChecklistCard";
 import useCategories from '../hooks/useCategories';
 import { ArrowPathIcon, BoltIcon, BuildingStorefrontIcon, ChevronRightIcon, ClockIcon, CreditCardIcon, CubeIcon, FilmIcon, FireIcon, HeartIcon, MagnifyingGlassIcon, MapPinIcon, MoonIcon, PlayIcon, ShieldCheckIcon, ShoppingBagIcon, SparklesIcon, Squares2X2Icon, StarIcon, SunIcon, TagIcon, TrophyIcon, TruckIcon, UserIcon, UsersIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { formatPriceWithStoredSettings } from "../utils/priceFormatter";
 import useDesktopExternalLink from "../hooks/useDesktopExternalLink";
 import { buildProductPath, buildShopPath } from "../utils/links";
@@ -123,17 +122,6 @@ const buildImageReportContext = (product, deepLink = '') => {
     deepLink: deepLink || buildProductPath(product)
   };
 };
-
-// Scroll-triggered entrance shared by home sections.
-const scrollReveal = (reduceMotion) =>
-  reduceMotion
-    ? {}
-    : {
-        initial: { opacity: 0, y: 18 },
-        whileInView: { opacity: 1, y: 0 },
-        viewport: { once: true, margin: '-40px' },
-        transition: { duration: 0.4, ease: 'easeOut' }
-      };
 
 const FeaturedTagSections = ({ t }) => {
   const [sections, setSections] = useState([]);
@@ -433,7 +421,6 @@ export default function Home() {
   });
   const [promoNow, setPromoNow] = useState(() => new Date());
   const [activePromo, setActivePromo] = useState(0);
-  const [promoInteracted, setPromoInteracted] = useState(false);
   const promoCarouselRef = useRef(null);
   const [topProductsTab, setTopProductsTab] = useState('favorites');
   const [installmentProducts, setInstallmentProducts] = useState([]);
@@ -520,9 +507,9 @@ const fullPaymentBannerText =
   String(
     getRuntimeValue(
       'full_payment_banner_text',
-      'Payez le montant total au checkout et profitez de la livraison offerte.'
+      'Payez le montant total de votre commande et profitez de la livraison offerte.'
     ) || ''
-  ).trim() || 'Payez le montant total au checkout et profitez de la livraison offerte.';
+  ).trim().replace(/^Payez le montant total au checkout et profitez de la livraison offerte\.$/, 'Payez le montant total de votre commande et profitez de la livraison offerte.') || 'Payez le montant total de votre commande et profitez de la livraison offerte.';
 const showPayForOtherBanner =
   payForOtherEnabled &&
   normalizeSettingBoolean(getRuntimeValue('show_pay_for_other_home_banner', true), true);
@@ -534,15 +521,14 @@ const payForOtherBannerText =
     ) || ''
   ).trim() || 'Un proche peut régler votre commande — proposez-le au moment du paiement.';
 const groupBuyingEnabled = normalizeSettingBoolean(getRuntimeValue('enable_group_buying', false), false);
-const reduceMotionHome = useReducedMotion();
 const primaryPageLimit = compactProductsPageSize || (isMobileView ? 12 : 15);
 const secondarySectionLimit = compactSecondaryLimit || 6;
 
   const promoCards = useMemo(() => [
-    showFullPaymentHomeBanner ? { badge: 'LIVRAISON OFFERTE', text: fullPaymentBannerText, cta: 'Voir', color: '#00A860', bg: '#E7F8EF', icon: TruckIcon, to: '/products', backgroundImage: homePromoBackgrounds.freeDelivery } : null,
-    showPayForOtherBanner ? { badge: 'PAIEMENT PAR UN PROCHE', text: payForOtherBannerText, cta: 'Voir', color: '#F26522', bg: '#FDF3E7', icon: UsersIcon, to: '/cart', backgroundImage: homePromoBackgrounds.payForOther } : null,
-    buyForMeEnabled ? { badge: 'NOUVEAU', text: 'Acheter Pour Moi — un livreur fait vos courses.', cta: 'Essayer', color: '#7C3AED', bg: '#F1EDFB', icon: ShoppingBagIcon, to: '/buy-for-me', backgroundImage: homePromoBackgrounds.buyForMe } : null,
-    parcelDeliveryEnabled ? { badge: 'ENVOI DE COLIS', text: 'Un livreur récupère et livre où vous voulez.', cta: 'Envoyer', color: '#0B87D4', bg: '#EBF4FD', icon: CubeIcon, to: '/parcels/new', backgroundImage: homePromoBackgrounds.parcel } : null
+    showFullPaymentHomeBanner ? { badge: 'LIVRAISON OFFERTE', text: fullPaymentBannerText, cta: 'Voir', color: '#087851', bg: '#E7F8EF', icon: TruckIcon, to: '/products', backgroundImage: homePromoBackgrounds.freeDelivery } : null,
+    showPayForOtherBanner ? { badge: 'PAIEMENT PAR UN PROCHE', text: payForOtherBannerText, cta: 'Voir', color: '#b54708', bg: '#fff2e8', icon: UsersIcon, to: '/cart', backgroundImage: homePromoBackgrounds.payForOther } : null,
+    buyForMeEnabled ? { badge: 'ACHETER POUR MOI', text: 'Un livreur fait vos courses et vous les livre.', cta: 'Essayer', color: '#b54708', bg: '#fff2e8', icon: ShoppingBagIcon, to: '/buy-for-me', backgroundImage: homePromoBackgrounds.buyForMe } : null,
+    parcelDeliveryEnabled ? { badge: 'ENVOI DE COLIS', text: 'Un livreur récupère et livre où vous voulez.', cta: 'Envoyer', color: '#405a72', bg: '#EDF2F7', icon: CubeIcon, to: '/parcels/new', backgroundImage: homePromoBackgrounds.parcel } : null
   ].filter(Boolean), [showFullPaymentHomeBanner, fullPaymentBannerText, showPayForOtherBanner, payForOtherBannerText, buyForMeEnabled, parcelDeliveryEnabled, homePromoBackgrounds]);
   const promoCardKeys = promoCards.map((card) => card.to).join('|');
 
@@ -551,20 +537,6 @@ const secondarySectionLimit = compactSecondaryLimit || 6;
     promoCarouselRef.current?.scrollTo({ left: 0, behavior: 'instant' });
   }, [isMobileView, promoCardKeys]);
 
-  useEffect(() => {
-    if (!isMobileView || promoInteracted || reduceMotionHome || promoCards.length < 2) return undefined;
-    const timer = window.setInterval(() => {
-      const carousel = promoCarouselRef.current;
-      if (!carousel) return;
-      setActivePromo((current) => {
-        const next = (current + 1) % promoCards.length;
-        const nextCard = carousel.children[next];
-        if (nextCard) carousel.scrollTo({ left: nextCard.offsetLeft - carousel.children[0].offsetLeft, behavior: 'smooth' });
-        return next;
-      });
-    }, 4000);
-    return () => window.clearInterval(timer);
-  }, [isMobileView, promoInteracted, reduceMotionHome, promoCards.length]);
 const homeSnapshotKey = useMemo(
   () =>
     [
@@ -910,15 +882,15 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
 const loadDiscountProducts = async () => {
   setDiscountLoading(true);
   try {
-    const { data } = await api.get("/products/public", { 
-      params: { 
+    const { data } = await api.get("/products/public", {
+      params: {
         sort: 'discount',
         limit: compactSecondaryLimit || 8,
         page: 1
-      } 
+      }
     });
     const discountItems = Array.isArray(data) ? data : data.items || [];
-    
+
     const realDiscountProducts = discountItems.filter(product => getProductCardPricing(product).hasDiscount);
     const shuffled = [...realDiscountProducts].sort(() => Math.random() - 0.5);
     setDiscountProducts(shuffled.slice(0, Math.min(4, compactSecondaryLimit || 4)));
@@ -1437,7 +1409,7 @@ const loadDiscountProducts = async () => {
       { label: 'Promos', to: '/top-deals' }
     ];
     const shortcutItems = [
-      { label: 'Top Picks', icon: TrophyIcon, to: '/top-ranking' },
+      { label: 'Classement', icon: TrophyIcon, to: '/top-ranking' },
       { label: 'Boutiques', icon: BuildingStorefrontIcon, to: '/shops/verified' },
       { label: 'Bon prix', icon: BoltIcon, to: '/top-deals' },
       { label: 'Livraison', icon: TruckIcon, to: '/shops/free-delivery' },
@@ -1451,7 +1423,7 @@ const loadDiscountProducts = async () => {
       const cardStep = firstCard.offsetWidth + 12;
       setActivePromo(Math.max(0, Math.min(promoCards.length - 1, Math.round(carousel.scrollLeft / cardStep))));
     };
-    const stopPromoAutoplay = () => setPromoInteracted(true);
+
 
     return (
       <div className="mx-auto flex max-w-7xl flex-col gap-5 bg-[#f5f5f5] px-5 pt-0 text-[#1b1d22] max-[375px]:gap-4 max-[375px]:px-4">
@@ -1594,30 +1566,28 @@ const loadDiscountProducts = async () => {
         ) : null}
 
 
-        <section className="home-anim-gradient order-[-30] -mx-5 overflow-hidden rounded-b-[26px] bg-[#e85d00] text-white max-[375px]:-mx-4">
-          <div className="relative px-5 pb-4 pt-3 max-[375px]:px-4">
-            <div className="home-anim-float pointer-events-none absolute left-32 -top-8 h-16 w-16 rounded-full bg-amber-200/20 blur-xl" />
-            <div className="home-anim-float pointer-events-none absolute -right-6 top-10 h-20 w-20 rounded-full bg-white/10 blur-xl" style={{ animationDelay: '2.4s' }} />
-            <div className="home-anim-fade-up relative">
+        <section className="hd-home-header order-[-30] -mx-5 border-b border-[#e3e0da] bg-white text-[#191917] max-[375px]:-mx-4">
+          <div className="relative px-5 pb-3 pt-2 max-[375px]:px-4">
+            <div className="relative">
               <div className="flex items-center justify-between gap-3">
 
-                <div className="inline-flex min-w-0 max-w-full items-center rounded-full bg-white/20 px-2.5 py-2 backdrop-blur-sm">
+                <div className="inline-flex min-w-0 max-w-full items-center gap-1 px-0 py-1">
                   <Link
                     to="/cities"
                     {...externalLinkProps}
-                    className="inline-flex min-w-0 shrink-0 items-center gap-1 rounded-full px-0 py-0 text-[12.5px] font-extrabold"
+                    className="inline-flex min-w-0 shrink-0 items-center gap-1 px-0 py-1 text-[13px] font-semibold text-[#605e59]"
                     title={effectiveUserCity || 'Local'}
                   >
-                    <MapPinIcon className="h-3 w-3 shrink-0" />
+                    <MapPinIcon className="h-4 w-4 shrink-0 text-[#b54708]" />
                     <span className="max-w-[45vw] truncate">{effectiveUserCity || 'Local'}</span>
                   </Link>
                   {user ? (
                     <>
-                      <span className="mx-2 h-4 w-px shrink-0 bg-white/40" aria-hidden="true" />
+                      <span className="mx-2 h-4 w-px shrink-0 bg-[#e3e0da]" aria-hidden="true" />
                       <Link
                         to="/profile"
                         className={`min-w-0 flex-1 truncate rounded-full px-0 py-0 text-[12px] font-bold ${
-                          hasDeliveryAddress ? 'text-white/90' : 'bg-amber-300/20 text-amber-50'
+                          hasDeliveryAddress ? 'text-[#605e59]' : 'text-[#b54708]'
                         }`}
                         title={`${t('home.deliveryAddress', 'Adresse de livraison')} : ${connectedUserDeliveryAddressLabel}`}
                       >
@@ -1629,35 +1599,35 @@ const loadDiscountProducts = async () => {
               </div>
               {greeting ? (
                 <p className="mt-2.5 flex min-w-0 overflow-hidden whitespace-nowrap text-[14.5px] leading-tight max-[375px]:text-[13.5px]">
-                  <span className="shrink-0 font-bold text-white/95">
+                  <span className="shrink-0 font-semibold text-[#191917]">
                     {greeting.isEvening ? t('home.greetingEvening', 'Bonsoir') : t('home.greetingMorning', 'Bonjour')} {greeting.firstName}
                   </span>
-                  <span className="min-w-0 truncate font-medium text-white/75">
+                  <span className="min-w-0 truncate font-medium text-[#605e59]">
                     &nbsp;· {greeting.dateLabel}, {greeting.isEvening ? t('home.eveningOffers', 'offres du soir') : t('home.dayOffers', 'offres du jour')}
                   </span>
                 </p>
               ) : null}
             </div>
 
-            <div className="home-anim-fade-up relative mt-1 flex snap-x gap-4 overflow-x-auto pb-2 hide-scrollbar" style={{ ...scrollStyle, '--home-anim-delay': '90ms' }}>
+            <div className="relative mt-1 flex snap-x gap-5 overflow-x-auto pb-1 hide-scrollbar" style={scrollStyle}>
               {discoveryTabs.map((tab, index) => (
                 <Link
                   key={tab.label}
                   to={tab.to}
                   {...externalLinkProps}
-                  className={`relative inline-flex min-h-10 shrink-0 snap-start items-center whitespace-nowrap text-sm font-black ${index === 0 ? 'text-white' : 'text-white/75'}`}
+                  className={`relative inline-flex min-h-10 shrink-0 snap-start items-center whitespace-nowrap text-sm font-semibold ${index === 0 ? 'text-[#b54708]' : 'text-[#605e59]'}`}
                 >
                   {tab.label}
-                  {index === 0 ? <span className="absolute -bottom-2 left-0 h-1 w-[26px] rounded-full bg-white" /> : null}
+                  {index === 0 ? <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#c2410c]" /> : null}
                 </Link>
               ))}
             </div>
 
-            <div className="home-anim-fade-up relative mt-3 flex h-[54px] items-center gap-1 rounded-full bg-white py-[6px] pl-2 pr-[6px] shadow-[0_6px_16px_rgba(180,70,0,0.18)]" style={{ '--home-anim-delay': '160ms' }}>
+            <div className="relative mt-2 flex h-[48px] items-center gap-1 rounded-xl border border-[#cbc7c0] bg-white px-1">
               <button
                 type="button"
                 onClick={() => { setSelectedGroup(null); setCategoryModalOpen(true); }}
-                className="inline-flex h-[38px] w-[38px] flex-shrink-0 items-center justify-center rounded-full bg-[#fbf2ea] text-[#f26522] active:scale-95"
+                className="inline-flex h-[38px] w-[38px] flex-shrink-0 items-center justify-center rounded-lg bg-[#fff2e8] text-[#b54708] active:scale-95"
                 aria-label="Ouvrir les catégories"
               >
                 <Squares2X2Icon className="h-5 w-5" />
@@ -1669,7 +1639,7 @@ const loadDiscountProducts = async () => {
                 aria-label={t('nav.search', 'Rechercher')}
               >
                 <span className="min-w-0 flex-1 truncate">{t('nav.search', 'Rechercher')}</span>
-                <span className="inline-flex hidden h-[42px] shrink-0 items-center gap-1 rounded-full bg-[#c2410c] px-3 min-[360px]:inline-flex text-white">
+                <span className="hidden h-[42px] shrink-0 items-center gap-1 rounded-lg bg-[#c2410c] px-3 min-[360px]:inline-flex text-white">
                   <MagnifyingGlassIcon className="h-5 w-5" />
                   <span className="hidden sm:inline">Rechercher</span>
                 </span>
@@ -1679,10 +1649,10 @@ const loadDiscountProducts = async () => {
           </div>
         </section>
 
-        <nav aria-label="Catégories" className="order-[-29] -mx-4 flex snap-x gap-2 overflow-x-auto px-4 hide-scrollbar">
+        <nav aria-label="Catégories" className="order-[-29] -mx-4 flex snap-x gap-1 overflow-x-auto px-4 hide-scrollbar">
           <Link to="/products"
             className="flex w-[86px] shrink-0 snap-start flex-col items-center gap-1 rounded-2xl text-center text-xs font-bold text-orange-800 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-700 motion-safe:transition-transform active:scale-95">
-            <span className="grid h-12 w-12 place-items-center rounded-2xl bg-orange-700 text-white shadow-sm">
+            <span className="grid h-12 w-12 place-items-center rounded-xl bg-[#c2410c] text-white">
               <ShoppingBagIcon aria-hidden="true" className="h-6 w-6" />
             </span>
             <span className="leading-4">{t('home.allProductsShortcut', 'Tous les produits')}</span>
@@ -1692,7 +1662,7 @@ const loadDiscountProducts = async () => {
             return (
               <button type="button" key={group.id} onClick={() => { setSelectedGroup(group); setCategoryModalOpen(true); }}
                 className="flex w-[86px] shrink-0 snap-start flex-col items-center gap-1 text-center text-xs font-semibold text-stone-800 motion-safe:transition-transform active:scale-95">
-                <span className="grid h-12 w-12 place-items-center rounded-2xl border border-orange-100 bg-white text-orange-700">
+                <span className="grid h-12 w-12 place-items-center rounded-xl border border-[#e3e0da] bg-white text-[#b54708]">
                   <Icon className="h-6 w-6" />
                 </span>
                 <span className="break-words leading-4">{group.label}</span>
@@ -1755,9 +1725,6 @@ const loadDiscountProducts = async () => {
           <div
             ref={promoCarouselRef}
             onScroll={handlePromoScroll}
-            onPointerDown={stopPromoAutoplay}
-            onTouchStart={stopPromoAutoplay}
-            onWheel={stopPromoAutoplay}
             className="flex snap-x snap-mandatory gap-3 overflow-x-auto px-5 pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-[375px]:px-4"
             style={scrollStyle}
           >
@@ -1766,25 +1733,17 @@ const loadDiscountProducts = async () => {
                 key={badge}
                 to={to}
                 {...externalLinkProps}
-                className="relative flex min-h-[152px] w-[88%] shrink-0 snap-center overflow-hidden rounded-[24px] active:scale-[0.99]"
-                style={{ backgroundColor: bg }}
+                className="hd-home-promotion relative flex min-h-[132px] w-[88%] shrink-0 snap-center items-stretch overflow-hidden rounded-xl border border-[#e3e0da] bg-white active:scale-[0.99]"
               >
-                {backgroundImage ? (
-                  <>
-                    <img src={backgroundImage} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
-                    <span className="absolute inset-0" style={{ background: "linear-gradient(90deg, " + bg + " 0%, " + bg + "f5 48%, " + bg + "d9 62%, transparent 88%)" }} />
-                  </>
-                ) : null}
-                <div className="relative flex w-full flex-col justify-between gap-2 p-3">
-                  <span className="w-fit rounded-full bg-white/85 px-3 py-1 text-[11px] font-black tracking-[0.6px]" style={{ color }}>{badge}</span>
-                  <div className="flex max-w-[65%] flex-col items-start gap-2">
-                    <p className="text-sm font-bold leading-[1.3] text-[#1b1d22]">{text}</p>
-                    <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[#c2410c] px-4 py-2 text-xs font-bold text-white">{cta}<ChevronRightIcon className="h-[13px] w-[13px] stroke-[3]" /></span>
-                  </div>
+                <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 p-3.5">
+                  <span className="text-[11px] font-semibold tracking-wide" style={{ color }}>{badge}</span>
+                  <p className="text-sm font-medium leading-snug text-[#191917]">{text}</p>
+                  <span className="inline-flex w-fit min-h-8 items-center gap-1 text-xs font-semibold text-[#b54708]">{cta}<ChevronRightIcon className="h-3.5 w-3.5" /></span>
                 </div>
-                {!backgroundImage ? (
-                  <span className="absolute right-[18px] top-[18px] grid h-11 w-11 place-items-center rounded-[14px] text-white" style={{ backgroundColor: color }}><Icon className="h-5 w-5" /></span>
-                ) : null}
+                <div className="relative grid w-[26%] shrink-0 place-items-center overflow-hidden" style={{backgroundColor:bg,color}}>
+                  <Icon className="h-8 w-8" aria-hidden="true" />
+                  {backgroundImage && <img src={backgroundImage} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" loading="lazy" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
+                </div>
               </Link>
             ))}
           </div>
@@ -1800,8 +1759,7 @@ const loadDiscountProducts = async () => {
                 key={label}
                 to={to}
                 {...externalLinkProps}
-                className="home-anim-pop flex min-w-0 flex-col items-center gap-[7px] rounded-2xl px-1 py-0 text-center active:scale-95"
-                style={{ '--home-anim-delay': `${120 + index * 60}ms` }}
+                className="flex min-w-0 flex-col items-center gap-[7px] rounded-2xl px-1 py-0 text-center active:scale-95"
               >
                 <span className="inline-flex h-[46px] w-[46px] items-center justify-center rounded-[15px] bg-[#fbf2ea] text-[#f26522]">
                   <Icon className="h-5 w-5" />
@@ -1818,7 +1776,7 @@ const loadDiscountProducts = async () => {
               <Link
                 to="/top-deals"
                 {...externalLinkProps}
-                className="home-shine-host home-anim-fade-up flex min-h-[168px] overflow-hidden bg-white text-slate-950 active:scale-[0.99]"
+                className="flex min-h-[168px] overflow-hidden bg-white text-slate-950 active:scale-[0.99]"
               >
                 <div className="flex flex-1 flex-col justify-between gap-3 p-[18px]">
                   <div>
@@ -2030,8 +1988,7 @@ const loadDiscountProducts = async () => {
                 {items.map((product, index) => (
                   <div
                     key={`product-d-${product._id}-${index}`}
-                    className="home-anim-fade-up hover:shadow-md transition-shadow rounded-xl overflow-hidden"
-                    style={{ '--home-anim-delay': `${(index % 10) * 40}ms` }}
+                    className="hover:shadow-md transition-shadow rounded-xl overflow-hidden"
                   >
                     <ProductCard p={product} productLink={buildHomeProductLink(product)} />
                   </div>
@@ -2080,7 +2037,7 @@ const loadDiscountProducts = async () => {
           <section ref={secondarySectionsRef}>
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="home-anim-pulse grid h-[30px] w-[30px] place-items-center rounded-[10px] bg-[#1b1d22]">
+                <div className="grid h-[30px] w-[30px] place-items-center rounded-[10px] bg-[#1b1d22]">
                   <BoltIcon className="h-4 w-4 text-white" />
                 </div>
                 <h2 className="text-[18px] font-black tracking-[-0.02em] text-[#1b1d22]">{t('home.flashDeals', 'Flash Deals')}</h2>
@@ -2097,8 +2054,7 @@ const loadDiscountProducts = async () => {
                   key={`flash-${product._id}-${idx}`}
                   to={buildHomeProductLink(product)}
                   {...externalLinkProps}
-                  className="home-anim-fade-up flex w-[160px] shrink-0 flex-col overflow-hidden rounded-[20px] border border-[#eeeff3] bg-white p-2 active:scale-[0.97] transition-transform"
-                  style={{ '--home-anim-delay': `${idx * 70}ms` }}
+                  className="flex w-[160px] shrink-0 flex-col overflow-hidden rounded-[20px] border border-[#eeeff3] bg-white p-2 active:scale-[0.97] transition-transform"
                 >
                   <div className="relative w-full overflow-hidden rounded-[14px] bg-[#f0f1f5]">
                     <HomeProductPhoto
@@ -2151,14 +2107,14 @@ const loadDiscountProducts = async () => {
 
         {/* ⚡ Flash Sales — Countdown Deals (Proposal 2) */}
         {!activeFlashSalesLoading && liveSales.length > 0 && (
-          <motion.section {...scrollReveal(reduceMotionHome)} className="order-[-26] rounded-2xl border border-red-100 bg-red-50/40 p-3">
+          <section className="order-[-26] rounded-2xl border border-red-100 bg-red-50/40 p-3">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-red-500">
                   <BoltIcon className="text-white fill-white h-3.5 w-3.5" />
                 </div>
                 <h2 className="text-sm font-bold text-gray-900">
-                  {t('home.flashSalesTitle', '⚡ Bons Plans Flash')}
+                  {t('home.flashSalesTitle', 'Ventes flash')}
                 </h2>
               </div>
               <Link to="/flash-sales" className="text-xs font-semibold text-red-600">
@@ -2170,7 +2126,7 @@ const loadDiscountProducts = async () => {
                 <FlashSaleCard key={fs._id} flashSale={fs} onExpired={() => setActiveFlashSales((sales) => sales.filter((sale) => sale._id !== fs._id))} compact />
               ))}
             </div>
-          </motion.section>
+          </section>
         )}
 
         {/* Boutiques en promo cette semaine */}
@@ -2560,7 +2516,7 @@ const loadDiscountProducts = async () => {
         )}
 
         {/* Wholesale section — always reserve space to prevent scroll jump */}
-        <motion.section {...scrollReveal(reduceMotionHome)} className="order-[1] isolate" style={{ minHeight: shouldLoadSecondarySections ? undefined : 246 }}>
+        <section className="order-[1] isolate" style={{ minHeight: shouldLoadSecondarySections ? undefined : 246 }}>
           <div>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
@@ -2623,10 +2579,10 @@ const loadDiscountProducts = async () => {
             </p>
           )}
           </div>
-        </motion.section>
+        </section>
 
         {/* Installment section — always reserve space to prevent scroll jump */}
-        {installmentsEnabled && <motion.section {...scrollReveal(reduceMotionHome)} ref={installmentSectionRef} className="order-[2] isolate" style={{ minHeight: shouldLoadSecondarySections ? undefined : 246 }}>
+        {installmentsEnabled && <section ref={installmentSectionRef} className="order-[2] isolate" style={{ minHeight: shouldLoadSecondarySections ? undefined : 246 }}>
           <div>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
@@ -2701,7 +2657,7 @@ const loadDiscountProducts = async () => {
             <p className="mt-3.5 text-[12.5px] font-medium text-[#8a8378] dark:text-neutral-400">{t('home.noInstallmentProducts', 'Aucun produit en tranche disponible actuellement.')}</p>
           )}
           </div>
-        </motion.section>}
+        </section>}
 
         <Link
           to="/products?quotationOnly=true"
@@ -2850,7 +2806,7 @@ const loadDiscountProducts = async () => {
     return (
       <div className="max-w-[1440px] mx-auto px-6 lg:px-8 pt-6 space-y-7">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4 dark:border-neutral-800">
-          <p className="text-sm font-medium text-neutral-600 dark:text-neutral-300">Votre prochaine trouvaille commence ici.</p>
+          <p className="text-sm font-medium text-neutral-600 dark:text-neutral-300">Produits et boutiques près de chez vous.</p>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-semibold">
             {showHomeUsageGuide && <HomeUsageGuideLink compact />}
             <Link to="/top-new" className="hover:text-orange-600">Nouveautés</Link>
@@ -2874,19 +2830,13 @@ const loadDiscountProducts = async () => {
           </nav>
           {/* Hero Banner */}
           <div className="flex min-w-0 flex-col gap-4">
-            <section className="relative flex flex-1 items-center overflow-hidden rounded-2xl bg-[#fff0e3]" style={{ minHeight: '340px' }}>
-              {heroBanner && (
-                <div className="absolute inset-0">
-                  <img src={heroBanner} alt="Bannière HDMarket" className="h-full w-full object-cover" loading="eager" fetchPriority="high" />
-                  <div className="absolute inset-0 bg-gradient-to-r from-[#fff0e3] via-[#fff0e3]/95 to-[#fff0e3]/50" />
-                </div>
-              )}
-              <div className="relative z-10 flex min-h-[340px] flex-col items-start justify-center p-7 xl:p-8">
-                <span className="mb-5 inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-[#a84212]"><SparklesIcon className="h-4 w-4" />La sélection HDMarket</span>
-                <h1 className="max-w-lg text-4xl font-black leading-[1.12] tracking-tight text-[#392316]">De belles trouvailles.<br /><span className="text-[#c34b10]">Tout près de vous.</span></h1>
-                <p className="mb-6 mt-4 max-w-sm text-sm leading-6 text-[#785643]">Explorez les produits et les boutiques{effectiveUserCity ? ` à ${effectiveUserCity}` : ' de votre ville'}. Comparez, choisissez et trouvez ce qui vous plaît.</p>
-                <Link to="/products" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#c34b10] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#a33c0a]">Explorer les produits <ChevronRightIcon className="h-4 w-4" /></Link>
+            <section className={`hd-home-desktop-hero grid flex-1 overflow-hidden rounded-xl border border-[#e3e0da] bg-white ${heroBanner ? "lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]" : ""}`} style={{ minHeight: '280px' }}>
+              <div className="flex min-w-0 flex-col items-start justify-center p-7">
+                <h1 className="max-w-lg text-3xl font-bold leading-tight tracking-tight text-[#191917]">Achetez en ligne{effectiveUserCity ? ' à ' + effectiveUserCity : ' sur HDMarket'}</h1>
+                <p className="mb-5 mt-3 max-w-sm text-sm leading-relaxed text-[#605e59]">Découvrez les produits et les boutiques proches de vous. Commandez pour une livraison ou un retrait en boutique.</p>
+                <Link to="/products" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#c2410c] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#9a3412]">Voir les produits <ChevronRightIcon className="h-4 w-4" /></Link>
               </div>
+              {heroBanner ? <img src={heroBanner} alt="Bannière HDMarket" className="h-full min-h-[180px] w-full object-cover" loading="eager" fetchPriority="high" onError={() => setHeroBanner('')} /> : null}
             </section>
 
             {/* Promo Banner (below hero, full width of left column) */}
@@ -2905,7 +2855,7 @@ const loadDiscountProducts = async () => {
           <section className="flex min-w-0 flex-col rounded-2xl border border-orange-100 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-950 md:col-span-2 xl:col-span-1">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
-                <div className="home-anim-pulse w-8 h-8 bg-neutral-900 rounded-lg flex items-center justify-center">
+                <div className="w-8 h-8 bg-neutral-900 rounded-lg flex items-center justify-center">
                   <BoltIcon className="w-4 h-4 text-white" />
                 </div>
                 <h2 className="text-base font-bold text-gray-900">{t('home.flashDeals', 'Flash Deals')}</h2>
@@ -2927,8 +2877,7 @@ const loadDiscountProducts = async () => {
                     key={`deal-panel-${product._id}-${idx}`}
                     to={buildHomeProductLink(product)}
                     {...externalLinkProps}
-                    className="home-anim-fade-up group flex flex-col bg-gray-50 rounded-xl border border-gray-100 overflow-hidden hover:shadow-md hover:border-neutral-200 transition-all"
-                    style={{ '--home-anim-delay': `${idx * 80}ms` }}
+                    className="group flex flex-col bg-gray-50 rounded-xl border border-gray-100 overflow-hidden hover:shadow-md hover:border-neutral-200 transition-all"
                   >
                     <div className="relative w-full min-h-0 overflow-hidden bg-gray-100 rounded-t-xl">
                       <HomeProductPhoto
@@ -3049,18 +2998,16 @@ const loadDiscountProducts = async () => {
                 key={card.key}
                 to={card.to}
                 {...externalLinkProps}
-                className={`group flex min-w-0 items-center gap-3.5 rounded-2xl border border-gray-200 bg-white px-4 py-3.5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 ${card.hover} dark:border-neutral-800 dark:bg-neutral-950`}
+                className={`group flex min-w-0 items-center gap-3.5 rounded-xl border border-gray-200 bg-white px-4 py-3.5 transition-colors duration-150 ${card.hover} dark:border-neutral-800 dark:bg-neutral-950`}
               >
-                <span className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white shadow-sm ${card.tile}`}>
+                <span className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-white ${card.tile}`}>
                   <card.icon className="h-5 w-5" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wide ring-1 ${card.badgeClass}`}>
-                    {card.badge}
-                  </span>
-                  <span className="mt-1 block truncate text-sm font-black text-slate-950 dark:text-white">{card.title}</span>
+
+                  <span className="block text-sm font-semibold text-slate-950 dark:text-white">{card.title}</span>
                   {card.subtitle ? (
-                    <span className="block truncate text-xs font-medium text-gray-500 dark:text-neutral-400">{card.subtitle}</span>
+                    <span className="mt-1 block text-xs leading-relaxed text-gray-600 dark:text-neutral-400">{card.subtitle}</span>
                   ) : null}
                 </span>
                 <ChevronRightIcon className="h-4 w-4 shrink-0 text-gray-300 transition group-hover:translate-x-0.5 group-hover:text-gray-500 dark:text-neutral-600" />
@@ -3626,7 +3573,7 @@ const loadDiscountProducts = async () => {
   };
 
   return (
-    <div className="hd-commerce-shell min-h-screen" data-catalog-refresh-root>
+    <div className="hd-commerce-shell hd-home min-h-screen" data-catalog-refresh-root>
       <CatalogRefreshControl
         busy={loading} hasData={items.length > 0}
         stale={offlineSnapshotActive || Boolean(productsError && items.length)}
@@ -3647,8 +3594,8 @@ const loadDiscountProducts = async () => {
         panelClassName="sm:max-w-5xl hd-products-flow"
       >
         <ModalHeader
-          title={selectedGroup?.label || t('home.exploreCategoriesTitle', 'Explorer nos univers')}
-          subtitle={t('home.exploreCategoriesSubtitle', 'Sélectionnez une catégorie pour découvrir nos produits')}
+          title={selectedGroup?.label || t('home.exploreCategoriesTitle', 'Toutes les catégories')}
+          subtitle={t('home.exploreCategoriesSubtitle', 'Sélectionnez une catégorie')}
           icon={<Squares2X2Icon className="w-4 h-4 text-[#e85d00]" />}
           onClose={() => setCategoryModalOpen(false)}
         />
@@ -3663,17 +3610,6 @@ const loadDiscountProducts = async () => {
               ))}
             </div>
           ) : <>
-          <div className="hd-products-hero rounded-2xl p-4 text-white sm:p-5">
-            <div className="inline-flex items-center gap-2 rounded-full bg-white/16 px-3 py-1.5 ring-1 ring-white/20">
-              <Squares2X2Icon className="w-4 h-4 text-white" />
-              <span className="text-xs font-black uppercase tracking-wider text-white">
-                {t('home.allCategories', 'Toutes les catégories')}
-              </span>
-            </div>
-            <p className="mt-3 max-w-2xl text-sm font-semibold leading-6 text-white/86">
-              Naviguez par univers comme un flux commerce: choisissez une famille puis affinez avec les sous-catégories.
-            </p>
-          </div>
           <Link
             to="/products"
             onClick={() => setCategoryModalOpen(false)}

@@ -2627,7 +2627,7 @@ export default function ProductDetails() {
           {/* Overlay badges */}
           <div className="absolute left-3 top-3 z-20 flex flex-col gap-1.5">
             {hasDiscount && (
-              <span className="home-anim-pulse rounded bg-[#FF5000] px-2 py-0.5 text-xs font-black text-white shadow">
+              <span className="rounded bg-[#FF5000] px-2 py-0.5 text-xs font-black text-white shadow">
                 -{discountPercentage}%
               </span>
             )}
@@ -2713,7 +2713,7 @@ export default function ProductDetails() {
               Prix de l’option sélectionnée
             </p>
           )}
-          <span className="home-anim-pop inline-block text-[28px] font-black text-[#FF3D00] leading-tight">
+          <span className="inline-block text-[28px] font-black text-[#FF3D00] leading-tight">
             {formatPriceWithStoredSettings(displayUnitPrice)}
           </span>
           {hasDisplayedDiscount && (
@@ -2728,7 +2728,7 @@ export default function ProductDetails() {
           )}
         </div>
         <div className="flex items-start gap-2">
-        <h1 className="home-anim-fade-up min-w-0 flex-1 mt-2 text-[17px] font-black leading-snug text-[#231f1b]" style={{ '--home-anim-delay': '80ms' }}>{product.title}</h1>
+        <h1 className="min-w-0 flex-1 mt-2 text-[17px] font-black leading-snug text-[#231f1b]">{product.title}</h1>
             {/* Favorite icon */}
             <button type="button" onClick={handleFavoriteToggle} aria-label={isInFavorites ? "Retirer des favoris" : "Ajouter aux favoris"} data-favorite-toggle="" aria-pressed={isInFavorites}
               className="flex min-h-11 w-14 shrink-0 flex-col items-center justify-center gap-0.5 border-r border-gray-100 active:bg-gray-50">
@@ -2739,7 +2739,7 @@ export default function ProductDetails() {
               </span>
             </button>
         </div>
-        <div className="home-anim-fade-up mt-2 flex flex-wrap items-center gap-2.5 text-[11px] text-[#8a8378]" style={{ '--home-anim-delay': '140ms' }}>
+        <div className="mt-2 flex flex-wrap items-center gap-2.5 text-[11px] text-[#8a8378]">
           <span className="flex items-center gap-1"><StarIcon className="fill-[#FF5000] text-[#FF5000] h-3 w-3" /><strong className="text-[#44403a]">{ratingLabel}</strong> {ratingCount > 0 ? `(${ratingCount})` : ''}</span>
           <span>·</span><span>{formattedTotalOrdersQty} ventes</span>
         </div>
@@ -2848,7 +2848,7 @@ export default function ProductDetails() {
                   className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-black ${
                     selectedAttributeValidation.valid
                       ? 'bg-emerald-50 text-emerald-700'
-                      : 'animate-pulse bg-[#FF5000] text-white'
+                      : 'bg-[#c2410c] text-white'
                   }`}
                 >
                   {selectedAttributeValidation.valid ? (
@@ -3254,8 +3254,7 @@ export default function ProductDetails() {
                 ))
               : relatedProducts.map((rp, rpIndex) => (
                   <Link key={rp._id} to={buildProductPath(rp)} {...externalLinkProps}
-                    className="home-anim-fade-up flex-shrink-0 w-32 rounded border border-gray-100 bg-white overflow-hidden active:scale-[0.97] transition-transform"
-                    style={{ '--home-anim-delay': `${Math.min(rpIndex, 7) * 60}ms` }}>
+                    className="flex-shrink-0 w-32 rounded border border-gray-100 bg-white overflow-hidden active:scale-[0.97] transition-transform">
                     <div className="bg-gray-50 overflow-hidden">
                       <img src={thumbImageUrl(rp.images?.[0])} alt={rp.title} className="w-full h-auto max-h-52 object-contain [aspect-ratio:auto_4/5]" loading="lazy" />
                     </div>
@@ -3362,8 +3361,8 @@ export default function ProductDetails() {
 
       {/* ── TAOBAO BOTTOM CTA BAR (fixed) ── */}
       {!isOwnProduct && (
-        <div className="product-purchase-bar home-anim-fade-up fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-gray-100"
-          style={{ paddingBottom: 'env(safe-area-inset-bottom)', '--home-anim-delay': '220ms' }}>
+        <div className="product-purchase-bar fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-gray-100"
+          style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
           <div className="flex items-stretch h-[58px]">
             {/* Chat / WhatsApp icon */}
             {whatsappLink ? (
@@ -3879,7 +3878,7 @@ className="text-white drop-shadow-md h-5 w-5"
                 </div>
               </div>
 
-              <div className="home-anim-pop space-y-3">
+              <div className="space-y-3">
                 {product.onlineExclusive === true && (
                   <span className="inline-flex w-fit items-center rounded-full border border-orange-200 bg-orange-50 px-2.5 py-1 text-xs font-bold text-orange-800">
                     Exclusivité HDMarket
@@ -4081,7 +4080,7 @@ className="text-white drop-shadow-md h-5 w-5"
 
               {/* 🏪 INFORMATION VENDEUR ENHANCED */}
               {product.user && (
-                <section className="product-shop-card home-anim-fade-up relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-sm" style={{ '--home-anim-delay': '120ms' }}>
+                <section className="product-shop-card relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                   <div className="relative space-y-5">
                     <div className="flex items-center justify-between gap-3">
                       <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-slate-500">
@@ -4834,8 +4833,7 @@ className={`h-7 w-7 ${star <= userRating
                   key={relatedProduct._id}
                   to={buildProductPath(relatedProduct)}
                   {...externalLinkProps}
-                  className="home-anim-fade-up group block bg-white rounded-2xl border border-gray-200 overflow-hidden hover:shadow-sm hover:border-neutral-300 transition-all hover:-translate-y-1"
-                  style={{ '--home-anim-delay': `${Math.min(relatedIndex, 7) * 60}ms` }}
+                  className="group block bg-white rounded-2xl border border-gray-200 overflow-hidden hover:shadow-sm hover:border-neutral-300 transition-all "
                 >
                   <div className="bg-gray-100 dark:bg-neutral-800 overflow-hidden">
                     <img
@@ -4892,7 +4890,7 @@ className={`h-7 w-7 ${star <= userRating
             className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-black ${
               selectedAttributeValidation.valid
                 ? 'bg-emerald-50 text-emerald-700'
-                : 'animate-pulse bg-[#FF5000] text-white'
+                : 'bg-[#c2410c] text-white'
             }`}
           >
             {selectedAttributeValidation.valid ? (
@@ -5572,7 +5570,7 @@ function RelatedProducts({ relatedProducts, product }) {
             key={relatedProduct._id}
             to={buildProductPath(relatedProduct)}
             {...externalLinkProps}
-            className="group block bg-white rounded-2xl border border-gray-200 overflow-hidden hover:shadow-sm hover:border-neutral-300 transition-all hover:-translate-y-1"
+            className="group block bg-white rounded-2xl border border-gray-200 overflow-hidden hover:shadow-sm hover:border-neutral-300 transition-all "
           >
             <div className="bg-gray-100 dark:bg-neutral-800 overflow-hidden">
               <img

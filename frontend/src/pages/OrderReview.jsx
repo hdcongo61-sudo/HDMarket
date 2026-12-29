@@ -177,7 +177,6 @@ export default function OrderReview() {
       <GlassHeader title="Votre avis" subtitle={`Commande #${String(orderId || '').slice(-6)}`} backTo={`/orders/detail/${encodeURIComponent(orderId || '')}`} />
       <div className="mx-auto max-w-3xl space-y-4 px-3 py-4 pb-28 sm:px-6 sm:py-6">
         <section className="relative overflow-hidden rounded-[28px] bg-[#e85d00] p-5 text-white shadow-[0_16px_42px_rgba(232,93,0,0.22)] sm:p-6">
-          <div className="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-white/20 blur-3xl" />
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="relative">
               <p className="text-xs font-black uppercase tracking-[0.14em] text-white/70">

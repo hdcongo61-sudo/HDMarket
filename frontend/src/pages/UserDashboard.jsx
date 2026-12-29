@@ -1131,10 +1131,9 @@ export default function UserDashboard() {
         {/* ── ASSISTANT BANNER (compact) ── */}
         {!loading && !isShopUser && (assistantAssignment || assistantInvites.length > 0) && (
           <div className="relative mt-3 overflow-hidden rounded-[24px] border border-[#eadfd5] bg-white p-4 shadow-[0_8px_28px_rgba(35,31,27,0.06)] sm:p-5">
-            <div className="pointer-events-none absolute -right-12 -top-14 h-36 w-36 rounded-full bg-orange-100/70 blur-2xl" />
             <div className="relative flex items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3.5">
-                <div className="grid h-12 w-12 flex-shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-[#fff0e4] to-[#ffe1cb] text-[#e85d00] ring-1 ring-orange-100 sm:h-14 sm:w-14">
+                <div className="grid h-12 w-12 flex-shrink-0 place-items-center rounded-2xl bg-[#fff0e4] text-[#e85d00] ring-1 ring-orange-100 sm:h-14 sm:w-14">
                   <ShieldCheckIcon className="h-5 w-5 sm:h-6 sm:w-6" />
                 </div>
                 <div className="min-w-0">

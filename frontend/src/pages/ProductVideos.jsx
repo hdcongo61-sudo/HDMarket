@@ -531,7 +531,7 @@ function VideoSlide({
                 else onAddToCart();
               }}
               className={`flex h-11 flex-1 items-center justify-center gap-2 rounded-xl font-bold shadow-lg transition active:scale-[0.98] ${
-                inCart ? 'bg-gradient-to-r from-[#FFB000] to-[#FF6A00] text-white' : 'bg-white text-neutral-950'
+                inCart ? 'bg-[#c2410c] text-white' : 'bg-white text-neutral-950'
               }`}
             >
               {inCart ? (
@@ -1170,7 +1170,7 @@ export default function ProductVideos() {
               <button
                 type="submit"
                 aria-label="Rechercher"
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-r from-[#FFB000] to-[#FF6A00] text-white shadow-md"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#c2410c] text-white shadow-md"
               >
                 <MagnifyingGlassIcon strokeWidth={2.5} className="h-[15px] w-[15px]" />
               </button>

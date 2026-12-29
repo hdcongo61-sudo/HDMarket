@@ -975,7 +975,7 @@ export default function UserStats({ embedded = false }) {
   return (
     <div className="profile-statistics min-w-0 space-y-5">
       <DebugPanel />
-      <header className="stats-overview relative overflow-hidden rounded-3xl border border-orange-100 bg-gradient-to-br from-orange-50 via-white to-amber-50 p-5 sm:p-7">
+      <header className="stats-overview relative overflow-hidden rounded-3xl border border-orange-100 bg-white p-5 sm:p-7">
         <div className="pointer-events-none absolute -right-12 -top-16 h-52 w-52 rounded-full border-[32px] border-orange-100/50" aria-hidden="true" />
         <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div>

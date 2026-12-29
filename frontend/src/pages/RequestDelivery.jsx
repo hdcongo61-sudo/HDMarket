@@ -626,7 +626,7 @@ export default function RequestDelivery() {
               <button
                 type="submit"
                 disabled={!canSubmit}
-                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#FF5000] to-[#FF3D00] px-4 text-sm font-black text-white shadow-sm transition hover:brightness-95 active:scale-[0.98] disabled:opacity-50"
+                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#c2410c] px-4 text-sm font-black text-white shadow-sm transition hover:brightness-95 active:scale-[0.98] disabled:opacity-50"
               >
                 {submitting ? <ArrowPathIcon className="animate-spin h-4 w-4" /> : <ArrowLeftIcon className="rotate-180 h-4 w-4" />}
                 {submitting ? 'Envoi…' : 'Commander la course (cash)'}

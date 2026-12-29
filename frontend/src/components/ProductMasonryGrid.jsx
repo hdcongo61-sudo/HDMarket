@@ -65,8 +65,7 @@ export default function ProductMasonryGrid({
           {columnProducts.map((product, productIndex) => (
             <div
               key={product._id || product.slug || `${columnIndex}-${productIndex}`}
-              className="home-anim-fade-up mb-2 sm:mb-3"
-              style={{ '--home-anim-delay': `${Math.min(productIndex, 8) * 60}ms` }}
+              className="mb-2 sm:mb-3"
             >
               {/* homeFeed matches the card style used on the home page's own
                   product grid (badges, favorite button, image aspect ratio) —

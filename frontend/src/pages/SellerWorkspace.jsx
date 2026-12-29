@@ -10,7 +10,7 @@ import useSellerTabState from '../components/seller/useSellerTabState';
 import ShopQr from '../components/shop/ShopQr';
 
 const container = 'mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-7 lg:px-8';
-const panel = 'overflow-hidden rounded-2xl border border-[#eae6e1] bg-white dark:border-neutral-800 dark:bg-neutral-900';
+const panel = 'overflow-hidden rounded-xl border border-[#eae6e1] bg-white dark:border-neutral-800 dark:bg-neutral-900';
 const iconTones = {
   orange: 'bg-[#fff0e4] text-[#d65200] dark:bg-orange-950 dark:text-orange-300',
   amber: 'bg-[#fff6df] text-amber-700 dark:bg-amber-950 dark:text-amber-300',
@@ -19,7 +19,7 @@ const iconTones = {
   neutral: 'bg-[#f4f1ed] text-[#6d6258] dark:bg-neutral-800 dark:text-neutral-300'
 };
 const IconBox = ({ icon: Icon, tone = 'neutral' }) => <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${iconTones[tone]}`}><Icon className="h-5 w-5" /></span>;
-const Title = ({ title, sub, action }) => <header className="mb-4 flex items-center justify-between gap-3"><div className="min-w-0"><h1 className="text-[27px] font-black leading-tight tracking-tight sm:text-3xl">{title}</h1><p className="mt-1 text-sm text-[#77716b] dark:text-neutral-400">{sub}</p></div>{action}</header>;
+const Title = ({ title, sub, action }) => <header className="mb-4 flex items-center justify-between gap-3"><div className="min-w-0"><h1 className="text-[23px] font-bold leading-tight tracking-tight sm:text-2xl">{title}</h1><p className="mt-1 text-sm text-[#77716b] dark:text-neutral-400">{sub}</p></div>{action}</header>;
 const Section = ({ title, right }) => <div className="mb-2 mt-5 flex items-center justify-between gap-2"><h2 className="text-base font-black tracking-tight sm:text-lg">{title}</h2>{right}</div>;
 const refreshButton = (label, onClick, loading) => <button type="button" aria-label={label} onClick={onClick} disabled={loading} className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-[#eae6e1] bg-white dark:border-neutral-800 dark:bg-neutral-900 disabled:opacity-50"><ArrowPathIcon className={`h-5 w-5 ${loading ? 'motion-safe:animate-spin' : ''}`} /></button>;
 
@@ -45,15 +45,14 @@ function RowContents({ icon, tone, title, sub, count, showCount = false, capped 
 const rowClass = 'flex min-h-[57px] w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-[#faf8f5] active:bg-[#f5f2ee] dark:hover:bg-neutral-800 dark:active:bg-neutral-800';
 function Row({ to, ...props }) { return <Link to={to} className={rowClass}><RowContents {...props} /></Link>; }
 function Quick({ to, icon: Icon, label }) { return <Link to={to} className="flex min-h-[66px] flex-col items-center justify-center gap-1.5 rounded-xl border border-[#eae6e1] bg-white px-1.5 py-2 text-center text-xs font-bold leading-snug dark:border-neutral-800 dark:bg-neutral-900"><Icon className="h-5 w-5 text-[#e85d00]" />{label}</Link>; }
-function Tool({ to, icon, tone, label, detail }) { return <Link to={to} className="block min-h-[110px] rounded-2xl border border-[#eae6e1] bg-white p-3 transition hover:border-[#e85d00]/40 active:scale-[0.99] dark:border-neutral-800 dark:bg-neutral-900"><IconBox icon={icon} tone={tone} /><span className="mt-2 block text-sm font-black">{label}</span><span className="mt-0.5 block text-xs leading-snug text-[#77716b] dark:text-neutral-400">{detail}</span></Link>; }
+function Tool({ to, icon, tone, label, detail }) { return <Link to={to} className="block min-h-[100px] rounded-xl border border-[#eae6e1] bg-white p-3 transition hover:border-[#e85d00]/40 active:scale-[0.99] dark:border-neutral-800 dark:bg-neutral-900"><IconBox icon={icon} tone={tone} /><span className="mt-2 block text-sm font-black">{label}</span><span className="mt-0.5 block text-xs leading-snug text-[#77716b] dark:text-neutral-400">{detail}</span></Link>; }
 
 function RevenueCard({ request, canUseAnalytics, scopeSummary, period, onPeriod, statsPath }) {
   const { formatPrice } = useAppSettings();
   const metrics = sellerDailyPeriod(request.data, period);
   const showAnalytics = canUseAnalytics;
   const value = showAnalytics ? (metrics ? formatPrice(metrics.revenue) : '—') : (scopeSummary?.total ?? '—');
-  return <div className="relative overflow-hidden rounded-[22px] bg-[#28221d] px-4 py-4 text-white shadow-[0_7px_20px_rgba(48,35,25,0.1)] sm:p-5">
-    <span aria-hidden className="pointer-events-none absolute -right-16 -top-20 h-44 w-44 rounded-full border border-white/10 ring-[24px] ring-white/[0.04]" />
+  return <div className="relative overflow-hidden rounded-xl bg-[#28221d] px-4 py-4 text-white sm:p-5">
     <div className="relative flex items-center justify-between gap-2">
       <p className="text-xs font-bold text-[#ded8d1] sm:text-sm">{showAnalytics ? 'Chiffre d’affaires' : 'Commandes vendeur'}</p>
       {showAnalytics && <select aria-label="Période du chiffre d’affaires" className="rounded-full font-bold [&>option]:text-black" style={{width:"auto",maxWidth:"55%",minHeight:36,fontSize:12,padding:"5px 12px",border:"1px solid rgba(255,255,255,0.12)",background:"rgba(255,255,255,0.12)",color:"#fff",boxShadow:"none"}} value={period} onChange={e => onPeriod(Number(e.target.value))}><option value={1}>Aujourd’hui</option><option value={7}>7 derniers jours</option></select>}
@@ -98,7 +97,7 @@ export function SellerHome() {
       <div>
         <RevenueCard request={overview} canUseAnalytics={canUseAnalytics} scopeSummary={summary} period={period} onPeriod={setPeriod} statsPath={statsPath} />
         {(features.selling || (features.videos && shop)) && <div className={`mt-3 grid gap-2 ${features.selling && features.videos && shop ? 'grid-cols-2' : 'grid-cols-1'}`} aria-label="Actions rapides vendeur">
-          {features.selling && <Link to="/seller/products?create=1" className="flex min-h-12 items-center justify-center gap-1.5 rounded-[14px] bg-[#e85d00] px-2 py-2 text-center text-[13px] font-black leading-snug text-white shadow-sm active:scale-[0.99] sm:px-4 sm:text-sm"><PlusIcon className="h-5 w-5 shrink-0" aria-hidden="true" /> Publier une annonce</Link>}
+          {features.selling && <Link to="/seller/products?create=1" className="flex min-h-12 items-center justify-center gap-1.5 rounded-[14px] bg-[#e85d00] px-2 py-2 text-center text-[13px] font-bold leading-snug text-white active:scale-[0.99] sm:px-4 sm:text-sm"><PlusIcon className="h-5 w-5 shrink-0" aria-hidden="true" /> Publier une annonce</Link>}
           {features.videos && shop && <Link to="/seller/videos" className="flex min-h-12 items-center justify-center gap-1.5 rounded-[14px] border border-emerald-200 bg-emerald-50 px-2 py-2 text-center text-[13px] font-black leading-snug text-emerald-800 transition active:scale-[0.99] dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200 sm:px-4 sm:text-sm"><FilmIcon className="h-5 w-5 shrink-0" aria-hidden="true" /> Mes vidéos</Link>}
         </div>}
       </div>

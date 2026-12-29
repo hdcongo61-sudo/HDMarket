@@ -971,7 +971,7 @@ export default function OrderDetail() {
     body{margin:0;background:#f6f3ee;color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
     .page{max-width:900px;margin:24px auto;padding:24px}
     .sheet{overflow:hidden;border:1px solid var(--line);border-radius:28px;background:#fff;box-shadow:0 18px 48px rgba(117,75,36,.10)}
-    .hero{padding:28px;background:linear-gradient(135deg,#e85d00,#e85d00 58%,#ff9a1f);color:#fff}
+    .hero{padding:28px;background:#c2410c;color:#fff}
     .brand{display:flex;align-items:center;justify-content:space-between;gap:16px}
     .brand h1{margin:0;font-size:34px;letter-spacing:-.03em}
     .pill{display:inline-flex;align-items:center;border-radius:999px;padding:8px 12px;background:#fff;color:var(--orange-dark);font-size:12px;font-weight:900;text-transform:uppercase}

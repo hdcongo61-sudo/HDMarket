@@ -435,11 +435,11 @@ const fetchProducts = useCallback(async (requestSignal, force = false, fromTop =
       <div className="max-w-7xl mx-auto px-2 sm:px-4 lg:px-8 py-4 sm:py-8 space-y-4 sm:space-y-6">
         <ShoppingAssistant />
         {/* Hero compact : le catalogue est une page outil, pas une page vitrine */}
-        <header className="hd-products-hero home-shine-host home-anim-fade-up overflow-hidden rounded-2xl p-4 text-white sm:p-5">
+        <header className="hd-products-hero overflow-hidden rounded-2xl p-4 sm:p-5">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex min-w-0 items-baseline gap-2">
               <h1 className="text-xl font-black leading-tight sm:text-2xl">{onlineExclusiveOnly ? "Exclusivités HDMarket" : "Tous les produits"}</h1>
-              {!loading && !error && <span className="text-xs font-bold text-white/80">
+              {!loading && !error && <span className="text-xs font-bold text-neutral-600">
                 {items.length} affiché{items.length > 1 ? 's' : ''}
               </span>}
             </div>
@@ -479,7 +479,7 @@ const fetchProducts = useCallback(async (requestSignal, force = false, fromTop =
 
         {/* Barre outils sticky (tous écrans) : tri en chips à un tap + filtres toggle.
             Une seule rangée défilante sur mobile au lieu de trois rangées empilées. */}
-        <section className="hd-products-toolbar home-anim-fade-up space-y-2 rounded-2xl px-3 py-2.5 sm:px-4" style={{ '--home-anim-delay': '90ms' }}>
+        <section className="hd-products-toolbar space-y-2 rounded-2xl px-3 py-2.5 sm:px-4">
           <div className="flex items-center gap-2">
             <div role="group" aria-label="Affichage des produits" className="flex shrink-0 rounded-xl bg-stone-100 p-0.5 sm:hidden dark:bg-neutral-800">
               {[1, 2].map(count => (
@@ -516,8 +516,7 @@ const fetchProducts = useCallback(async (requestSignal, force = false, fromTop =
                 key={option.value}
                 type="button"
                 onClick={() => handleSortChange(option.value)}
-                className={`${sort === option.value ? 'hd-products-chip-active' : 'hd-products-chip'} home-anim-pop flex-shrink-0 rounded-full px-3.5 py-2 text-xs font-black`}
-                style={{ '--home-anim-delay': `${140 + optionIndex * 55}ms` }}
+                className={`${sort === option.value ? 'hd-products-chip-active' : 'hd-products-chip'} flex-shrink-0 rounded-full px-3.5 py-2 text-xs font-black`}
                 aria-pressed={sort === option.value}
               >
                 {option.label}
