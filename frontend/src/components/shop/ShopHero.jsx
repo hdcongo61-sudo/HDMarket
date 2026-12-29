@@ -1,5 +1,6 @@
 import React from 'react';
 import ShopQr from './ShopQr';
+import ShopLogoPreview from './ShopLogoPreview';
 import { ArrowLeftIcon, ArrowPathIcon, CubeIcon, HeartIcon, MagnifyingGlassIcon, MapPinIcon, ShareIcon, ShieldCheckIcon, SparklesIcon, StarIcon } from '@heroicons/react/24/outline';
 import { formatCount, formatRatingLabel } from './shopProfileHelpers';
 
@@ -50,12 +51,12 @@ export default function ShopHero({
   onProductSearchChange,
   onBack,
   onShare,
+  onImageOpen,
   t
 }) {
   const banner = shop?.shopBanner || shop?.shopBannerMobile || '';
   const mobileBanner = shop?.shopBannerMobile || shop?.shopBanner || '';
   const shopName = String(shop?.shopName || shop?.name || 'Boutique HDMarket').trim();
-  const initial = shopName.charAt(0).toUpperCase();
   const location = [shop?.commune, shop?.city].filter(Boolean).join(', ');
   const isOpen = Boolean(openingSummary?.isOpen);
   const hasHours = openingSummary?.isOpen != null;
@@ -88,33 +89,33 @@ export default function ShopHero({
           </div>
 
           {banner && (
-            <picture key={banner + mobileBanner} className="mt-3 block [&[hidden]]:hidden overflow-hidden rounded-xl bg-stone-50 dark:bg-neutral-800">
-              <source media="(min-width: 640px)" srcSet={getDesktopBannerUrl(banner)} />
-              <img
-                src={getMobileBannerUrl(mobileBanner)}
-                alt={`${t('shop_profile.banner', 'Bannière')} ${shopName}`}
-                className="block aspect-[2/1] w-full object-contain sm:aspect-[4/1]"
-                onError={event => { event.currentTarget.parentElement.hidden = true; }}
-                onLoad={event => { event.currentTarget.parentElement.hidden = false; }}
-              />
-            </picture>
+            <button type="button" key={banner + mobileBanner} aria-haspopup="dialog"
+              aria-label={t('shop_profile.view_cover', 'Agrandir la couverture')}
+              title={t('shop_profile.view_cover', 'Agrandir la couverture')}
+              onClick={() => onImageOpen({
+                src: window.matchMedia('(min-width: 640px)').matches ? banner : mobileBanner,
+                kind: 'cover'
+              })}
+              className="mt-3 block w-full cursor-zoom-in [&[hidden]]:hidden overflow-hidden rounded-xl bg-stone-50 dark:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700">
+              <picture className="block">
+                <source media="(min-width: 640px)" srcSet={getDesktopBannerUrl(banner)} />
+                <img
+                  src={getMobileBannerUrl(mobileBanner)}
+                  alt={`${t('shop_profile.banner', 'Bannière')} ${shopName}`}
+                  className="block aspect-[2/1] w-full object-contain sm:aspect-[4/1]"
+                  onError={event => { event.currentTarget.closest('button').hidden = true; }}
+                  onLoad={event => { event.currentTarget.closest('button').hidden = false; }}
+                />
+              </picture>
+            </button>
           )}
 
           {/* Identité de la boutique */}
           <div className="hd-shop-identity py-3 flex items-center gap-2 sm:py-4 sm:gap-4">
-            <div className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-2xl border-2 border-white/80 bg-white shadow-md sm:h-20 sm:w-20 dark:bg-neutral-900">
-              {shop?.shopLogo ? (
-                <img
-                  src={getLogoUrl(shop.shopLogo)}
-                  alt={`Logo ${shopName}`}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <span className="text-2xl font-black text-[var(--shop-color)] sm:text-3xl">
-                  {initial}
-                </span>
-              )}
-            </div>
+            <ShopLogoPreview key={shop?.shopLogo || 'initial'} logo={shop?.shopLogo} thumbnail={getLogoUrl(shop?.shopLogo)}
+              shopName={shopName} label={t('shop_profile.view_logo', 'Agrandir le logo')} onOpen={onImageOpen}
+              className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-2xl border-2 border-white/80 bg-white shadow-md sm:h-20 sm:w-20 dark:bg-neutral-900"
+              initialClassName="text-2xl font-black text-[var(--shop-color)] sm:text-3xl" />
 
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">

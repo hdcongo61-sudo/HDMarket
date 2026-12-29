@@ -1,0 +1,17 @@
+.glass-modal-panel .hd-shop-media-overlay h2 { color: #fff; }
+.glass-modal-panel .hd-shop-media-overlay p { color: rgba(255, 255, 255, 0.8); }
+.hd-shop-image-viewer,
+.hd-shop-image-viewer .swiper-zoom-container {
+  touch-action: none !important;
+}
+.hd-shop-image-viewer .swiper-zoom-container > img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hd-shop-image-viewer .swiper-zoom-container,
+  .hd-shop-image-viewer .swiper-zoom-container > img {
+    transition-duration: 0ms !important;
+  }
+}

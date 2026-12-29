@@ -20,6 +20,7 @@ import { buildShopPath, buildShopShareUrl, getCanonicalShopSlug, getShopLinkIden
 import { buildShopWhatsappLink } from '../utils/whatsapp';
 import ShopOwnerTools from '../components/shop/ShopOwnerTools';
 import ShopHero from '../components/shop/ShopHero';
+import ShopImageViewer from '../components/shop/ShopImageViewer';
 import ShopStickyHeader from '../components/shop/ShopStickyHeader';
 import ShopAnnouncementBar from '../components/shop/ShopAnnouncementBar';
 import ShopPromoBanner from '../components/shop/ShopPromoBanner';
@@ -97,6 +98,8 @@ export default function ShopProfile() {
   const [productFeed, setProductFeed] = useState('all');
   const [productSearch, setProductSearch] = useState('');
   const [previewShop, setPreviewShop] = useState(false);
+  const [shopImage, setShopImage] = useState(null);
+  useEffect(() => setShopImage(null), [slug]);
   const [term, setTerm] = useState('');
   const [filters, setFilters] = useState({});
   const recentIds = useMemo(() => loadRecentProductViews(user?._id || user?.id || null)
@@ -1029,6 +1032,7 @@ export default function ShopProfile() {
             onProductSearchChange={setProductSearch}
             onBack={() => navigate(-1)}
             onShare={handleShareShop}
+            onImageOpen={setShopImage}
             t={t}
           />
 
@@ -1234,9 +1238,14 @@ export default function ShopProfile() {
           onFollowToggle={handleFollowToggle}
           onBack={() => navigate(-1)}
           onShare={handleShareShop}
+          onImageOpen={setShopImage}
           t={t}
         />
       )}
+
+      {shopImage && <ShopImageViewer key={`${shopImage.kind}:${shopImage.src}`}
+        image={shopImage} shopName={String(shop.shopName || shop.name || 'Boutique HDMarket')}
+        onClose={() => setShopImage(null)} t={t} />}
 
       {isMobile && (
         <ShopBottomActions
