@@ -82,11 +82,6 @@ export default function NotificationItem({
   const deadline = alert?.actionDueAt ? new Date(alert.actionDueAt) : null;
   const deadlineValid = deadline && !Number.isNaN(deadline.getTime());
   const deadlineOverdue = deadlineValid && deadline.getTime() < Date.now();
-  const primaryAction = useMemo(
-    () => (Array.isArray(actions) ? actions.find((item) => item?.to) || null : null),
-    [actions]
-  );
-
   const visibleActions = useMemo(() => {
     return selectVisibleNotificationActions(actions, isExpanded);
   }, [actions, isExpanded]);
@@ -134,11 +129,7 @@ export default function NotificationItem({
       onToggleSelected?.();
       return;
     }
-    if (primaryAction?.to) {
-      void handleActionClick(primaryAction.to);
-      return;
-    }
-    if (isUnread) {
+    if (!isExpanded && isUnread) {
       void onMarkRead?.();
     }
     onToggleExpand?.();
@@ -157,24 +148,13 @@ export default function NotificationItem({
             className="py-0"
           >
             <div
-              role="button"
-              tabIndex={0}
-              aria-label={primaryAction?.to
-                ? `${meta.title}. ${primaryAction.label || t('notifications.open', 'Ouvrir')}`
-                : meta.title}
               onClick={() => {
                 if (!isActionsOpen) handlePress();
-              }}
-              onKeyDown={(event) => {
-                if (event.target !== event.currentTarget) return;
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  handlePress();
-                }
               }}
               onPointerDown={startLongPress}
               onPointerUp={cancelLongPress}
               onPointerLeave={cancelLongPress}
+              onPointerCancel={cancelLongPress}
               className={`group relative flex w-full cursor-pointer items-start gap-3 overflow-hidden rounded-[16px] border px-3.5 py-3.5 text-left transition duration-200 sm:px-4 ${
                 isActionsOpen
                   ? 'border-red-200 bg-white/25'
@@ -217,7 +197,7 @@ export default function NotificationItem({
               <div className="min-w-0 flex-1">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    <p className={`line-clamp-1 text-[14px] leading-tight dark:text-neutral-100 ${isUnread ? 'font-black text-neutral-950' : 'font-bold text-stone-600'}`}>
+                    <p className={`${isExpanded ? '[overflow-wrap:anywhere]' : 'line-clamp-1'} text-[14px] leading-tight dark:text-neutral-100 ${isUnread ? 'font-black text-neutral-950' : 'font-bold text-stone-600'}`}>
                       {meta.title}
                     </p>
                     <div className="hidden">
@@ -240,7 +220,7 @@ export default function NotificationItem({
                   </div>
                 </div>
 
-                <p className={`mt-1.5 text-[13px] font-medium leading-[1.45] text-[#6b6459] dark:text-neutral-300 ${isExpanded ? 'break-words' : isUnread ? 'line-clamp-2' : 'line-clamp-1'}`}>
+                <p className={`mt-1.5 text-[13px] font-medium leading-[1.45] text-[#6b6459] dark:text-neutral-300 ${isExpanded ? 'whitespace-pre-wrap [overflow-wrap:anywhere]' : isUnread ? 'line-clamp-2' : 'line-clamp-1'}`}>
                   {isExpanded ? alert.message : previewText(alert.message)}
                 </p>
                 {typeof excerpt === 'string' && excerpt && (
@@ -256,6 +236,10 @@ export default function NotificationItem({
                   </div>
                 )}
 
+                <button type="button" aria-expanded={isExpanded} aria-label={meta.title}
+                  className="mt-2 inline-block text-xs font-bold text-orange-800 dark:text-orange-300">
+                  {isExpanded ? t('notifications.collapseMessage', 'Réduire') : t('notifications.readMessage', 'Lire le message')}
+                </button>
                 <AnimatePresence initial={false}>
                   {(visibleActions.length > 0 || (isExpanded && isUnread)) && (
                     <motion.div
@@ -349,13 +333,7 @@ export default function NotificationItem({
                   isActionsOpen ? 'pointer-events-none opacity-0' : 'opacity-100'
                 }`}
               >
-                {primaryAction?.to ? (
-                  navigatingTo ? <ArrowPathIcon className="h-4 w-4 animate-spin" /> : <ArrowTopRightOnSquareIcon className="h-4 w-4" />
-                ) : (
-                  <ChevronDownIcon
-                    className={`h-4 w-4 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
-                  />
-                )}
+                <ChevronDownIcon aria-hidden="true" className={`h-4 w-4 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
               </div>
             </div>
           </motion.article>

@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 const id = 'a'.repeat(24);
 const user = { _id: id, id, name: 'Test buyer', role: 'user', accountType: 'person' };
 
-async function setup(page, path) {
+async function setup(page, path, notification = {}) {
   const token = ['e30', Buffer.from(JSON.stringify({ ...user, exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64'), 'fixture'].join('.');
   await page.addInitScript(({ user, token }) => {
     localStorage.setItem('qm_user', JSON.stringify(user));
@@ -14,7 +14,7 @@ async function setup(page, path) {
   await page.route('**/api/**', route => {
     const endpoint = new URL(route.request().url()).pathname;
     if (endpoint.endsWith('/users/notifications')) return route.fulfill({ json: {
-      alerts: [{ _id: 'b'.repeat(24), type: 'admin_broadcast', title: 'Notification de test', message: 'Bienvenue', isNew: true, createdAt: new Date().toISOString() }],
+      alerts: [{ _id: 'b'.repeat(24), type: 'admin_broadcast', title: 'Notification de test', message: 'Bienvenue', isNew: true, createdAt: new Date().toISOString(), ...notification }],
       unreadCount: 1, commentAlerts: 1
     } });
     return route.fulfill({ json: {} });
@@ -105,3 +105,29 @@ test('logo also dismisses the cart overlay without reloading Home', async ({ pag
   await expect(page).toHaveURL('/');
   expect(await page.evaluate(() => history.state.key)).toBe(key);
 });
+
+for (const width of [390, 1280]) {
+  test(`read campaign before following destination at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const path = width === 390 ? '/' : '/notifications';
+    const message = 'Bienvenue sur HDMarket.\n\n' + 'Consultez votre profil. '.repeat(14) + '\nDernière ligne';
+    const { bell, panel, main } = await setup(page, path, {
+      type: 'admin_campaign', message, actionLink: '/profile', actionLabel: 'Voir mon profil'
+    });
+    if (path === '/') await bell.click();
+    const surface = path === '/' ? panel : main;
+    const read = surface.getByRole('button', { name: 'Notification de test' });
+    const action = surface.getByRole('button', { name: 'Voir mon profil' });
+    await expect(read).toHaveAttribute('aria-expanded', 'false');
+    await expect(action).toHaveCount(0);
+    await read.click();
+    await expect(read).toHaveAttribute('aria-expanded', 'true');
+    await expect(surface.getByText('Dernière ligne')).toHaveCSS('white-space', 'pre-wrap');
+    await expect(page).toHaveURL(path);
+    await read.press('Enter');
+    await expect(action).toHaveCount(0);
+    await read.press('Enter');
+    await action.click();
+    await expect(page).toHaveURL('/profile');
+  });
+}

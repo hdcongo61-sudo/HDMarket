@@ -342,7 +342,8 @@ export default function NotificationPage({ onClose }) {
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [undoDelete, setUndoDelete] = useState(null);
   const [visibleCount, setVisibleCount] = useState(20);
-  const [expandedIds, setExpandedIds] = useState(() => new Set());
+  // Keep the original unread position until the reader collapses the message.
+  const [expandedIds, setExpandedIds] = useState(() => new Map());
   const [markingAll, setMarkingAll] = useState(false);
   const [deletingIds, setDeletingIds] = useState(() => new Set());
   const [markingIds, setMarkingIds] = useState(() => new Set());
@@ -404,7 +405,7 @@ export default function NotificationPage({ onClose }) {
       const pinDiff = Number(Boolean(b.pinnedAt)) - Number(Boolean(a.pinnedAt));
       if (pinDiff !== 0) return pinDiff;
       // Unread first: a notification drops below the unread ones once read.
-      const unreadDiff = Number(Boolean(b.isNew)) - Number(Boolean(a.isNew));
+      const unreadDiff = Number(expandedIds.get(b._id) ?? Boolean(b.isNew)) - Number(expandedIds.get(a._id) ?? Boolean(a.isNew));
       if (unreadDiff !== 0) return unreadDiff;
       const receivedDiff =
         new Date(b.receivedAt || b.createdAt || 0).getTime() -
@@ -412,17 +413,17 @@ export default function NotificationPage({ onClose }) {
       if (receivedDiff !== 0) return receivedDiff;
       return String(b._id || '').localeCompare(String(a._id || ''));
     });
-  }, [alerts]);
+  }, [alerts, expandedIds]);
 
   const filteredAlerts = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return chronologicallySortedAlerts.filter((alert) => {
-      if (!applyFilter(alert, activeFilter)) return false;
+      if (!applyFilter(alert, activeFilter) && !(activeFilter === 'unread' && expandedIds.get(alert._id))) return false;
       if (!query) return true;
       return [alert?.title, alert?.message, alert?.actor?.name, alert?.user?.name, alert?.product?.title]
         .some((value) => String(value || '').toLowerCase().includes(query));
     });
-  }, [chronologicallySortedAlerts, activeFilter, searchQuery]);
+  }, [chronologicallySortedAlerts, activeFilter, searchQuery, expandedIds]);
 
   useEffect(() => {
     setVisibleCount(20);
@@ -570,7 +571,7 @@ export default function NotificationPage({ onClose }) {
       };
     });
     setExpandedIds((prev) => {
-      const next = new Set(prev);
+      const next = new Map(prev);
       next.delete(notificationIdStr);
       return next;
     });
@@ -839,11 +840,11 @@ export default function NotificationPage({ onClose }) {
                               actions={actions}
                               onToggleExpand={() => {
                                 setExpandedIds((prev) => {
-                                  const next = new Set(prev);
+                                  const next = new Map(prev);
                                   if (next.has(alert._id)) {
                                     next.delete(alert._id);
                                   } else {
-                                    next.add(alert._id);
+                                    next.set(alert._id, isUnread);
                                   }
                                   return next;
                                 });

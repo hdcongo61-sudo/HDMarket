@@ -6,7 +6,7 @@ const URL_BASE = 'https://hdmarket.local';
 
 export const selectVisibleNotificationActions = (actions, isExpanded = false) => {
   const validActions = (Array.isArray(actions) ? actions : []).filter((item) => item?.to);
-  return validActions.slice(0, isExpanded ? 2 : 1);
+  return isExpanded ? validActions.slice(0, 2) : [];
 };
 
 const ORDER_TYPES = new Set([

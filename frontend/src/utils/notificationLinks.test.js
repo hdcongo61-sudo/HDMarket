@@ -64,8 +64,8 @@ describe('notification actions after reading', () => {
     { to: '/products', label: 'Voir produit' }
   ];
 
-  it('keeps the primary destination visible on a collapsed notification', () => {
-    expect(selectVisibleNotificationActions(actions)).toEqual([actions[0]]);
+  it('requires opening the message before showing destinations', () => {
+    expect(selectVisibleNotificationActions(actions)).toEqual([]);
   });
 
   it('reveals a secondary destination when details are expanded', () => {
