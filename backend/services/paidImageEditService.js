@@ -2,6 +2,7 @@ import { reserveAiUsage, finishAiUsage, commerceGenerate, objectSchema, textSche
 import ImageEditJob from '../models/imageEditJobModel.js';
 import PawaPayCheckout from '../models/pawapayCheckoutModel.js';
 import { getRuntimeConfig } from './configService.js';
+import { captureAiGeneration } from './aiObservability.js';
 import { isCloudinaryConfigured, uploadToCloudinary, getCloudinaryFolder } from '../utils/cloudinaryUploader.js';
 
 export const IMAGE_EDIT_OPERATIONS = {
@@ -48,11 +49,14 @@ export async function performImageEdit(job) {
     body.append('image[]', blob, 'product.png');
     body.append('prompt', `Retouche une photo de produit pour une annonce. Préserve fidèlement le produit, ses couleurs, logos, dimensions et défauts. Ne crée pas de caractéristiques trompeuses ni de texte publicitaire. Opération : ${IMAGE_EDIT_OPERATIONS[job.operation]}. Demande du vendeur : ${job.prompt}`);
     body.append('n', '1'); body.append('size', '1024x1024'); body.append('quality', 'medium'); body.append('output_format', 'png');
+    // Source and result images are never sent to PostHog; only the text prompt and markers.
+    const generation = { model: process.env.PRODUCT_IMAGE_AI_MODEL || 'gpt-image-2.5-sunburst', input: [{ role: 'user', content: [{ type: 'text', text: body.get('prompt') }, { type: 'image', image: '[image omitted]' }] }], startedAt: Date.now(), requestUrl: 'https://api.openai.com/v1/images/edits', spanName: 'image_edit', distinctId: String(job.user), feature: 'photo', traceId: `image-edit-${job._id}` };
     const response = await fetch('https://api.openai.com/v1/images/edits', {
       method: 'POST', headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` }, body, signal: AbortSignal.timeout(180000)
-    });
-    if (!response.ok) throw new Error('PROVIDER_FAILED');
+    }).catch(e => { captureAiGeneration({ ...generation, error: e?.name || 'FetchError' }); throw e; });
+    if (!response.ok) { captureAiGeneration({ ...generation, httpStatus: response.status, error: `OpenAI HTTP ${response.status}` }); throw new Error('PROVIDER_FAILED'); }
     const result = await response.json();
+    captureAiGeneration({ ...generation, httpStatus: response.status, usage: result.usage, output: [{ role: 'assistant', content: result.data?.[0]?.b64_json ? '[image omitted]' : '' }] });
     await finishAiUsage(usage, result.usage);
     usage = null;
     const encoded = result.data?.[0]?.b64_json;
