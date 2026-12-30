@@ -215,7 +215,7 @@ export default function AdminOnboardingSequences() {
         <section className="flex flex-col items-start gap-3 rounded-2xl border border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <h2 className="font-bold text-slate-950">Parcours recommandé : première commande</h2>
-            <p className="mt-1 text-sm text-gray-600">Guide, boutiques vérifiées, exclusivités et première commande. Quatre conseils internes maximum, arrêt des conseils d'achat si une commande existe. Le rappel de panier reste géré séparément par les préférences du client.</p>
+            <p className="mt-1 text-sm text-gray-600">Installation de HDMarket, guide, boutiques vérifiées, exclusivités et première commande. Cinq conseils internes maximum, arrêt dès qu’une commande existe. Le rappel de panier reste géré séparément par les préférences du client.</p>
             <p className="mt-1 text-xs text-gray-500">Créez un brouillon modifiable. Rien ne sera envoyé ni remplacé avant votre activation explicite.</p>
           </div>
           <button type="button" onClick={openRecommended} disabled={loadingTemplate} className="min-h-11 shrink-0 rounded-xl border border-gray-200 bg-white px-4 text-sm font-bold text-[#a34000] disabled:opacity-50">
