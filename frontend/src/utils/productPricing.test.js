@@ -68,3 +68,14 @@ it('preserves overrides through editing and ranks by final price', () => {
     unitPrice: 9000, lineTotal: 18000, wholesale: { applied: false }
   });
 });
+
+it('never advertises a discounted photo price for an unavailable option', () => {
+  const product = { price: 35000, discount: 10, priceBeforeDiscount: 40000, onlineExclusive: true,
+    attributes: [{name:'Modèle', type:'select', options:['Petit','Grand'],
+      optionPrices:{petit:25000, grand:40000}, optionDiscounts:{petit:20, grand:25},
+      optionImages:{petit:0, grand:1}, optionOutOfStock:{petit:true}}] };
+  expect(getProductCardPricing(product)).toMatchObject({
+    hasVariantPrice:true,currentPrice:30000,originalPrice:40000,discount:25,hasDiscount:true
+  });
+  expect(getProductCardPricing({ price:25000, onlineExclusive:true })).toMatchObject({ currentPrice:25000,originalPrice:null,hasDiscount:false,hasVariantPrice:false });
+});

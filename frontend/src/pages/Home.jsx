@@ -2,9 +2,11 @@ import CatalogRefreshControl from '../components/ui/CatalogRefreshControl';
 import { motionRect } from '../utils/microMotion';
 import useCatalogCacheScope from '../hooks/useCatalogCacheScope';
 import { getProductCardPricing } from '../utils/productPricing';
+import CatalogPrice from '../components/CatalogPrice';
 import ProductMasonryGrid from '../components/ProductMasonryGrid';
 import OnlineExclusiveShelf from '../components/OnlineExclusiveShelf';
 import HomeUsageGuideLink from '../components/HomeUsageGuideLink';
+import HomePwaInstallCard from '../components/HomePwaInstallCard';
 import usePhotoFrame from '../hooks/usePhotoFrame';
 import { getProductCardImageUrl, getProductCardSrcSet } from '../utils/productImageUrl';
 import { discoverProducts } from '../utils/storeDiscovery';
@@ -272,7 +274,7 @@ const PourVousSection = ({ user, t, formatPrice, buildProductLink, externalLinkP
               <div className="p-2.5">
                 <p className="line-clamp-2 text-[13px] font-semibold text-stone-900">{product.title}</p>
                 <p className="mt-1 break-words text-[15px] font-black text-[#e85d00]">
-                  {formatPrice(getProductCardPricing(product).currentPrice)}
+                  <CatalogPrice product={product} formatPrice={formatPrice} showOriginal={false} />
                 </p>
               </div>
             </Link>
@@ -530,6 +532,7 @@ const showFullPaymentHomeBanner = fullPaymentFreeDeliveryEnabled && normalizeSet
 const sellingEnabled = normalizeSettingBoolean(getRuntimeValue('enable_selling', true), true);
 // A server-confirmed public value prevents the link flashing back on while settings load.
 const showHomeUsageGuide = getRuntimeValue('show_home_usage_guide', false) === true;
+const showHomePwaInstall = getRuntimeValue('show_home_pwa_install', false) === true;
 const commerceCallout = sellingEnabled
   ? t('home.buyOrSellPrefix', 'Achetez ou vendez sur HDMarket —')
   : t('home.buyOnlyPrefix', 'Achetez sur HDMarket —');
@@ -1515,6 +1518,7 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
           </button>
         </nav>
 
+        {showHomePwaInstall && <HomePwaInstallCard />}
         {showHomeUsageGuide && <HomeUsageGuideLink />}
 
         <OnlineExclusiveShelf products={onlineExclusiveProducts} className="order-[-27]" />
@@ -1930,7 +1934,7 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
                   <div className="flex min-h-0 flex-col px-1 pb-1 pt-2">
                     <p className="truncate text-[13px] font-extrabold text-[#1b1d22]">{product.title}</p>
                     <p className="mt-0.5 text-[15px] font-black text-[#f26522]">
-                      {Number(pricing.hasVariantPrice ? pricing.currentPrice : product.promoPrice ?? pricing.currentPrice).toLocaleString()} F
+                      {pricing.hasVariantPrice && <small className="font-medium">À partir de </small>}{formatPrice(pricing.hasVariantPrice ? pricing.currentPrice : product.promoPrice ?? pricing.currentPrice)}
                     </p>
                     {pricing.hasDiscount && (
                       <p className="text-[11.5px] text-[#a0a5af] line-through">
@@ -2064,7 +2068,7 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
                     </div>
                     <div className="p-2 flex flex-col min-h-0">
                       <p className="text-[11px] text-gray-700 font-medium truncate">{product.title}</p>
-                      <p className="text-xs font-bold text-gray-900">{getProductCardPricing(product).currentPrice.toLocaleString()} F</p>
+                      <p className="text-xs font-bold text-gray-900"><CatalogPrice product={product} formatPrice={formatPrice} showOriginal={false} /></p>
                     </div>
                   </Link>
                 ))}
@@ -2119,7 +2123,7 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
                   </div>
                   <div className="flex min-h-0 flex-col px-1 pb-1 pt-2">
                     <p className="truncate text-[13px] font-extrabold text-[#1b1d22]">{product.title}</p>
-                    <p className="mt-0.5 text-[15px] font-black text-[#f26522]">{getProductCardPricing(product).currentPrice.toLocaleString()} F</p>
+                    <p className="mt-0.5 text-[15px] font-black text-[#f26522]"><CatalogPrice product={product} formatPrice={formatPrice} showOriginal={false} /></p>
                   </div>
                 </Link>
               ))}
@@ -2298,7 +2302,7 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
                         )}
                       </div>
                       <div className="p-2 flex flex-col min-h-0">
-                        <p className="text-xs font-bold text-gray-900 truncate">{getProductCardPricing(product).currentPrice.toLocaleString()} F</p>
+                        <p className="text-xs font-bold text-gray-900"><CatalogPrice product={product} formatPrice={formatPrice} showOriginal={false} /></p>
                         <p className="text-[10px] text-gray-500 truncate">{product.title}</p>
                       </div>
                     </Link>
@@ -2479,7 +2483,7 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
                       </div>
                       <div className="flex flex-col gap-1.5 p-2.5">
                         <p className="hd-home-offer-title h-[34px] overflow-hidden text-[13px] font-bold leading-[1.3] text-[#141210] dark:text-white">{product.title}</p>
-                        <p className="whitespace-nowrap text-[16.5px] font-black tracking-[-0.02em] text-[#141210] dark:text-white">{formatPrice(product?.price || 0)}</p>
+                        <p className="text-[16.5px] font-black tracking-[-0.02em] text-[#141210] dark:text-white"><CatalogPrice product={product} formatPrice={formatPrice} showOriginal={false} /></p>
                         <div>
                           <p className="whitespace-nowrap text-[11.5px] font-bold text-[#0b6ea8] dark:text-sky-300">
                             {firstPayment > 0
@@ -2652,6 +2656,7 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4 dark:border-neutral-800">
           <p className="text-sm font-medium text-neutral-600 dark:text-neutral-300">Produits et boutiques près de chez vous.</p>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-semibold">
+            {showHomePwaInstall && <HomePwaInstallCard compact />}
             {showHomeUsageGuide && <HomeUsageGuideLink compact />}
             <Link to="/top-new" className="hover:text-orange-600">Nouveautés</Link>
             <Link to="/shops/verified" className="hover:text-orange-600">Boutiques vérifiées</Link>
@@ -2914,7 +2919,7 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
                     </div>
                     <div className="p-3 flex flex-col flex-1 min-h-0">
                       <p className="text-sm font-medium text-gray-700 truncate">{product.title}</p>
-                      <p className="text-sm font-bold text-gray-900 mt-0.5">{formatPrice(getProductCardPricing(product).currentPrice)}</p>
+                      <p className="text-sm font-bold text-gray-900 mt-0.5"><CatalogPrice product={product} formatPrice={formatPrice} showOriginal={false} /></p>
                     </div>
                   </Link>
                 ))}
@@ -3046,7 +3051,7 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
                     </div>
                     <div className="p-3 flex flex-col flex-1 min-h-0">
                       <p className="text-sm font-medium text-gray-700 truncate group-hover:text-neutral-900 transition-colors">{product.title}</p>
-                      <p className="text-sm font-bold text-gray-900 mt-0.5">{formatPrice(getProductCardPricing(product).currentPrice)}</p>
+                      <p className="text-sm font-bold text-gray-900 mt-0.5"><CatalogPrice product={product} formatPrice={formatPrice} showOriginal={false} /></p>
                       {topProductsTab === 'favorites' && (
                         <div className="flex items-center gap-1 mt-1 text-xs text-gray-500">
                           <HeartIcon className="w-3 h-3 text-neutral-500" fill="currentColor" />
@@ -3200,10 +3205,7 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
                           {product.title}
                         </p>
                         <div className="flex items-center gap-2">
-                          <span className="text-lg font-black text-neutral-950">{formatPrice(product.price)}</span>
-                          {product.priceBeforeDiscount && product.priceBeforeDiscount > product.price && (
-                            <span className="text-xs text-gray-400 line-through">{formatPrice(product.priceBeforeDiscount)}</span>
-                          )}
+                          <CatalogPrice product={product} formatPrice={formatPrice} className="text-lg font-black text-neutral-950" />
                         </div>
                         <div className="flex items-center gap-1.5 mt-0.5">
                           <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
@@ -3306,10 +3308,7 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
                             {product.title}
                           </p>
                           <div className="flex items-center gap-2">
-                            <span className="text-lg font-black text-neutral-950">{formatPrice(product.price)}</span>
-                            {product.priceBeforeDiscount && product.priceBeforeDiscount > product.price && (
-                              <span className="text-xs text-gray-400 line-through">{formatPrice(product.priceBeforeDiscount)}</span>
-                            )}
+                            <CatalogPrice product={product} formatPrice={formatPrice} className="text-lg font-black text-neutral-950" />
                           </div>
                           {firstPayment > 0 && (
                             <div className="mt-0.5 flex items-center justify-between gap-2 rounded-lg border border-sky-100 bg-sky-50 px-2.5 py-2">

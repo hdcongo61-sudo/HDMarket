@@ -563,9 +563,9 @@ export const createNotification = async ({
       });
       reusedDedupeExisting = Boolean(notification);
     }
-    // Unlike grouped notifications, a welcome is a one-time registration
-    // event. Preserve the original delivery ID for all retries.
-    if (notification && reusedDedupeExisting && type === 'welcome_email') return notification;
+    // Unlike grouped notifications, these are one-time events. Preserve the
+    // original delivery, read/click state and deduplication across retries.
+    if (notification && reusedDedupeExisting && ['welcome_email', 'onboarding', 'review_reminder'].includes(type)) return notification;
 
     let shouldIncrementTaskCounters = false;
     let shouldDecrementTaskCounters = false;

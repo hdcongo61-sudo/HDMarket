@@ -32,6 +32,17 @@ describe('attributionService.resolveAttributionForOrder', () => {
     expect(result.socialClickId).toBeNull();
   });
 
+  it('keeps campaign reports separate from the verified social channel', async () => {
+    mocks.clickFindById.mockReturnValue(selectLean(null));
+    const marketing = { source: 'facebook', medium: 'paid_social', evidence: 'utm', campaign: 'lancement_hdmarket' };
+    const result = await resolveAttributionForOrder({ socialClickId: VALID_ID_A, marketing });
+    expect(result).toMatchObject({ channel: 'DIRECT', socialClickId: null, marketing });
+    mocks.clickFindById.mockReturnValue(selectLean({ _id: VALID_ID_A, source: 'TIKTOK' }));
+    expect(await resolveAttributionForOrder({ socialClickId: VALID_ID_A, marketing })).toMatchObject({
+      channel: 'TIKTOK_WHATSAPP', socialClickId: VALID_ID_A, marketing
+    });
+  });
+
   it('defaults to DIRECT when the supplied ids are not valid ObjectIds (never trusts client input blindly)', async () => {
     const result = await resolveAttributionForOrder({ socialClickId: 'not-an-id' });
     expect(result.channel).toBe('DIRECT');

@@ -45,6 +45,21 @@ describe('conversion recovery', () => {
     clearPawaPayAttemptByCheckout('completed-checkout');
     expect((await getPawaPayAttempt('buyer:cg', payload)).idempotencyKey).not.toBe(first.idempotencyKey);
   });
+  it('migrates an unresolved legacy marketing attempt and reuses it after consent withdrawal', async () => {
+    const scope = 'legacy-buyer:cg';
+    const payload = { amount: 2300, actionContext: { kind: 'ORDER_CHECKOUT', items: [{ productId: 'p', quantity: 1 }],
+      acquisition: { marketing: { source: 'facebook', evidence: 'utm', medium: 'paid_social', campaign: 'lancement_hdmarket' } } } };
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([scope, payload])));
+    const legacyKey = 'hdmarket:pawapay-attempt:' + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+    sessionStorage.setItem(legacyKey, JSON.stringify({ idempotencyKey: 'pre-release-key', createdAt: Date.now() }));
+    const migrated = await getPawaPayAttempt(scope, payload);
+    expect(migrated.idempotencyKey).toBe('pre-release-key');
+    expect(migrated.storageKey).not.toEqual(legacyKey);
+    expect(sessionStorage.getItem(legacyKey)).toBeNull();
+    const { acquisition, ...financial } = payload.actionContext;
+    expect((await getPawaPayAttempt(scope, { ...payload, actionContext: financial })).idempotencyKey).toBe('pre-release-key');
+    expect((await getPawaPayAttempt(scope, { ...payload, amount: 2500 })).idempotencyKey).not.toBe('pre-release-key');
+  });
   it('removes expired delivery drafts instead of retaining the address in storage', () => {
     const key = 'hdmarket:checkout-draft:buyer:cg';
     sessionStorage.setItem(key, JSON.stringify({ savedAt: Date.now() - 2 * 60 * 60 * 1000, draft: { shippingAddress: { addressLine: 'Private street' } } }));

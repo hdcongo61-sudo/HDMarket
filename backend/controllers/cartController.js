@@ -8,6 +8,7 @@ import Bundle from '../models/bundleModel.js';
 import Commune from '../models/communeModel.js';
 import City from '../models/cityModel.js';
 import { resolveDeliveryPricing } from '../utils/deliveryPricing.js';
+import { getRuntimeConfig } from '../services/configService.js';
 import { ensureModelSlugsForItems } from '../utils/slugUtils.js';
 import { getWholesalePricing, normalizeWholesaleTiers } from '../utils/wholesaleUtils.js';
 import { applyBundleDiscounts } from '../services/bundleService.js';
@@ -338,7 +339,7 @@ export const previewGuestCart = asyncHandler(async (req, res) => {
 });
 
 export const estimateCartDelivery = asyncHandler(async (req, res) => {
-  const { items, cityId, communeId } = req.body;
+  const { items, cityId, communeId, guestFullPayment = false } = req.body;
   const [city, commune, selection] = await Promise.all([
     City.findOne({ _id: cityId, isActive: true }).lean(),
     Commune.findOne({ _id: communeId, cityId, isActive: true }).lean(),
@@ -357,15 +358,22 @@ export const estimateCartDelivery = asyncHandler(async (req, res) => {
     if (!groups.has(id)) groups.set(id, []);
     groups.get(id).push(item);
   }
+  // Guest checkout always collects 100% via PawaPay. Match its server-side
+  // delivery waiver, rather than letting a client flag invent a free quote.
+  const deliveryFeeWaived = guestFullPayment && (await Promise.all([
+    'full_payment_promotion_enabled', 'enable_full_payment_free_delivery'
+  ].map(key => getRuntimeConfig(key, { countryId: req.countryContext.countryId, fallback: true })))).every(Boolean);
   const bySeller = {};
   let deliveryFeeTotal = 0;
   for (const [sellerId, sellerItems] of groups) {
-    const pricing = resolveDeliveryPricing({ deliveryMode: 'DELIVERY', commune, shop: sellerItems[0].product.user, items: sellerItems });
+    const pricing = deliveryFeeWaived
+      ? { deliveryFeeTotal: 0, deliveryFeeSource: 'FULL_PAYMENT_WAIVER' }
+      : resolveDeliveryPricing({ deliveryMode: 'DELIVERY', commune, shop: sellerItems[0].product.user, items: sellerItems });
     bySeller[sellerId] = { fee: pricing.deliveryFeeTotal, source: pricing.deliveryFeeSource, pending: false };
     deliveryFeeTotal += pricing.deliveryFeeTotal;
   }
   const cart = await formatCart({ items: selection.accepted, countryId: req.countryContext.countryId, currency: req.countryContext.currency.code });
-  res.json({ bySeller, deliveryFeeTotal, subtotal: cart.totals.subtotal, total: cart.totals.subtotal + deliveryFeeTotal, currency: cart.currency });
+  res.json({ bySeller, deliveryFeeTotal, subtotal: cart.totals.subtotal, total: cart.totals.subtotal + deliveryFeeTotal, currency: cart.currency, ...(guestFullPayment && { deliveryFeeWaived }) });
 });
 
 export const mergeGuestCart = asyncHandler(async (req, res) => {

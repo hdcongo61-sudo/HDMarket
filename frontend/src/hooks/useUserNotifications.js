@@ -14,6 +14,7 @@ const DEFAULT_PREFERENCES = Object.freeze({
   product_rejection: true,
   product_rejected: true,
   promotional: true,
+  onboarding: true,
   promo_expired: true,
   boost_expired: true,
   shop_review: true,

@@ -174,7 +174,9 @@ describe('Guest checkout', () => {
     vi.spyOn(Guest, 'updateOne').mockResolvedValue({});
     vi.spyOn(Checkout, 'findOne').mockReturnValue({ select: async () => null, session: async () => null });
     vi.spyOn(Product, 'findById').mockReturnValue({ select: () => ({ lean: async () => ({ countryId }) }) });
-    const result = await post('pay', { ...purchase, amount: 100, legalVersion: LEGAL_VERSION, accepted: true });
+    const acquisition = { marketing: { source: 'facebook', evidence: 'utm', medium: 'paid_social', campaign: 'lancement_hdmarket' } };
+    const result = await post('pay', { ...purchase, amount: 100, legalVersion: LEGAL_VERSION, accepted: true, acquisition });
+    expect(attribution.resolveAttributionForOrder).toHaveBeenCalledWith(acquisition);
     expect(result.status).toBe(400);
     expect(JSON.stringify(result.body)).toContain('ORDER_CHECKOUT_INVALID');
   });
@@ -182,9 +184,12 @@ describe('Guest checkout', () => {
     const emailOrder = channel === 'email';
     vi.spyOn(mail, 'sendEmail').mockResolvedValue({});
     if (emailOrder) Guest.findOne.mockResolvedValue({ ...guest.toObject(), verifiedEmail: email });
-    const action = { kind: 'ORDER_CHECKOUT', ...purchase, paymentPercent: 100, shippingAddress: { phone: guest.phone } };
+    const marketing = { source: 'tiktok', medium: 'organic_social', evidence: 'utm', campaign: 'test_campaign' };
+    const action = { kind: 'ORDER_CHECKOUT', ...purchase, paymentPercent: 100, shippingAddress: { phone: guest.phone }, acquisition: { marketing } };
+    attribution.resolveAttributionForOrder.mockResolvedValue({ channel: 'DIRECT', marketing });
     const snapshot = await quotePawaPayOrder({ userId: guest._id, action, countryId, amount: 20000 });
     expect(snapshot.orders[0].customerModel).toBe('GuestCheckout');
+    expect(snapshot.orders[0].acquisition).toMatchObject({ marketing });
     const payment = {
       _id: 'e'.repeat(24), checkoutId: 'local', user: guest._id, amount: 20000,
       status: 'COMPLETED', paymentState: 'CONFIRMED', autoValidationState: 'PENDING',
@@ -206,6 +211,7 @@ describe('Guest checkout', () => {
     const row = Order.create.mock.calls[0][0][0];
     expect(row).toMatchObject({ customer: guest._id, customerModel: 'GuestCheckout', paymentCheckoutId: 'local' });
     expect(new Order(row).validateSync()).toBeUndefined();
+    expect(new Order(row).toObject().acquisition.marketing).toEqual(marketing);
     const confirmation = emailOrder ? mail.sendEmail.mock.calls[0][0].text : sms.sendSms.mock.calls[0][1];
     expect(confirmation).toContain('/guest/track?ref=' + guest.reference);
     expect(confirmation).not.toContain(token);

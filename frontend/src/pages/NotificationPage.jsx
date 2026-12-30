@@ -836,6 +836,7 @@ export default function NotificationPage({ onClose }) {
                               isExpanded={isExpanded}
                               actions={actions}
                               onToggleExpand={() => {
+                                if (!isExpanded && alert.type === 'onboarding') void api.post(`/users/notifications/${alert._id}/onboarding-open`, {}, { keepOnNavigation: true, silentGlobalError: true, matchesAuthSession: token => (token || '') === (user?.token || '') }).catch(() => {});
                                 setExpandedIds((prev) => {
                                   const next = new Map(prev);
                                   if (next.has(alert._id)) {
@@ -866,7 +867,12 @@ export default function NotificationPage({ onClose }) {
 
                                 // Read persistence is completed by NotificationItem before
                                 // this destination callback runs.
-                                void api.post(`/users/notifications/${notificationId}/click`).catch(() => {});
+                                const tracking = api.post(`/users/notifications/${notificationId}/click`, {}, { keepOnNavigation: true, silentGlobalError: true, matchesAuthSession: token => (token || '') === (user?.token || '') }).catch(() => {});
+                                // Full external navigation cannot retain an in-flight request.
+                                if (/^https?:\/\//i.test(String(to || '')) && alert?.type === 'onboarding') {
+                                  void Promise.race([tracking, new Promise(resolve => window.setTimeout(resolve, 700))]).then(() => window.location.assign(to));
+                                  return;
+                                }
 
                                 if (/^https?:\/\//i.test(String(to || ''))) {
                                   window.location.assign(to);

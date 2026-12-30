@@ -229,7 +229,7 @@ function VideoSlide({
     [video.caption, video.hashtags]
   );
   const visibleHashtags = hashtagsExpanded ? hashtags : hashtags.slice(0, 3);
-  const { originalPrice, currentPrice, discount, hasDiscount: discounted } = getProductCardPricing(product);
+  const { originalPrice, currentPrice, discount, hasVariantPrice, hasDiscount: discounted } = getProductCardPricing(product);
   const mp4Source = getVideoSource(video, liteSource);
 
   // Adaptive bitrate: prefer the HLS stream when available, fall back to MP4.
@@ -507,7 +507,7 @@ function VideoSlide({
           >
             <span className="line-clamp-1 text-base font-bold">{product.title}</span>
             <span className="mt-1 flex flex-wrap items-center gap-2">
-              <span className="text-lg font-black">{formatPrice(currentPrice)}</span>
+              <span className="text-lg font-black">{hasVariantPrice && <small className="font-medium">À partir de </small>}{formatPrice(currentPrice)}</span>
               {discounted ? (
                 <>
                   {originalPrice ? <span className="text-xs text-white/60 line-through">{formatPrice(originalPrice)}</span> : null}

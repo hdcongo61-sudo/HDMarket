@@ -1,6 +1,8 @@
 import asyncHandler from 'express-async-handler';
 import mongoose from 'mongoose';
 import Comment from '../models/commentModel.js';
+import Order from '../models/orderModel.js';
+import { qualifyingReviewPurchaseFilter, reviewCompletionDateExpression } from '../utils/reviewPurchaseEligibility.js';
 import Product from '../models/productModel.js';
 import User from '../models/userModel.js';
 import { createNotification } from '../utils/notificationService.js';
@@ -11,11 +13,12 @@ import { invalidateProductCache } from '../utils/cache.js';
 import { recordRealtimeMonitoringEvent } from '../services/realtimeMonitoringService.js';
 import { hasVerifiedPurchase, markOrdersReviewedByProduct } from '../services/orderReviewReminderService.js';
 
-const formatComment = (comment) => {
+const formatComment = (comment, verifiedPurchase = false) => {
   const plain = comment.toObject ? comment.toObject() : comment;
   return {
     _id: plain._id,
     message: plain.message,
+    verifiedPurchase: Boolean(verifiedPurchase) && !plain.parent,
     product: plain.product,
     user: plain.user
       ? {
@@ -85,7 +88,19 @@ export const getCommentsForProduct = asyncHandler(async (req, res) => {
     })
     .sort('createdAt');
 
-  res.json(comments.map(formatComment));
+  // A badge is proved against current, qualifying orders for this same
+  // product and reviewer, not a client field or a later unrelated purchase.
+  const reviewerIds = comments.filter(comment => !comment.parent && comment.user?._id)
+    .map(comment => comment.user._id);
+  const evidence = reviewerIds.length ? await Order.aggregate([
+    { $match: { customer: { $in: reviewerIds }, 'items.product': product._id, ...qualifyingReviewPurchaseFilter() } },
+    { $group: { _id: '$customer', firstPurchase: { $min: reviewCompletionDateExpression } } }
+  ]) : [];
+  const dates = new Map(evidence.map(row => [String(row._id), row.firstPurchase]));
+  res.json(comments.map(comment => {
+    const purchase = dates.get(String(comment.user?._id));
+    return formatComment(comment, Boolean(purchase && new Date(purchase) <= new Date(comment.createdAt)));
+  }));
 });
 
 export const addComment = asyncHandler(async (req, res) => {
@@ -242,7 +257,7 @@ export const addComment = asyncHandler(async (req, res) => {
     });
   } catch {} // non-blocking
 
-  res.status(201).json(formatComment(comment));
+  res.status(201).json(formatComment(comment, !parent));
 });
 
 // ─── Delete Own Comment ──────────────────────────────────

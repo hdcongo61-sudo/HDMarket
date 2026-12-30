@@ -17,6 +17,7 @@ const userOnboardingEnrollmentSchema = new mongoose.Schema(
     currentStep: { type: Number, default: 0, min: 0 },
     deliveredSteps: { type: [Number], default: [] },
     skippedSteps: { type: [Number], default: [] },
+    checklistClickedSteps: { type: [Number], default: [] },
     // The worker's due-query field (services/onboardingService.js
     // deliverDueSteps) — indexed together with status so the recurring job
     // never scans the full collection.
@@ -25,7 +26,7 @@ const userOnboardingEnrollmentSchema = new mongoose.Schema(
     completedAt: { type: Date, default: null },
     cancelledAt: { type: Date, default: null }
   },
-  { timestamps: true }
+  { timestamps: true, optimisticConcurrency: true }
 );
 
 // One enrollment per user per sequence — enrollUserIfEligible() relies on

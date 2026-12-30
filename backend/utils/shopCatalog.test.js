@@ -43,3 +43,10 @@ it('finds the same shop listings for accented and unaccented search text', () =>
   expect(b.test('Étagère en bois')).toBe(true);
   expect(b.test('Canapé')).toBe(false);
 });
+
+it('uses the same selection-aware availability filter as related discovery', async () => {
+  const { publicProductAvailableExpression } = await import('./shopCatalog.js');
+  const available = shopCatalogQuery(base, { available:'1' }, []).filter;
+  expect(available.$and).toContainEqual({ $expr:publicProductAvailableExpression });
+  expect(available.$and[0]).toEqual(base);
+});

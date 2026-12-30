@@ -15,6 +15,7 @@ import OrderCheckout from '../../src/pages/OrderCheckout';
 import GuestOrders from '../../src/pages/GuestOrders';
 import OrderDetail from '../../src/pages/OrderDetail';
 import PawaPayButton from '../../src/components/PawaPayButton';
+import CampaignAttribution from '../../src/components/CampaignAttribution';
 import PawaPayReturn from '../../src/pages/PawaPayReturn';
 import ProductDetails from '../../src/pages/ProductDetails';
 import Footer from '../../src/components/Footer';
@@ -76,6 +77,7 @@ function Fixture() {
     <BrowserRouter><AuthContext.Provider value={{ user, loading: false, login: async () => setUser(userProfile), updateUser: setUser, logout: () => setUser(null) }}>
       <CountryContext.Provider value={{ country, countries: [country], changeCountry: async () => {} }}>
         <AppSettingsContext.Provider value={settings}><ToastProvider><AlertDialogProvider><CartProvider>
+          <CampaignAttribution />
           <Routes>{[fixtureRoute, '*'].map(path => <Route key={path} path={path} element={<Screen signIn={() => { localStorage.setItem('test-auth', '1'); setUser(userProfile); }} />} />)}</Routes>
         </CartProvider></AlertDialogProvider></ToastProvider></AppSettingsContext.Provider>
       </CountryContext.Provider>

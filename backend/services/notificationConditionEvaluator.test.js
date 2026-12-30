@@ -38,7 +38,7 @@ describe('notificationConditionEvaluator', () => {
   it('hasPlacedOrder queries Order.exists scoped to the customer and excludes drafts', async () => {
     mocks.orderExists.mockResolvedValue(true);
     await expect(evaluateCondition('hasPlacedOrder', 'user-1')).resolves.toBe(true);
-    expect(mocks.orderExists).toHaveBeenCalledWith({ customer: 'user-1', isDraft: { $ne: true } });
+    expect(mocks.orderExists).toHaveBeenCalledWith({ customer: 'user-1', isDraft: { $ne: true }, status: { $ne: 'cancelled' } });
   });
 
   it('hasPublishedProduct queries Product.exists scoped to the owner', async () => {

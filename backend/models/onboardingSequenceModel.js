@@ -48,8 +48,10 @@ const onboardingSequenceSchema = new mongoose.Schema(
     // scripts/seedDefaultOnboardingSequence.js.
     slug: { type: String, trim: true, default: '' },
     isActive: { type: Boolean, default: false, index: true },
+    activatedAt: { type: Date, default: null },
     countryRules: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Country' }], default: [] },
     roleRules: { type: [String], default: [] },
+    accountTypeRules: { type: [{ type: String, enum: ['person', 'shop'] }], default: [] },
     steps: { type: [stepSchema], default: [] },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }

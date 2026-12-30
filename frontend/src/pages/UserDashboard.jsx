@@ -1,6 +1,6 @@
 import { normalizeSearchText } from '../utils/searchText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { formatPriceWithStoredSettings } from "../utils/priceFormatter";
 import { ArrowDownIcon, ArrowDownTrayIcon, ArrowLeftIcon, ArrowPathIcon, ArrowRightIcon, ArrowTrendingUpIcon, ArrowUpIcon, ArrowsUpDownIcon, BoltIcon, CalendarDaysIcon, CalendarIcon, ChartBarIcon, CheckCircleIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, CubeIcon, DocumentTextIcon, ExclamationCircleIcon, ExclamationTriangleIcon, EyeIcon, FunnelIcon, ListBulletIcon, MagnifyingGlassIcon, PencilIcon, PhotoIcon, PlusIcon, PowerIcon, ShareIcon, ShieldCheckIcon, SparklesIcon, Square2StackIcon, Squares2X2Icon, StopIcon, TrashIcon, XCircleIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import api from '../services/api';
@@ -103,6 +103,9 @@ export default function UserDashboard() {
   const externalLinkProps = useDesktopExternalLink();
   const isMobile = useIsMobile(768);
   const isShopUser = user?.accountType === 'shop';
+  const { shopRequest } = useOutletContext() || {};
+  // Refresh the existing public summary only after a seller mutation.
+  const refreshPublicCatalog = () => { if (isShopUser) shopRequest?.refresh(); };
   const sellingEnabled = normalizeSettingBoolean(getRuntimeValue('enable_selling', true), true);
   // Defaults to hidden when unresolved — the Social Commerce Hub is a brand
   // new, off-by-default subsystem (see backend/scripts/seedSocialCommerceFeatureFlags.js).
@@ -365,6 +368,7 @@ export default function UserDashboard() {
   };
 
   const revealCreatedProduct = (payload) => {
+    refreshPublicCatalog();
     const createdProduct = normalizeCreatedProductPayload(payload);
     const createdProductId = getProductId(createdProduct);
 
@@ -387,6 +391,7 @@ export default function UserDashboard() {
   };
 
   const revealUpdatedProduct = (payload) => {
+    refreshPublicCatalog();
     const updatedProduct = normalizeCreatedProductPayload(payload);
     const updatedProductId = getProductId(updatedProduct);
 
@@ -418,6 +423,7 @@ export default function UserDashboard() {
         ) : previous);
       }
       await load();
+      refreshPublicCatalog();
       showToast(
         action === 'disable' ? 'Annonce désactivée avec succès.' : 'Annonce réactivée avec succès.',
         { variant: 'success' }
@@ -755,6 +761,7 @@ export default function UserDashboard() {
         productIds: Array.from(selectedProducts)
       });
       await load();
+      refreshPublicCatalog();
       clearSelection();
       showToast(`${selectedProducts.size} produit(s) réactivé(s) avec succès.`, { variant: 'success' });
     } catch (e) {
@@ -774,6 +781,7 @@ export default function UserDashboard() {
         productIds: Array.from(selectedProducts)
       });
       await load();
+      refreshPublicCatalog();
       clearSelection();
       showToast(`${selectedProducts.size} produit(s) désactivé(s) avec succès.`, { variant: 'success' });
     } catch (e) {
@@ -793,6 +801,7 @@ export default function UserDashboard() {
         productIds: Array.from(selectedProducts)
       });
       await load();
+      refreshPublicCatalog();
       clearSelection();
       showToast(`${selectedProducts.size} produit(s) supprimé(s) avec succès.`, { variant: 'success' });
     } catch (e) {
@@ -1601,7 +1610,7 @@ export default function UserDashboard() {
                       {/* Payment form (pending only) */}
                       {product.status !== 'disabled' && (
                         <div className="px-4 pb-3 border-t border-gray-50 pt-2">
-                          <PaymentForm product={product} onSubmitted={() => load({ silent: true })} />
+                          <PaymentForm product={product} onSubmitted={() => { load({ silent: true }); refreshPublicCatalog(); }} />
                         </div>
                       )}
                     </div>
@@ -1861,7 +1870,7 @@ export default function UserDashboard() {
                       {/* Payment Form */}
                       {product.status !== 'disabled' && (
                         <div className="pt-2 border-t border-gray-100">
-                          <PaymentForm product={product} onSubmitted={() => load({ silent: true })} />
+                          <PaymentForm product={product} onSubmitted={() => { load({ silent: true }); refreshPublicCatalog(); }} />
                         </div>
                       )}
                     </div>

@@ -19,6 +19,7 @@ import {
   parseTagIds,
   refreshEntityTagProjection,
   refreshUsageMetrics,
+  relatedProductVisibilityFilter,
   removeEntityTags,
   replaceEntityTags,
   suggestTags,
@@ -264,9 +265,19 @@ export const removeTagsFromEntity = asyncHandler(async (req, res) => {
 });
 
 export const getRelatedTaggedProducts = asyncHandler(async (req, res) => {
-  const product = await Product.findById(req.params.id).select('tags category city user').lean();
+  const id = req.params.id;
+  if (!mongoose.Types.ObjectId.isValid(id) || !req.countryContext?.countryId) {
+    return res.status(404).json({ message: 'Produit introuvable.' });
+  }
+  const visibilityFilter = await relatedProductVisibilityFilter(req.countryContext);
+  const product = await Product.findOne({ $and: [visibilityFilter, { _id: id }] })
+    .select('_id tags title category categoryId subcategoryId legacyCategoryName legacySubcategoryName city user').lean();
   if (!product) return res.status(404).json({ message: 'Produit introuvable.' });
-  const items = await findRelatedProductsByTags(product, { limit: req.query.limit });
+  const items = await findRelatedProductsByTags(product, {
+    limit: req.query.limit,
+    countryContext: req.countryContext,
+    visibilityFilter
+  });
   res.json(items);
 });
 

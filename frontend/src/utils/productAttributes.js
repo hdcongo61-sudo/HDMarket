@@ -288,6 +288,7 @@ export const getLowestOptionPricing = (productAttributes, discount) => {
   let lowest = null;
   for (const attribute of normalizeProductAttributes(productAttributes)) {
     for (const key of Object.keys(attribute.optionImages || {})) {
+      if (attribute.optionOutOfStock?.[key]) continue;
       const price = optionPricing(attribute, key, discount);
       if (price && (!lowest || price.unitPrice < lowest.unitPrice)) lowest = price;
     }

@@ -1149,7 +1149,8 @@ function OrderCheckoutContent() {
             transactionCode: cleanTransactionCode,
             guarantor,
             deliveryMode,
-            shippingAddress
+            shippingAddress,
+            acquisition: getCheckoutAcquisitionPayload()
           }
         );
         const createdOrderId = extractFirstOrderId(data);

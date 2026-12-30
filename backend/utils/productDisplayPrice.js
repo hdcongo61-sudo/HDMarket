@@ -11,6 +11,7 @@ export const getLowestOptionPricing = (productAttributes, discount) => {
   let lowest = null;
   for (const attribute of normalizeProductAttributes(productAttributes)) {
     for (const key of Object.keys(attribute.optionImages || {})) {
+      if (attribute.optionOutOfStock?.[key]) continue;
       const price = optionPricing(attribute, key, discount);
       if (price && (!lowest || price.unitPrice < lowest.unitPrice)) lowest = price;
     }
@@ -79,17 +80,25 @@ export const buildPublicDisplayPriceExpression = () => ({
                       },
                       as: 'priceEntry',
                       cond: {
-                        $in: [
-                          '$$priceEntry.k',
-                          {
-                            $map: {
-                              input: {
-                                $objectToArray: { $ifNull: ['$$this.optionImages', {}] }
-                              },
-                              as: 'imageEntry',
-                              in: '$$imageEntry.k'
-                            }
-                          }
+                        $and: [
+                          { $in: [
+                            '$$priceEntry.k',
+                            { $map: {
+                                input: { $objectToArray: { $ifNull: ['$$this.optionImages', {}] } },
+                                as: 'imageEntry', in: '$$imageEntry.k'
+                            } }
+                          ] },
+                          { $not: [{ $in: [
+                            '$$priceEntry.k',
+                            { $map: {
+                                input: { $filter: {
+                                  input: { $objectToArray: { $ifNull: ['$$this.optionOutOfStock', {}] } },
+                                  as: 'stockEntry',
+                                  cond: { $in: ['$$stockEntry.v', [true, 1, 'true', '1']] }
+                                } },
+                                as: 'stockEntry', in: '$$stockEntry.k'
+                            } }
+                          ] }] }
                         ]
                       }
                     }

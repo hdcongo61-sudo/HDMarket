@@ -10,6 +10,7 @@ import {
   deleteOnboardingSequence,
   duplicateOnboardingSequence,
   getOnboardingSequence,
+  getRecommendedOnboardingSequence,
   getOnboardingSequenceAnalytics,
   listOnboardingSequences,
   updateOnboardingSequence
@@ -21,6 +22,7 @@ router.use(protect, requirePermission(PERMISSIONS.MANAGE_ONBOARDING));
 
 router.get('/', listOnboardingSequences);
 router.post('/', createOnboardingSequence);
+router.get('/recommended', getRecommendedOnboardingSequence);
 router.get('/:id', validate(schemas.idParam, 'params'), getOnboardingSequence);
 router.patch('/:id', validate(schemas.idParam, 'params'), updateOnboardingSequence);
 router.delete('/:id', validate(schemas.idParam, 'params'), deleteOnboardingSequence);

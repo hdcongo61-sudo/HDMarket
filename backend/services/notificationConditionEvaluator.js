@@ -17,7 +17,7 @@ import User from '../models/userModel.js';
 // OnboardingSequence step builder (see models/onboardingSequenceModel.js
 // ONBOARDING_STEP_CONDITIONS, which must be kept in sync).
 const CONDITION_REGISTRY = {
-  hasPlacedOrder: async (userId) => Order.exists({ customer: userId, isDraft: { $ne: true } }).then(Boolean),
+  hasPlacedOrder: async (userId) => Order.exists({ customer: userId, isDraft: { $ne: true }, status: { $ne: 'cancelled' } }).then(Boolean),
   hasPublishedProduct: async (userId) => Product.exists({ user: userId }).then(Boolean),
   hasCreatedShop: async (userId) => {
     const user = await User.findById(userId).select('accountType').lean();
@@ -45,10 +45,13 @@ export const CONDITION_KEYS = Object.freeze(Object.keys(CONDITION_REGISTRY));
  * conditions (i.e. they don't need the tutorial anymore). An empty/unknown
  * conditions list means "always deliver".
  */
-export const shouldSkipStep = async (userId, conditions = []) => {
+export const shouldSkipStep = async (userId, conditions = [], { strict = false } = {}) => {
   const keys = (Array.isArray(conditions) ? conditions : []).filter((key) => CONDITION_REGISTRY[key]);
   if (!keys.length) return false;
-  const results = await Promise.all(keys.map((key) => CONDITION_REGISTRY[key](userId).catch(() => false)));
+  const results = await Promise.all(keys.map((key) => {
+    const result = CONDITION_REGISTRY[key](userId);
+    return strict ? result : result.catch(() => false);
+  }));
   return results.every(Boolean);
 };
 

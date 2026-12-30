@@ -36,7 +36,9 @@ const emptyStep = (order) => ({
   channels: { inApp: true, push: true, email: false, sms: false }
 });
 
-const emptyForm = () => ({ name: '', description: '', countryRules: [], roleRules: [], steps: [emptyStep(0)] });
+const ACCOUNT_TYPES = [{ value: 'person', label: 'Particuliers' }, { value: 'shop', label: 'Boutiques' }];
+const ACTION_TYPES = [['internal_route', 'Page de l’application'], ['product', 'Produit (slug ou ID)'], ['shop', 'Boutique (slug ou ID)'], ['category', 'Catégorie'], ['feature', 'Fonctionnalité'], ['external_url', 'Lien HTTPS']];
+const emptyForm = () => ({ name: '', description: '', countryRules: [], roleRules: [], accountTypeRules: [], steps: [emptyStep(0)] });
 
 export default function AdminOnboardingSequences() {
   const { showToast } = useToast();
@@ -52,6 +54,7 @@ export default function AdminOnboardingSequences() {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(emptyForm());
   const [saving, setSaving] = useState(false);
+  const [loadingTemplate, setLoadingTemplate] = useState(false);
 
   const [analyticsFor, setAnalyticsFor] = useState(null);
   const [analytics, setAnalytics] = useState(null);
@@ -75,6 +78,16 @@ export default function AdminOnboardingSequences() {
   }, []);
 
   const openCreate = () => { setEditingId(null); setForm(emptyForm()); setBuilderOpen(true); };
+  const openRecommended = async () => {
+    setLoadingTemplate(true);
+    try {
+      const { data } = await api.get('/admin/onboarding-sequences/recommended');
+      if (!data?.item?.steps?.length) throw new Error('Modèle indisponible');
+      setEditingId(null); setForm(data.item); setBuilderOpen(true);
+    } catch (error) {
+      showToast(getApiErrorMessage(error, 'Modèle indisponible.'), { variant: 'error' });
+    } finally { setLoadingTemplate(false); }
+  };
   const openEdit = (sequence) => {
     setEditingId(sequence._id);
     setForm({
@@ -82,6 +95,7 @@ export default function AdminOnboardingSequences() {
       description: sequence.description || '',
       countryRules: (sequence.countryRules || []).map((id) => String(id?._id || id)),
       roleRules: sequence.roleRules || [],
+      accountTypeRules: sequence.accountTypeRules || [],
       steps: (sequence.steps || []).map((step) => ({ ...step, featureFlagId: step.featureFlagId ? String(step.featureFlagId?._id || step.featureFlagId) : null }))
     });
     setBuilderOpen(true);
@@ -119,7 +133,7 @@ export default function AdminOnboardingSequences() {
       return { ...prev, [key]: list.includes(value) ? list.filter((item) => item !== value) : [...list, value] };
     });
 
-  const canSubmit = form.name.trim() && form.steps.every((step) => step.title.trim() && step.message.trim());
+  const canSubmit = form.name.trim() && form.steps.every(step => step.title.trim() && step.message.trim() && (!step.action?.enabled || (step.action?.label?.trim() && step.action?.target?.trim() && step.action?.type !== 'none')));
 
   const submitBuilder = async () => {
     setSaving(true);
@@ -198,6 +212,17 @@ export default function AdminOnboardingSequences() {
           </div>
         </header>
 
+        <section className="flex flex-col items-start gap-3 rounded-2xl border border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h2 className="font-bold text-slate-950">Parcours recommandé : première commande</h2>
+            <p className="mt-1 text-sm text-gray-600">Guide, boutiques vérifiées, exclusivités et première commande. Quatre conseils internes maximum, arrêt des conseils d'achat si une commande existe. Le rappel de panier reste géré séparément par les préférences du client.</p>
+            <p className="mt-1 text-xs text-gray-500">Créez un brouillon modifiable. Rien ne sera envoyé ni remplacé avant votre activation explicite.</p>
+          </div>
+          <button type="button" onClick={openRecommended} disabled={loadingTemplate} className="min-h-11 shrink-0 rounded-xl border border-gray-200 bg-white px-4 text-sm font-bold text-[#a34000] disabled:opacity-50">
+            {loadingTemplate ? 'Chargement…' : 'Créer depuis le modèle'}
+          </button>
+        </section>
+
         {error ? <p className="rounded-2xl border border-red-100 bg-red-50 p-4 text-sm font-semibold text-red-700">{error}</p> : null}
 
         <section className="space-y-3">
@@ -226,7 +251,7 @@ export default function AdminOnboardingSequences() {
                     <button type="button" onClick={() => openEdit(sequence)} className="inline-flex min-h-10 items-center rounded-xl border border-gray-200 px-3.5 text-xs font-bold text-gray-700">Modifier</button>
                     <button
                       type="button"
-                      onClick={() => runAction(sequence._id, sequence.isActive ? 'deactivate' : 'activate')}
+                      onClick={() => runAction(sequence._id, sequence.isActive ? 'deactivate' : 'activate', sequence.isActive ? 'Suspendre cette séquence et ses inscriptions en cours ? Une future activation ne relancera pas les inscriptions suspendues.' : 'Activer pour les futures inscriptions éligibles ? La dernière activation est prioritaire pour les nouveaux comptes. Laissez les anciennes séquences actives pour que leurs inscrits terminent leur parcours. Aucun ancien compte n’est réinscrit ou relancé.')}
                       disabled={actioningId === sequence._id}
                       className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold disabled:opacity-50 ${sequence.isActive ? 'border border-orange-200 text-orange-700' : 'bg-[#0b6b4f] text-white'}`}
                     >
@@ -277,6 +302,11 @@ export default function AdminOnboardingSequences() {
                       </button>
                     );
                   })}
+                  {ACCOUNT_TYPES.map(option => (
+                    <button key={option.value} type="button" onClick={() => toggleListValue('accountTypeRules', option.value)} aria-pressed={(form.accountTypeRules || []).includes(option.value)} className={`rounded-full px-3 py-1.5 text-xs font-bold ${(form.accountTypeRules || []).includes(option.value) ? 'bg-black text-white' : 'border border-gray-200 text-gray-600'}`}>
+                      {option.label}
+                    </button>
+                  ))}
                   {ROLE_OPTIONS.map((option) => {
                     const active = form.roleRules.includes(option.value);
                     return (
@@ -317,6 +347,22 @@ export default function AdminOnboardingSequences() {
                       </div>
                       <textarea value={step.message} onChange={(e) => updateStep(index, { message: e.target.value })} placeholder="Message" rows={2} className="ui-input rounded-xl px-3 py-2.5 sm:col-span-2" />
                     </div>
+                    <div className="mt-3 rounded-xl border border-gray-200 bg-white p-3">
+                      <label className="flex min-h-10 items-center gap-2 text-sm font-bold">
+                        <input type="checkbox" checked={Boolean(step.action?.enabled)} onChange={e => updateStep(index, { action: { ...step.action, enabled: e.target.checked, type: step.action?.type === 'none' || !step.action?.type ? 'internal_route' : step.action.type } })} /> Ajouter un bouton d’action
+                      </label>
+                      {step.action?.enabled && <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        <label className="text-xs text-gray-600">Libellé <input value={step.action.label || ''} onChange={e => updateStep(index, { action: { ...step.action, label: e.target.value } })} placeholder="Ex. Voir le guide" className="ui-input mt-1 min-h-11 w-full rounded-xl px-3" maxLength={60} /></label>
+                        <label className="text-xs text-gray-600">Type <select value={step.action.type} onChange={e => updateStep(index, { action: { ...step.action, type: e.target.value } })} className="ui-input mt-1 min-h-11 w-full rounded-xl px-3">{ACTION_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+                        <label className="text-xs text-gray-600 sm:col-span-2">Destination <input value={step.action.target || ''} onChange={e => updateStep(index, { action: { ...step.action, target: e.target.value } })} placeholder="/guide" className="ui-input mt-1 min-h-11 w-full rounded-xl px-3" maxLength={500} /></label>
+                      </div>}
+                      <div className="mt-2 flex flex-wrap gap-4 text-xs font-semibold text-gray-600">
+                        {[['inApp', 'Dans l’application'], ['push', 'Push']].map(([key, label]) => (
+                          <label key={key} className="inline-flex min-h-10 items-center gap-2"><input type="checkbox" checked={step.channels?.[key] !== false} onChange={e => updateStep(index, { channels: { ...step.channels, [key]: e.target.checked } })} />{label}</label>
+                        ))}
+                      </div>
+                      <p className="text-xs text-gray-500">Aucun e-mail ou SMS n’est envoyé par ces séquences.</p>
+                    </div>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {CONDITION_OPTIONS.map((option) => {
                         const active = step.conditions.includes(option.value);
@@ -327,6 +373,7 @@ export default function AdminOnboardingSequences() {
                         );
                       })}
                     </div>
+                    {step.conditions?.length > 1 ? <p className="mt-1 text-xs text-gray-500">Étape ignorée si toutes les conditions choisies sont déjà satisfaites.</p> : null}
                     {featureFlags.length ? (
                       <select
                         value={step.featureFlagId || ''}
@@ -356,7 +403,7 @@ export default function AdminOnboardingSequences() {
 
       {analyticsFor ? (
         <div className="fixed inset-0 z-[190] grid place-items-center bg-black/50 p-5" onMouseDown={(e) => e.target === e.currentTarget && setAnalyticsFor(null)}>
-          <section className="w-full max-w-md rounded-[26px] bg-white p-6 shadow-2xl">
+          <section className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[26px] bg-white p-4 shadow-2xl sm:p-6">
             <div className="flex items-center justify-between">
               <h2 className="text-xl font-black text-slate-950">Analytics</h2>
               <button type="button" onClick={() => setAnalyticsFor(null)} className="grid h-9 w-9 place-items-center rounded-full bg-gray-100"><XMarkIcon className="h-4 w-4" /></button>
@@ -367,13 +414,19 @@ export default function AdminOnboardingSequences() {
               <div className="mt-4 space-y-3">
                 <div className="grid grid-cols-2 gap-3">
                   <div className="rounded-2xl bg-gray-50 p-4 text-center"><p className="text-2xl font-black">{analytics.totalEnrolled || 0}</p><p className="text-xs font-bold text-gray-500">Inscrits</p></div>
-                  <div className="rounded-2xl bg-gray-50 p-4 text-center"><p className="text-2xl font-black">{analytics.sequenceCompletionRate || 0}%</p><p className="text-xs font-bold text-gray-500">Séquence terminée</p></div>
+                  <div className="rounded-2xl bg-gray-50 p-4 text-center"><p className="text-2xl font-black">{analytics.sequenceCompletionRate || 0}%</p><p className="text-xs font-bold text-gray-500">Parcours traité (étapes envoyées ou ignorées)</p></div>
                 </div>
+                <div className="rounded-xl border border-gray-200 p-3">
+                  <p className="text-lg font-bold">{analytics.completedPurchasers || 0}</p>
+                  <p className="text-xs text-gray-600">Inscrits ayant une commande terminée et entièrement payée après leur inscription au parcours. Ce n’est pas une attribution publicitaire.</p>
+                </div>
+                <p className="text-xs text-gray-500">Ouvertures explicites et clics uniques sur les notifications, et clics sur le parcours d’accueil séparément. « Tout marquer comme lu » n’est pas une ouverture. Les anciennes lectures et les clics push non mesurés ne sont pas comptés comme des ouvertures.</p>
                 <div className="space-y-2">
                   {(analytics.steps || []).map((step) => (
                     <div key={step.stepOrder} className="rounded-xl border border-gray-100 p-3 text-xs">
                       <p className="font-black text-gray-700">Étape {step.stepOrder + 1}</p>
-                      <p className="mt-1 text-gray-500">Délivrées: {step.delivered} · Ignorées: {step.skipped} · Ouverture: {step.openRate}% · Clic: {step.clickThroughRate}%</p>
+                      <p className="mt-1 text-gray-500">Délivrées: {step.delivered} · Ignorées: {step.skipped} · Ouvertures: {step.opened} ({step.openRate}%) · Clics: {step.clicked} ({step.clickThroughRate}%)</p>
+                      <p className="mt-1 text-gray-500">Parcours d’accueil : {step.checklistClicked || 0} inscrit(s) ayant cliqué</p>
                     </div>
                   ))}
                 </div>

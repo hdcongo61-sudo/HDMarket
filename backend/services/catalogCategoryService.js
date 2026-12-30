@@ -81,6 +81,70 @@ export function resolveCatalogCategoryFilter(nodes, requested) {
   return storedCategoryFilter(include, node.slug);
 }
 
+// Resolve a narrow discovery group first, with a broad fallback limited to
+// the source product's own catalog group. Older Maison listings use the same
+// title collections as the public category pages (no migration or guessing IDs).
+export function resolveRelatedCatalogFilters(nodes, product = {}) {
+  const byId = id => id && nodes.find(n => key(n._id) === key(id));
+  const byLabel = value => value && nodes.find(n => fold(n.slug) === fold(value) || fold(n.name) === fold(value));
+  const storedNode = byLabel(product.category);
+  const legacyNode = byLabel(product.legacySubcategoryName);
+  const subcategory = byId(product.subcategoryId) ||
+    (storedNode && !['meubles', 'decoration'].includes(storedNode.slug) ? storedNode : null) ||
+    (legacyNode && !isRoot(legacyNode) ? legacyNode : null) || storedNode;
+  const parent = byId(product.categoryId) || (subcategory && byId(subcategory.parentId));
+  const slug = fold(subcategory?.slug || product.category || product.legacySubcategoryName || parent?.slug);
+  const isHomeFamily = !subcategory || key(subcategory.parentId) === key(home(nodes)?._id);
+  const collection = isHomeFamily ? HOME_COLLECTION_BY_SLUG.get(slug) : null;
+  const generic = collection?.parent || (isHomeFamily && ['meubles', 'decoration'].includes(slug) ? slug : null);
+  const broadValue = generic || slug || parent?.slug;
+  const broad = broadValue ? resolveCatalogCategoryFilter(nodes, broadValue) : null;
+
+  if (collection) {
+    const configured = resolveCatalogCategoryFilter(nodes, collection.slug);
+    const fallback = broad && !homeChild(nodes, generic)
+      ? { $and: [broad, { title: { $in: collectionRegex.get(collection.slug) } }] } : null;
+    return { primary: fallback ? { $or: [configured, fallback] } : configured, broad, label: collection.slug };
+  }
+  if (generic) {
+    // Only the first meaningful product noun should determine a legacy
+    // collection. E.g. "Coiffeuse avec vitrine" is a coiffeuse, not a vitrine.
+    const titleGroup = title => HOME_BROWSE_COLLECTIONS
+      .filter(item => item.parent === generic &&
+        (!findSlug(nodes, item.slug) || key(findSlug(nodes, item.slug).parentId) === key(home(nodes)?._id)))
+      .flatMap(item => (collectionRegex.get(item.slug) || []).map(regex => {
+        const match = regex.exec(key(title));
+        return match ? { item, index: match.index, length: match[0].length } : null;
+      }).filter(Boolean))
+      .sort((a, b) => a.index - b.index || b.length - a.length)[0]?.item;
+    const precise = titleGroup(product.legacySubcategoryName) || titleGroup(product.title);
+    if (precise) {
+      const configured = resolveCatalogCategoryFilter(nodes, precise.slug);
+      // The collection names are fixed; for older installations lacking a
+      // category tree, use only the old category and exact title terms.
+      const primary = homeChild(nodes, generic)
+        ? configured
+        : { $or: [configured, { $and: [broad, { title: { $in: collectionRegex.get(precise.slug) } }] }] };
+      return { primary, broad, label: precise.slug };
+    }
+    return { primary: null, broad, label: generic };
+  }
+  // A concrete non-root subcategory is still relevant when a title is generic.
+  if (subcategory && !isRoot(subcategory)) {
+    return { primary: resolveCatalogCategoryFilter(nodes, subcategory.slug), broad, label: subcategory.slug };
+  }
+  // Old non-Maison schemas may have only a raw subcategory string or ID.
+  if (product.subcategoryId && !subcategory) {
+    return { primary: { subcategoryId: product.subcategoryId }, broad, label: null };
+  }
+  const oldSubcategory = fold(product.legacySubcategoryName);
+  if (oldSubcategory && oldSubcategory !== slug && broad) {
+    const legacyMatch = exactRegex(product.legacySubcategoryName);
+    if (legacyMatch) return { primary: { $and: [broad, { $or: [{ legacySubcategoryName: legacyMatch }, { category: legacyMatch }] }] }, broad, label: null };
+  }
+  return { primary: null, broad, label: broadValue || null };
+}
+
 export async function loadCatalogCategoryNodes(countryCode) {
   const filter = { isActive: true, isDeleted: false };
   if (countryCode) filter.$or = [{ country: '' }, { country: key(countryCode).toUpperCase() }];

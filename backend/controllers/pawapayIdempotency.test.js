@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPawaPayCheckout } from './pawapayController.js';
-import { getPawaPayRequestIdentity } from '../utils/pawapayIdempotency.js';
+import { getPawaPayRequestIdentity, matchesPawaPayRequestFingerprint } from '../utils/pawapayIdempotency.js';
+import crypto from 'node:crypto';
 import PawaPayCheckout from '../models/pawapayCheckoutModel.js';
 import * as provider from '../services/pawapayService.js';
 import * as payments from '../services/paymentService.js';
@@ -30,6 +31,22 @@ describe('durable PawaPay checkout recovery', () => {
     expect(getPawaPayRequestIdentity({ ...req, user: { _id: 'other' } }).checkoutId).not.toBe(first.checkoutId);
     expect(getPawaPayRequestIdentity({ ...req, body: { ...req.body, amount: 13000 } })).toMatchObject({ checkoutId: first.checkoutId });
     expect(getPawaPayRequestIdentity({ ...req, body: { ...req.body, amount: 13000 } }).requestFingerprint).not.toBe(first.requestFingerprint);
+  });
+  it('never creates a second payment because optional campaign attribution changed or was withdrawn', () => {
+    const req = request();
+    req.body.actionContext = { kind: 'ORDER_CHECKOUT', items: [{ productId: 'test', quantity: 1 }],
+      acquisition: { marketing: { source: 'facebook', evidence: 'utm', campaign: 'lancement_hdmarket', medium: 'paid_social' } } };
+    const identity = getPawaPayRequestIdentity(req);
+    const changed = { ...req, body: { ...req.body, actionContext: { ...req.body.actionContext, acquisition: undefined } } };
+    expect(getPawaPayRequestIdentity(changed)).toEqual(identity);
+    const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
+    const old = { requestFingerprint: crypto.createHash('sha256').update(JSON.stringify(canonical(req.body))).digest('hex'),
+      actionContext: req.body.actionContext };
+    expect(matchesPawaPayRequestFingerprint(old, identity, req.body)).toBe(true);
+    expect(matchesPawaPayRequestFingerprint(old, identity, changed.body)).toBe(true);
+    const different = { ...changed, body: { ...changed.body, amount: 12001 } };
+    expect(matchesPawaPayRequestFingerprint(old, getPawaPayRequestIdentity(different), different.body)).toBe(false);
   });
   it('resumes a persisted checkout after the in-memory response cache has gone', async () => {
     const req = request();

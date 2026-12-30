@@ -44,6 +44,7 @@ import OrderChat from "../components/OrderChat";
 import BundleDeal from "../components/BundleDeal";
 import ProductSections, { jumpToProductSection } from "../components/ProductSections";
 import ProductCard from "../components/ProductCard";
+import CatalogPrice from "../components/CatalogPrice";
 import GroupBuySection from "../components/GroupBuySection";
 import { useAppSettings } from "../context/AppSettingsContext";
 import ReportModal from "../components/ReportModal";
@@ -141,6 +142,9 @@ function ProductDetailsContent({ previewKey }) {
   currentSlugRef.current = slug;
   const [relatedProducts, setRelatedProducts] = useState([]);
   const [relatedLoading, setRelatedLoading] = useState(false);
+  const relatedCategory = relatedProducts[0]?.recommendationCategory;
+  const broadRecommendations = relatedProducts[0]?.recommendationMatch === 'category';
+
   const [shopGalleryProducts, setShopGalleryProducts] = useState([]);
   const [bundleData, setBundleData] = useState(null);
   const [isFollowingShop, setIsFollowingShop] = useState(false);
@@ -708,7 +712,7 @@ function ProductDetailsContent({ previewKey }) {
           const generation = ++secondaryGeneration;
           const stillCurrent = () => active && secondaryGeneration === generation;
           setCommentsLoading(true);
-          setRelatedLoading(Boolean(data.category));
+          setRelatedLoading(Boolean(data.category || data.categoryId || data.subcategoryId));
           secondaryTimer = setTimeout(() => {
             if (!stillCurrent()) return;
             const optionalRequest = { signal: controller.signal, silentGlobalError: true, skipDedupe: true, keepOnNavigation: true };
@@ -720,17 +724,16 @@ function ProductDetailsContent({ previewKey }) {
               .then(({ data: bd }) => { if (stillCurrent()) setBundleData(bd); })
               .catch(() => { if (stillCurrent()) setBundleData(null); });
 
-            if (data.category) {
+            if (data.category || data.categoryId || data.subcategoryId) {
               const relatedLimit = rapid3GActive ? 2 : 4;
               void api.get(`/tags/products/${pid}/related`, { ...optionalRequest, params: { limit: relatedLimit } })
                 .then(({ data: items }) => {
-                  if (!stillCurrent()) return [];
-                  if (Array.isArray(items) && items.length) return items;
-                  return api.get('/products/public', { ...optionalRequest, params: { category: data.category, limit: relatedLimit + 1 } })
-                    .then(response => response.data?.items || []);
-                }).then(items => {
                   if (!stillCurrent()) return;
-                  setRelatedProducts(items.filter(item => item && item._id !== pid && item.slug !== data.slug).slice(0, relatedLimit));
+                  // The server owns suggestions, including the category fallback.
+                  // An empty response means no relevant eligible products, not
+                  // permission to fetch a broad unrelated catalog shelf.
+                  const list = Array.isArray(items) ? items : [];
+                  setRelatedProducts(list.filter(item => item && String(item._id) !== String(pid) && (!data.slug || item.slug !== data.slug)).slice(0, relatedLimit));
                 }).catch(() => { if (stillCurrent()) setRelatedProducts([]); })
                 .finally(() => { if (stillCurrent()) setRelatedLoading(false); });
             }
@@ -1801,16 +1804,12 @@ function ProductDetailsContent({ previewKey }) {
   const pickupAvailable = product?.pickupAvailable !== false;
   const { fee: normalizedDeliveryFee, free: freeDeliveryAvailable } = getProductDeliveryFee(product);
   const deliveryPrimaryLabel = pickupOnly
-    ? 'Retrait boutique uniquement'
-    : freeDeliveryAvailable
-      ? 'Livraison gratuite'
-      : deliveryAvailable
-        ? 'Livraison disponible'
-        : pickupAvailable
-          ? 'Retrait en boutique'
-          : 'Livraison indisponible';
+    ? 'Retrait en boutique uniquement'
+    : deliveryAvailable
+      ? `${freeDeliveryAvailable ? 'Livraison gratuite' : 'Livraison disponible'}${pickupAvailable ? ' ou retrait en boutique' : ''}`
+      : 'Mode de réception à confirmer';
   const deliverySecondaryLabel = pickupOnly
-    ? 'Ce produit se retire directement en boutique.'
+    ? 'Confirmez avec le vendeur le lieu et le créneau de retrait.'
     : freeDeliveryAvailable
       ? 'Aucun frais de livraison pour ce produit.'
       : deliveryAvailable && normalizedDeliveryFee > 0
@@ -1879,13 +1878,13 @@ function ProductDetailsContent({ previewKey }) {
   const deliveryEtaLabel =
     String(product?.estimatedDeliveryTime || product?.deliveryEstimate || '').trim() ||
     (pickupOnly
-      ? 'Retrait immédiat en boutique'
+      ? 'Créneau de retrait à confirmer avec le vendeur'
       : deliveryAvailable
-        ? 'Délais confirmés par le vendeur'
+        ? 'Délai de livraison à confirmer avec le vendeur'
         : 'Non disponible');
   const returnPolicyLabel =
     String(product?.returnPolicy || product?.returnPolicyText || '').trim() ||
-    'Retours et échanges selon la politique du vendeur.';
+    'Conditions de retour non précisées par le vendeur. Vérifiez-les avant de commander.';
   const warrantyPeriodUnitLabel =
     product?.warrantyPeriodUnit === 'days'
       ? Number(product?.warrantyPeriodValue) > 1
@@ -1896,9 +1895,9 @@ function ProductDetailsContent({ previewKey }) {
           ? 'ans'
           : 'an'
         : 'mois';
-  const warrantyLabel = product?.warrantyEnabled
-    ? `${Number(product?.warrantyPeriodValue || 0)} ${warrantyPeriodUnitLabel} après achat`
-    : String(product?.warranty || product?.warrantyInfo || '').trim() || 'Aucune garantie confirmée.';
+  const warrantyLabel = product?.warrantyEnabled && Number(product?.warrantyPeriodValue) > 0
+    ? `${Number(product.warrantyPeriodValue)} ${warrantyPeriodUnitLabel} après achat`
+    : String(product?.warranty || product?.warrantyInfo || '').trim() || 'Garantie commerciale non renseignée.';
   const sellerResponseRateRaw = Number(product?.user?.responseRate ?? product?.user?.replyRate ?? Number.NaN);
   const sellerResponseRateLabel = Number.isFinite(sellerResponseRateRaw)
     ? `${Math.max(0, Math.min(100, Math.round(sellerResponseRateRaw)))}%`
@@ -2738,7 +2737,7 @@ function ProductDetailsContent({ previewKey }) {
           <div className="min-w-0 rounded-xl border border-[#eee8e0] bg-[#fffaf5] px-2.5 py-2.5">
             <ShieldCheckIcon className="mb-1 h-4 w-4 text-[#e85d00]" />
             <p className="truncate text-[#231f1b]">Paiement sécurisé</p>
-            {product.warrantyEnabled ? <p className="mt-0.5 truncate text-[10px] font-semibold text-[#8a8378]">Garantie incluse</p> : null}
+            {product.warrantyEnabled && Number(product.warrantyPeriodValue) > 0 ? <p className="mt-0.5 truncate text-[10px] font-semibold text-[#8a8378]">Garantie incluse</p> : null}
           </div>
           <div className="min-w-0 rounded-xl border border-[#eee8e0] bg-[#fffaf5] px-2.5 py-2.5">
             <TruckIcon className="mb-1 h-4 w-4 text-[#e85d00]" />
@@ -3015,7 +3014,7 @@ function ProductDetailsContent({ previewKey }) {
               </div>
               <div className="flex items-start gap-2 text-xs text-gray-600">
                 <ShieldCheckIcon className="mt-0.5 flex-shrink-0 text-gray-400 h-[13px] w-[13px]" />
-                <span>Retour: {returnPolicyLabel} · Garantie: {warrantyLabel}</span>
+                <span>Retour: {returnPolicyLabel} · Garantie: {warrantyLabel} <Link className="font-semibold underline" to="/retours-remboursements">Droits et règles de retour</Link></span>
               </div>
             </div>
             {product.confirmationNumber && (
@@ -3146,7 +3145,7 @@ function ProductDetailsContent({ previewKey }) {
                             {String(comment.user?.name || 'U').charAt(0).toUpperCase()}
                           </div>
                         )}
-                        <span className="text-xs font-semibold text-gray-800">{comment.user?.name || 'Utilisateur'}</span>
+                        <div className="min-w-0 flex flex-wrap items-center gap-1"><span className="text-xs font-semibold text-gray-800">{comment.user?.name || 'Utilisateur'}</span><VerifiedPurchaseBadge verified={comment.verifiedPurchase} /></div>
                       </div>
                       <span className="text-[11px] text-gray-400">{new Date(comment.createdAt).toLocaleDateString('fr-FR')}</span>
                     </div>
@@ -3203,7 +3202,7 @@ function ProductDetailsContent({ previewKey }) {
         <section className="bg-white pt-3.5 pb-4">
           <div className="flex items-center justify-between px-4 mb-3">
             <h3 className="text-[17px] font-black text-gray-900">Recommandé pour vous</h3>
-            <Link to={`/products?category=${product.category}`} className="text-xs font-semibold text-[#FF5000]">Voir tout</Link>
+            <Link to={`/products?category=${encodeURIComponent(relatedCategory || product.category || '')}`} className="text-xs font-semibold text-[#FF5000]">Voir tout</Link>
           </div>
           <div className="flex gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {relatedLoading && relatedProducts.length === 0
@@ -3224,7 +3223,7 @@ function ProductDetailsContent({ previewKey }) {
                     </div>
                     <div className="p-2">
                       <p className="text-[11px] font-semibold text-gray-800 line-clamp-2 mb-1">{rp.title}</p>
-                      <p className="text-xs font-black text-neutral-950">{formatPriceWithStoredSettings(rp.price)}</p>
+                      <p className="text-xs font-black text-neutral-950"><CatalogPrice product={rp} /></p>
                     </div>
                   </Link>
                 ))
@@ -4367,7 +4366,7 @@ className="text-white drop-shadow-md h-5 w-5"
                     <div className="space-y-2">
                       <div className="flex items-start gap-2 text-sm text-gray-700">
                         <ShieldCheckIcon className="w-4 h-4 mt-0.5 text-neutral-600 flex-shrink-0" />
-                        <span><span className="font-semibold text-gray-900">Retour:</span> {returnPolicyLabel}</span>
+                        <span><span className="font-semibold text-gray-900">Retour:</span> {returnPolicyLabel} <Link className="font-semibold underline" to="/retours-remboursements">Droits et règles de retour</Link></span>
                       </div>
                       <div className="flex items-start gap-2 text-sm text-gray-700">
                         <CheckIcon className="w-4 h-4 mt-0.5 text-neutral-600 flex-shrink-0" />
@@ -4638,11 +4637,11 @@ className={`h-7 w-7 ${star <= userRating
           <section className="mt-8 rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 shadow-md">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h3 className="text-lg font-black text-gray-900">Produits similaires</h3>
+                <h3 className="text-lg font-black text-gray-900">{broadRecommendations ? 'À découvrir aussi' : 'Produits similaires'}</h3>
                 <p className="text-xs text-gray-600">Découvrez d'autres produits</p>
               </div>
               <Link
-                to={`/products?category=${product.category}`}
+                to={`/products?category=${encodeURIComponent(relatedCategory || product.category || '')}`}
                 className="text-xs font-bold text-neutral-800 hover:text-neutral-700"
               >
                 Voir tout →
@@ -4682,7 +4681,7 @@ className={`h-7 w-7 ${star <= userRating
                       {relatedProduct.title}
                     </p>
                     <p className="text-sm font-black text-neutral-800">
-                      {formatPriceWithStoredSettings(relatedProduct.price)}
+                      <CatalogPrice product={relatedProduct} />
                     </p>
                   </div>
                 </Link>
@@ -4746,9 +4745,10 @@ className={`h-7 w-7 ${star <= userRating
                             {String(comment.user?.name || 'U').charAt(0).toUpperCase()}
                           </div>
                         )}
-                        <span className="font-semibold text-gray-800">
-                          {comment.user?.name || 'Utilisateur'}
-                        </span>
+                        <div className="min-w-0 flex flex-wrap items-center gap-1">
+                          <span className="font-semibold text-gray-800">{comment.user?.name || 'Utilisateur'}</span>
+                          <VerifiedPurchaseBadge verified={comment.verifiedPurchase} />
+                        </div>
                       </div>
                       <span>{new Date(comment.createdAt).toLocaleDateString('fr-FR')}</span>
                     </div>
@@ -4767,11 +4767,11 @@ className={`h-7 w-7 ${star <= userRating
           <section className="mt-16 sm:mt-20">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
               <div>
-                <h2 className="text-2xl sm:text-3xl font-black text-gray-900 mb-2">Produits similaires</h2>
-                <p className="text-gray-600 text-sm">Découvrez d'autres produits de la même catégorie</p>
+                <h2 className="text-2xl sm:text-3xl font-black text-gray-900 mb-2">{broadRecommendations ? 'À découvrir aussi' : 'Produits similaires'}</h2>
+                <p className="text-gray-600 text-sm">{broadRecommendations ? 'Dans la même famille de produits' : 'Découvrez des articles proches de celui-ci'}</p>
               </div>
               <Link
-                to={`/products?category=${product.category}`}
+                to={`/products?category=${encodeURIComponent(relatedCategory || product.category || '')}`}
                 className="inline-flex items-center gap-2 px-4 py-2.5 bg-neutral-900 text-white font-bold rounded-xl hover:bg-neutral-800 transition-all shadow-md hover:shadow-sm text-sm"
               >
                 Voir tout <ChevronRightIcon className="h-[18px] w-[18px]" />
@@ -4812,7 +4812,7 @@ className={`h-7 w-7 ${star <= userRating
                       {relatedProduct.title}
                     </h3>
                     <p className="text-lg font-black text-neutral-800">
-                      {formatPriceWithStoredSettings(relatedProduct.price)}
+                      <CatalogPrice product={relatedProduct} />
                     </p>
                   </div>
                 </Link>
@@ -5346,9 +5346,10 @@ function CommentThread({
               </div>
             )}
             <div>
-              <span className="font-black text-gray-900 text-base">
-                {comment.user?.name || 'Utilisateur'}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-black text-gray-900 text-base">{comment.user?.name || 'Utilisateur'}</span>
+                <VerifiedPurchaseBadge verified={comment.verifiedPurchase} />
+              </div>
               <div className="text-xs text-gray-600 font-medium mt-0.5">
                 {new Date(comment.createdAt).toLocaleDateString('fr-FR')}
               </div>
@@ -5511,6 +5512,10 @@ function CommentThread({
 }
 
 // COMPOSANT PRODUITS SIMILAIRES ENHANCED
+function VerifiedPurchaseBadge({ verified }) {
+  return verified === true ? <span className="inline-flex max-w-full items-center rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">Achat vérifié</span> : null;
+}
+
 function RelatedProducts({ relatedProducts, product }) {
   const externalLinkProps = useDesktopExternalLink();
   return (
@@ -5518,7 +5523,7 @@ function RelatedProducts({ relatedProducts, product }) {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
         <div>
           <h2 className="text-2xl sm:text-3xl font-black text-gray-900 mb-2">Produits similaires</h2>
-          <p className="text-gray-600 text-sm">Découvrez d'autres produits de la même catégorie</p>
+          <p className="text-gray-600 text-sm">Découvrez des articles proches de celui-ci</p>
         </div>
         <Link
           to={`/products?category=${product.category}`}
@@ -5549,7 +5554,7 @@ function RelatedProducts({ relatedProducts, product }) {
                 {relatedProduct.title}
               </h3>
               <p className="text-lg font-black text-neutral-800">
-                {formatPriceWithStoredSettings(relatedProduct.price)}
+                <CatalogPrice product={relatedProduct} />
               </p>
             </div>
           </Link>

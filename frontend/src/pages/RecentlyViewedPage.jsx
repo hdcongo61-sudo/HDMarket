@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowLeftIcon, ClockIcon, TrashIcon } from '@heroicons/react/24/outline';
 import GlassHeader from '../components/categories/GlassHeader';
 import useRecentlyViewed from '../hooks/useRecentlyViewed';
-import { formatPriceWithStoredSettings } from '../utils/priceFormatter';
+import CatalogPrice from '../components/CatalogPrice';
 import { buildProductPath } from '../utils/links';
 
 export default function RecentlyViewedPage() {
@@ -53,8 +53,8 @@ export default function RecentlyViewedPage() {
                   <p className="line-clamp-2 min-h-[36px] text-xs font-semibold leading-4 text-neutral-900 dark:text-neutral-100">
                     {item.title}
                   </p>
-                  <p className="mt-1.5 text-sm font-black text-[#e85d00]">
-                    {formatPriceWithStoredSettings(item.price)}
+                  <p className="mt-1.5 text-sm font-black text-[#e85d00]" title="Dernier prix consulté, à vérifier dans l’annonce">
+                    {item.catalogPricing ? <CatalogPrice product={item} pricing={item.catalogPricing} showOriginal={false} /> : <span>Voir le prix</span>}
                   </p>
                 </div>
               </Link>

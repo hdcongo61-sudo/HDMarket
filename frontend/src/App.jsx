@@ -1,5 +1,6 @@
 import NotificationProvider from './context/NotificationProvider';
 import ProductMonitoring from './components/ProductMonitoring';
+import CampaignAttribution from './components/CampaignAttribution';
 import React, { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, matchPath, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { abortPendingRequests } from './services/api';
@@ -589,6 +590,7 @@ function AppContent() {
       </Suspense>
       <AnalyticsTracker />
       <ProductMonitoring />
+      <CampaignAttribution />
       <PrivacyPreferencesBanner />
       <ScrollToTop />
       {routeHierarchy.showGlobalNav ? (

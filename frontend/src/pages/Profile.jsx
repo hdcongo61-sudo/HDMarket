@@ -1702,6 +1702,14 @@ export default function Profile() {
         };
       });
       queryClient.invalidateQueries({ queryKey: ['shop-profile'] });
+      // Seller home reuses this account-scoped catalog summary. Mark it stale
+      // after a successful saved profile change, without another profile fetch.
+      if (data.accountType === 'shop' && (data._id || data.id)) queryClient.invalidateQueries({
+        queryKey: ['seller-resource'],
+        predicate: query => String(query.queryKey[1] || '').startsWith(`${data._id || data.id}:`) &&
+          query.queryKey[2] === `/shops/${encodeURIComponent(data._id || data.id)}`,
+        refetchType: 'active'
+      });
       setFeedback('Profil mis à jour avec succès !');
       showToast('Profil mis à jour avec succès !', { variant: 'success' });
       setForm((prev) => ({
@@ -2222,7 +2230,7 @@ export default function Profile() {
 
               {/* Section boutique conditionnelle */}
               {!isStaff && form.accountType === 'shop' && (
-                <section className="rounded-2xl border border-amber-100 bg-amber-50/30 p-4 sm:p-5 space-y-6">
+                <section id="profile-shop-information" className="scroll-mt-24 rounded-2xl border border-amber-100 bg-amber-50/30 p-4 sm:p-5 space-y-6">
                   <div className="flex items-center space-x-3 flex-wrap gap-y-2">
                     <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700">
                       Section boutique
@@ -2587,7 +2595,7 @@ export default function Profile() {
                   </div>
 
                   {/* Logo boutique */}
-                  <div className="space-y-3">
+                  <div id="profile-shop-visuals" className="scroll-mt-24 space-y-3">
                     <label className="flex items-center space-x-2 text-sm font-medium text-gray-700">
                       <CameraIcon className="w-4 h-4 text-amber-500" />
                       <span>Logo de la boutique</span>

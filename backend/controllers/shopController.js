@@ -1,4 +1,5 @@
 import Order from '../models/orderModel.js';
+import { qualifyingReviewPurchaseFilter, reviewCompletionDateExpression } from '../utils/reviewPurchaseEligibility.js';
 import ProductVideo from '../models/productVideoModel.js';
 import { destroyCloudinaryAsset, getCloudinaryFolder, uploadToCloudinary } from '../utils/cloudinaryUploader.js';
 import { shopCatalogQuery } from '../utils/shopCatalog.js';
@@ -28,14 +29,14 @@ async function markVerifiedPurchases(reviews, shopId) {
   const verified = await Order.aggregate([
     { $match: {
       customer: { $in: customers }, 'items.snapshot.shopId': shopId,
-      status: { $in: fulfilledStatuses }, isDraft: { $ne: true }
+      ...qualifyingReviewPurchaseFilter()
     } },
-    { $group: { _id: '$customer', firstPurchase: { $min: { $ifNull: ['$deliveredAt', '$completedAt'] } } } }
+    { $group: { _id: '$customer', firstPurchase: { $min: reviewCompletionDateExpression } } }
   ]);
   const dates = new Map(verified.map(row => [String(row._id), row.firstPurchase]));
   for (const review of reviews) {
     const purchase = dates.get(String(review.user?._id));
-    review.verifiedPurchase = Boolean(purchase && purchase <= review.createdAt);
+    review.verifiedPurchase = Boolean(purchase && new Date(purchase) <= new Date(review.createdAt));
   }
 }
 
@@ -696,6 +697,7 @@ export const getMyShopReview = asyncHandler(async (req, res) => {
     return res.json(null);
   }
 
+  await markVerifiedPurchases([review], shop._id);
   res.json(formatShopReview(review));
 });
 
@@ -709,6 +711,12 @@ export const upsertShopReview = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: 'Vous ne pouvez pas évaluer votre propre boutique.' });
   }
 
+  // Order association is optional but never trusted just because the
+  // reviewer supplied an ID; verify its owner, seller and fulfilment.
+  if (req.body.orderId && !(mongoose.Types.ObjectId.isValid(req.body.orderId) &&
+      await Order.exists({ _id: req.body.orderId, customer: req.user.id, 'items.snapshot.shopId': shop._id, ...qualifyingReviewPurchaseFilter() }))) {
+    return res.status(403).json({ message: 'Cette commande ne correspond pas à un achat vérifié dans cette boutique.' });
+  }
   const payload = {
     rating: req.body.rating,
     comment: (req.body.comment || '').trim(),
@@ -774,7 +782,9 @@ export const upsertShopReview = asyncHandler(async (req, res) => {
     });
   }
 
-  res.status(isNew ? 201 : 200).json(formatShopReview(review.toObject()));
+  const formatted = review.toObject();
+  await markVerifiedPurchases([formatted], shop._id);
+  res.status(isNew ? 201 : 200).json(formatShopReview(formatted));
 });
 
 export const deleteShopReview = asyncHandler(async (req, res) => {

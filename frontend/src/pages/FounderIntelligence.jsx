@@ -1,4 +1,5 @@
 import FounderFinance from '../components/commerce-ai/FounderFinance';
+import MarketingAcquisitionCard from '../components/admin/MarketingAcquisitionCard';
 import { AiReportPanel } from '../components/commerce-ai/AiPanel';
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -214,6 +215,7 @@ export default function FounderIntelligence() {
         </section>
 
         <FounderFinance />
+        <MarketingAcquisitionCard data={data?.marketingAcquisition} loading={loading} />
         <AiReportPanel founder />
         <AppOfflineDiagnosticsCard title="Diagnostic local founder" className="overflow-hidden" />
 

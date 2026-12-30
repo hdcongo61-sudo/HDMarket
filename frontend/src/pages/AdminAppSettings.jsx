@@ -1490,6 +1490,7 @@ export default function AdminAppSettings() {
               </div>
             </div>
             <HomeUsageGuideSetting />
+            <HomeUsageGuideSetting kind="pwa" />
             {heroBannerError && <p className="text-sm text-red-600 mb-2">{heroBannerError}</p>}
             {heroBannerSuccess && <p className="text-sm text-emerald-600 mb-2">{heroBannerSuccess}</p>}
             <div className="flex flex-col items-center justify-center w-full border-2 border-dashed border-gray-300 rounded-xl bg-gray-50 p-6 cursor-pointer hover:bg-gray-100 transition-colors">

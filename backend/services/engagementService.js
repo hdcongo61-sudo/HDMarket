@@ -14,23 +14,14 @@
 import Cart from '../models/cartModel.js';
 import User from '../models/userModel.js';
 import Product from '../models/productModel.js';
-import Order from '../models/orderModel.js';
+import { runReviewReminderSweep } from './orderReviewReminderService.js';
 import { createNotification } from '../utils/notificationService.js';
 
 // ─── CONSTANTS ────────────────────────────────────────────────
 const PRICE_DROP_THRESHOLD_PCT = 10; // Notify if price drops ≥ 10%
 const BACK_IN_STOCK_LOOKBACK_DAYS = 30; // Only notify for products re-approved within 30 days
 const ABANDONED_CART_HOURS = 24; // Cart inactive for 24h+
-const REVIEW_REMINDER_DAYS = 3; // 3 days after delivery
 const MAX_NOTIFICATIONS_PER_RUN = 500; // Safety cap per sweep
-
-const REVIEW_ELIGIBLE_STATUSES = [
-  'delivery_proof_submitted',
-  'delivered',
-  'picked_up_confirmed',
-  'confirmed_by_client',
-  'completed'
-];
 
 // ─── HELPERS ──────────────────────────────────────────────────
 
@@ -368,69 +359,8 @@ export const sweepSellerNewProducts = async ({ limit = MAX_NOTIFICATIONS_PER_RUN
 // ─── 5. REVIEW REMINDERS ─────────────────────────────────────
 
 export const sweepReviewReminders = async ({ limit = MAX_NOTIFICATIONS_PER_RUN } = {}) => {
-  const reminderDate = new Date();
-  reminderDate.setDate(reminderDate.getDate() - REVIEW_REMINDER_DAYS);
-
-  // Find orders delivered ~3 days ago where no review was left
-  const eligibleOrders = await Order.find({
-    status: { $in: REVIEW_ELIGIBLE_STATUSES },
-    updatedAt: {
-      $gte: new Date(reminderDate.getTime() - 24 * 60 * 60 * 1000),
-      $lte: reminderDate
-    }
-  })
-    .select('_id customer seller items.snapshot.title items.product')
-    .lean()
-    .limit(Math.min(limit, 300));
-
-  if (!eligibleOrders.length) return { processed: 0, errors: 0, notificationsSent: 0, summary: 'no_eligible_orders' };
-
-  let notificationsSent = 0;
-  let processed = 0;
-  let errors = 0;
-
-  for (const order of eligibleOrders) {
-    if (notificationsSent >= limit) break;
-    processed += 1;
-
-    const buyerId = String(order.customer || '');
-    if (!buyerId) continue;
-
-    try {
-      const buyer = await User.findById(buyerId)
-        .select('_id notificationPreferences')
-        .lean();
-      if (!buyer || !userPrefers(buyer, 'review_reminder')) continue;
-
-      const productTitle =
-        order.items?.[0]?.snapshot?.title || order.items?.[0]?.product?.title || 'votre commande';
-      const productId = order.items?.[0]?.product;
-
-      await createNotification({
-        userId: buyerId,
-        actorId: buyerId,
-        productId: productId || null,
-        type: 'review_reminder',
-        allowSelf: true,
-        priority: 'NORMAL',
-        pushEnabled: true,
-        metadata: {
-          orderId: String(order._id),
-          productTitle,
-          deliveredDaysAgo: REVIEW_REMINDER_DAYS
-        },
-        entityType: 'order',
-        entityId: String(order._id),
-        deepLink: `/orders/${order._id}/review${productId ? `?productId=${encodeURIComponent(String(productId))}` : ''}`
-      });
-      notificationsSent += 1;
-    } catch (err) {
-      errors += 1;
-      console.error('[engagement] review-reminder error for order', order._id, err.message);
-    }
-  }
-
-  return { processed, errors, notificationsSent };
+  const result = await runReviewReminderSweep({ limit, source: 'engagement' });
+  return { processed: result.processed, errors: 0, notificationsSent: result.sent };
 };
 
 // ─── 6. WEEKLY DIGEST ────────────────────────────────────────

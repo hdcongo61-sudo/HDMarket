@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import SocialClick from '../../models/socialClickModel.js';
 import SocialInteraction from '../../models/socialInteractionModel.js';
 import SocialCampaign from '../../models/socialCampaignModel.js';
+import { normalizeMarketingAttribution } from '../../utils/marketingAttribution.js';
 
 const isValidId = (value) => Boolean(value) && mongoose.Types.ObjectId.isValid(String(value));
 
@@ -51,7 +52,7 @@ const resolveWhatsappChannel = async (interaction) => {
  * from the client (spec §9/§30). Returns the shape to assign directly to
  * `order.acquisition`; defaults to DIRECT when nothing valid is supplied.
  */
-export const resolveAttributionForOrder = async ({ socialClickId, socialInteractionId, socialCampaignId } = {}) => {
+export const resolveAttributionForOrder = async ({ socialClickId, socialInteractionId, socialCampaignId, marketing } = {}) => {
   const base = {
     channel: 'DIRECT',
     socialInteractionId: null,
@@ -100,5 +101,9 @@ export const resolveAttributionForOrder = async ({ socialClickId, socialInteract
     if (campaignExists) base.socialCampaignId = new mongoose.Types.ObjectId(String(socialCampaignId));
   }
 
+  // Keep reported marketing separate from verified smart-link/interaction attribution.
+  // An unsigned UTM or referrer must not turn DIRECT into a verified channel.
+  const reported = normalizeMarketingAttribution(marketing);
+  if (reported) base.marketing = reported;
   return base;
 };

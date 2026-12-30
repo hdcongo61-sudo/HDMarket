@@ -1,4 +1,5 @@
 const ALIASES = Object.freeze({
+  onboarding: ['promotional'],
   order_placed: ['order_created'],
   order_accepted: ['order_created'],
   order_rejected: ['order_cancelled'],

@@ -1,19 +1,24 @@
+import { Capacitor } from '@capacitor/core';
+
 let deferredPrompt = null;
 let started = false;
+let installedThisDocument = false;
+let requesting = false;
 const listeners = new Set();
 
-const notify = () => listeners.forEach((listener) => listener(Boolean(deferredPrompt)));
-
-const onBeforeInstallPrompt = (event) => {
+const notify = () => listeners.forEach(listener => listener(Boolean(deferredPrompt)));
+const onBeforeInstallPrompt = event => {
+  if (pwaInstallService.isInstalled()) return;
   event.preventDefault();
   deferredPrompt = event;
   notify();
 };
-
 const onInstalled = () => {
+  installedThisDocument = true;
   deferredPrompt = null;
   notify();
 };
+const displayModes = ['standalone', 'minimal-ui', 'window-controls-overlay'];
 
 const pwaInstallService = {
   start() {
@@ -21,31 +26,47 @@ const pwaInstallService = {
     started = true;
     window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt);
     window.addEventListener('appinstalled', onInstalled);
+    displayModes.forEach(mode => {
+      const query = window.matchMedia?.(`(display-mode: ${mode})`);
+      if (query?.addEventListener) query.addEventListener('change', notify);
+      else query?.addListener?.(notify);
+    });
+    window.addEventListener('focus', notify);
+    document.addEventListener('visibilitychange', notify);
   },
-
   canInstall() {
-    return Boolean(deferredPrompt);
+    return Boolean(deferredPrompt) && !requesting && !this.isInstalled();
   },
-
   isInstalled() {
     if (typeof window === 'undefined') return false;
-    return window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator?.standalone === true;
+    return installedThisDocument || Capacitor.isNativePlatform() ||
+      window.navigator?.standalone === true || displayModes.some(mode => window.matchMedia?.(`(display-mode: ${mode})`)?.matches);
   },
-
   subscribe(listener) {
+    this.start();
     listeners.add(listener);
+    listener(this.canInstall());
     return () => listeners.delete(listener);
   },
-
   async requestInstall() {
-    if (!deferredPrompt) return { outcome: 'unavailable' };
+    if (this.isInstalled()) return { outcome: 'installed' };
+    if (!this.canInstall()) return { outcome: 'unavailable' };
+    // The browser's event can only be prompted once, even after dismissal.
+    // Consume before awaiting; rapid taps can never open a second dialog.
     const prompt = deferredPrompt;
-    await prompt.prompt();
-    const choice = await prompt.userChoice;
-    if (choice?.outcome === 'accepted') deferredPrompt = null;
+    deferredPrompt = null;
+    requesting = true;
     notify();
-    return choice || { outcome: 'dismissed' };
+    try {
+      await prompt.prompt();
+      const choice = await prompt.userChoice;
+      return choice || { outcome: 'dismissed' };
+    } catch {
+      return { outcome: 'unavailable' };
+    } finally {
+      requesting = false;
+      notify();
+    }
   }
 };
-
 export default pwaInstallService;

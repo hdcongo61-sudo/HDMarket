@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowDownTrayIcon, ArrowPathIcon, ArrowTopRightOnSquareIcon, CheckCircleIcon, CheckIcon, ChevronRightIcon, DevicePhoneMobileIcon, EllipsisVerticalIcon, HomeIcon, ShareIcon, ShieldCheckIcon, ShoppingBagIcon } from '@heroicons/react/24/outline';
-import pwaInstallService from '../services/pwaInstallService';
+import usePwaInstall from '../hooks/usePwaInstall';
 
 import { detectMobilePlatform } from '../utils/mobilePlatform';
 export { detectMobilePlatform };
@@ -15,40 +15,43 @@ const IOS_STEPS = [
   { title: 'Ouvrez HDMarket dans Safari', text: 'Saisissez www.hdmarket.store dans Safari. Cette option n’est pas disponible depuis certains navigateurs intégrés.' },
   { title: 'Touchez le bouton Partager', text: 'Le bouton est représenté par un carré avec une flèche orientée vers le haut.' },
   { title: 'Choisissez « Sur l’écran d’accueil »', text: 'Faites défiler la feuille de partage si cette option n’apparaît pas immédiatement.' },
-  { title: 'Activez « Ouvrir comme app »', text: 'Cette option permet à HDMarket de s’ouvrir en plein écran, comme une application.' },
+  { title: 'Activez « Ouvrir comme app » si proposé', text: 'Selon votre version d’iOS, cette option permet à HDMarket de s’ouvrir comme une application.' },
   { title: 'Touchez « Ajouter »', text: 'L’icône HDMarket apparaît sur votre écran d’accueil comme une application.' }
 ];
 
 const ANDROID_STEPS = [
   { title: 'Ouvrez HDMarket dans Chrome', text: 'Accédez à www.hdmarket.store avec Google Chrome sur votre téléphone Android.' },
   { title: 'Ouvrez le menu Chrome', text: 'Touchez les trois points situés en haut à droite du navigateur.' },
-  { title: 'Choisissez « Ajouter à l’écran d’accueil »', text: 'Chrome affiche ensuite l’option permettant d’installer l’application web.' },
+  { title: 'Choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil »', text: 'Le libellé peut varier selon votre version de Chrome.' },
   { title: 'Confirmez avec « Installer »', text: 'HDMarket est ensuite disponible depuis votre écran d’accueil et votre liste d’applications.' }
 ];
 
 export default function MobileAppGuide() {
   const [searchParams] = useSearchParams();
-  const platform = useMemo(() => detectMobilePlatform(globalThis.navigator?.userAgent, globalThis.navigator?.maxTouchPoints), []);
+  const { platform, canInstall, installed, installing, install, socialBrowser } = usePwaInstall();
   const requestedPlatform = searchParams.get('platform') || '';
   const [activePlatform, setActivePlatform] = useState(() => resolveGuidePlatform(requestedPlatform, platform));
-  const [canInstall, setCanInstall] = useState(pwaInstallService.canInstall());
-  const [installed, setInstalled] = useState(pwaInstallService.isInstalled());
   const [installMessage, setInstallMessage] = useState('');
 
-  useEffect(() => pwaInstallService.subscribe(setCanInstall), []);
 
   useEffect(() => {
     setActivePlatform(resolveGuidePlatform(requestedPlatform, platform));
   }, [platform, requestedPlatform]);
 
   const installAndroid = async () => {
-    const result = await pwaInstallService.requestInstall();
+    const result = await install();
     if (result.outcome === 'accepted') {
-      setInstalled(true);
-      setInstallMessage('HDMarket a été ajouté à votre téléphone.');
+      setInstallMessage('Installation acceptée. Retrouvez l’icône HDMarket lorsque votre navigateur a terminé.');
     } else if (result.outcome === 'unavailable') {
-      setInstallMessage('Suivez les étapes Chrome ci-dessous pour ajouter HDMarket.');
+      setInstallMessage('Suivez les étapes ci-dessous pour ajouter HDMarket.');
+    } else if (result.outcome === 'dismissed') {
+      setInstallMessage('Vous pourrez réessayer depuis le menu de votre navigateur.');
     }
+  };
+
+  const copyAddress = async () => {
+    try { await navigator.clipboard.writeText('https://www.hdmarket.store'); setInstallMessage('Adresse copiée. Collez-la dans Safari ou Chrome.'); }
+    catch { setInstallMessage('Copiez ou saisissez www.hdmarket.store dans votre navigateur.'); }
   };
 
   const scrollToGuide = (target) => {
@@ -63,10 +66,12 @@ export default function MobileAppGuide() {
           <div>
             <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-2 text-xs font-black uppercase tracking-[.12em]"><DevicePhoneMobileIcon className="h-4 w-4 text-[#ff7a22]" />HDMarket sur votre téléphone</span>
             <h1 className="mt-5 max-w-2xl text-4xl font-black leading-tight tracking-[-.035em] sm:text-5xl">Ajouter HDMarket à l’écran d’accueil</h1>
-            <p className="mt-5 max-w-2xl text-base font-medium leading-7 text-white/70 sm:text-lg">Suivez les instructions Safari pour iPhone ou Chrome pour Android. Aucun téléchargement externe n’est nécessaire.</p>
+            <p className="mt-5 max-w-2xl text-base font-medium leading-7 text-white/70 sm:text-lg">HDMarket s’installe directement depuis votre navigateur. Retrouver vos commandes et vos boutiques depuis votre écran d’accueil devient plus simple. Aucun téléchargement depuis une boutique d’applications n’est nécessaire.</p>
+            {socialBrowser && !installed && <div className="mt-5 max-w-xl rounded-xl border border-white/25 bg-white/10 p-4 text-sm leading-relaxed"><strong className="block">Vous venez de Facebook, TikTok ou Instagram ?</strong><p className="mt-1 text-white/80">Ouvrez d’abord HDMarket dans {platform === 'ios' ? 'Safari' : 'Chrome'} à l’aide du menu du navigateur intégré, ou copiez l’adresse ci-dessous.</p><button type="button" onClick={copyAddress} className="mt-2 inline-flex min-h-11 items-center rounded-lg bg-white px-3 text-sm font-bold text-neutral-900">Copier l’adresse HDMarket</button></div>}
             <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-              {installed ? <span className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-5 text-sm font-black"><CheckCircleIcon className="h-5 w-5" />Application déjà installée</span> : canInstall ? <button type="button" onClick={installAndroid} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#e85d00] px-5 text-sm font-black text-white shadow-sm"><ArrowDownTrayIcon className="h-5 w-5" />Installer HDMarket</button> : <button type="button" onClick={() => scrollToGuide(platform === 'ios' ? 'ios' : 'android')} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#e85d00] px-5 text-sm font-black text-white shadow-sm"><ChevronRightIcon className="h-5 w-5" />Voir les étapes</button>}
-              <button type="button" onClick={() => scrollToGuide('ios')} className="min-h-12 rounded-2xl border border-white/20 px-5 text-sm font-black text-white">Instructions iPhone</button>
+              {installed ? <span className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-5 text-sm font-black"><CheckCircleIcon className="h-5 w-5" />Application déjà installée</span> : (canInstall || installing) && platform !== 'ios' && !socialBrowser ? <button type="button" disabled={installing} onClick={installAndroid} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#e85d00] px-5 text-sm font-black text-white shadow-sm"><ArrowDownTrayIcon className="h-5 w-5" />Installer HDMarket</button> : <button type="button" onClick={() => scrollToGuide(requestedPlatform ? activePlatform : platform === 'ios' ? 'ios' : 'android')} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#e85d00] px-5 text-sm font-black text-white shadow-sm"><ChevronRightIcon className="h-5 w-5" />{platform === 'ios' ? 'Installer sur iPhone' : 'Voir les étapes'}</button>}
+              {installed && <Link to="/guide" className="inline-flex min-h-12 items-center justify-center rounded-xl bg-white px-5 text-sm font-bold text-neutral-900">Comment commander ?</Link>}
+              {!installed && platform !== 'ios' && <button type="button" onClick={() => scrollToGuide('ios')} className="min-h-12 rounded-2xl border border-white/20 px-5 text-sm font-black text-white">Instructions iPhone</button>}
             </div>
             {installMessage ? <p className="mt-4 text-sm font-bold text-[#ffb17d]" aria-live="polite">{installMessage}</p> : null}
           </div>

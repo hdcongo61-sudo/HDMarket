@@ -1,7 +1,8 @@
 import crypto from 'crypto';
 import { findActiveOrderPayment, reserveOrderPayment, releaseOrderPromos, assertNegotiatedPayable, completeNegotiatedPayment } from '../services/orderPaymentService.js';
 import { quoteInstallmentCheckout, reserveInstallmentCheckout } from '../services/installmentPaymentService.js';
-import { getPawaPayRequestIdentity } from '../utils/pawapayIdempotency.js';
+import { getPawaPayRequestIdentity, matchesPawaPayRequestFingerprint } from '../utils/pawapayIdempotency.js';
+import { normalizeAttributionPayload } from '../utils/marketingAttribution.js';
 import mongoose from 'mongoose';
 import ImageEditJob from '../models/imageEditJobModel.js';
 import { imageEditPricing } from '../services/paidImageEditService.js';
@@ -150,6 +151,12 @@ const normalizeActionContext = (value, purpose) => {
   if (kind === 'BUY_FOR_ME_ADDITIONAL_PAYMENT' && purpose !== 'BUY_FOR_ME_ADDITIONAL_FUNDING') return null;
   if (kind === 'GLOBAL_NOTIFICATION_REQUEST' && purpose !== 'GLOBAL_NOTIFICATION_FUNDING') return null;
   parsed.kind = kind;
+  // Persist only bounded acquisition fields in the payment snapshot.
+  if (kind === 'ORDER_CHECKOUT' || kind === 'INSTALLMENT_CHECKOUT') {
+    const acquisition = normalizeAttributionPayload(parsed.acquisition);
+    if (acquisition) parsed.acquisition = acquisition;
+    else delete parsed.acquisition;
+  } else delete parsed.acquisition;
   return parsed;
 };
 
@@ -176,7 +183,7 @@ const checkoutVerificationUrl = (checkout) => {
 export const createPawaPayCheckout = asyncHandler(async (req, res) => {
   const requestIdentity = getPawaPayRequestIdentity(req);
   const replay = (existing) => {
-    if (existing.requestFingerprint !== requestIdentity.requestFingerprint) {
+    if (!matchesPawaPayRequestFingerprint(existing, requestIdentity, req.body)) {
       return sendPawaPayError(res, 409, 'IDEMPOTENCY_CONFLICT', 'Cette tentative de paiement correspond à une autre commande.');
     }
     const canResume = existing.status === 'WAITING_PAYMENT' && existing.redirectUrl && (!existing.expiresAt || new Date(existing.expiresAt) > new Date());
@@ -1151,7 +1158,8 @@ const autoCompleteCheckoutAction = async (checkout) => {
           promoEntries: action.promoEntries,
           pointsToRedeem: action.pointsToRedeem,
           groupBuyId: action.groupBuyId,
-          paymentPercent: action.paymentPercent
+          paymentPercent: action.paymentPercent,
+          acquisition: action.acquisition
         }
       });
       const firstOrderId = result?.orders?.[0]?._id || result?.orders?.[0]?.id || '';
@@ -1182,7 +1190,8 @@ const autoCompleteCheckoutAction = async (checkout) => {
           transactionCode: '',
           guarantor: action.guarantor,
           deliveryMode: action.deliveryMode,
-          shippingAddress: action.shippingAddress
+          shippingAddress: action.shippingAddress,
+          acquisition: action.acquisition
         }
       });
       const orderId = result?._id || result?.order?._id || '';

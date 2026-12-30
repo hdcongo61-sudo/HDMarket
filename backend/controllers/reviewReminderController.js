@@ -3,10 +3,13 @@ import Order from '../models/orderModel.js';
 import {
   getBuyerOrderReviewPageData,
   getReviewReminderSettings,
+  getReminderBaseline,
+  hasReviewReminderAlready,
   isOrderEligibleForReviewReminder,
   markOrderReviewReminderAction,
   runReviewReminderSweep
 } from '../services/orderReviewReminderService.js';
+import { REVIEW_REMINDER_FIELDS } from '../utils/reviewPurchaseEligibility.js';
 
 export const triggerReviewReminders = asyncHandler(async (_req, res) => {
   const result = await runReviewReminderSweep({ limit: 200, source: 'manual' });
@@ -21,9 +24,10 @@ export const checkOrderReviewReminderStatus = asyncHandler(async (req, res) => {
   const order = await Order.findOne({
     _id: req.params.id,
     customer: req.user.id,
+    customerModel: { $ne: 'GuestCheckout' },
     isDraft: false
   }).select(
-    '_id status deliveredAt completedAt reviewStatus reviewReminderDisabled reviewReminderSentAt reviewCompletedAt reviewReminderCount'
+    `_id reviewCompletedAt ${REVIEW_REMINDER_FIELDS}`
   );
 
   if (!order) {
@@ -32,7 +36,7 @@ export const checkOrderReviewReminderStatus = asyncHandler(async (req, res) => {
 
   const settings = await getReviewReminderSettings();
   const eligible = isOrderEligibleForReviewReminder(order);
-  const baseline = order.deliveredAt || order.completedAt || null;
+  const baseline = getReminderBaseline(order);
   const dueAt =
     baseline && settings.delayHours
       ? new Date(new Date(baseline).getTime() + Number(settings.delayHours || 0) * 60 * 60 * 1000)
@@ -45,7 +49,7 @@ export const checkOrderReviewReminderStatus = asyncHandler(async (req, res) => {
       order.reviewStatus !== 'DONE' &&
       order.reviewStatus !== 'SKIPPED' &&
       order.reviewReminderDisabled !== true &&
-      Number(order.reviewReminderCount || 0) < Number(settings.maxCount || 1),
+      !hasReviewReminderAlready(order) && Boolean(dueAt && dueAt.getTime() <= Date.now()),
     eligible,
     reviewState: {
       status: order.reviewStatus || 'PENDING',

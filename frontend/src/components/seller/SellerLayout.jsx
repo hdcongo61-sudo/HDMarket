@@ -79,7 +79,10 @@ export default function SellerLayout() {
       client.invalidateQueries({ queryKey: sellerResourceKey(scope, '/orders/seller/summary'), refetchType: 'active' }, { cancelRefetch: false });
       client.invalidateQueries({ queryKey: sellerResourceKey(scope, '/quotations/seller', { status: 'PENDING' }), refetchType: 'active' }, { cancelRefetch: false });
     };
-    const refreshListings = () => client.invalidateQueries({ queryKey: sellerResourceKey(scope, '/products'), refetchType: 'active' });
+    const refreshListings = () => {
+      client.invalidateQueries({ queryKey: sellerResourceKey(scope, '/products'), refetchType: 'active' });
+      if (user?.accountType === 'shop') client.invalidateQueries({ queryKey: sellerResourceKey(scope, `/shops/${encodeURIComponent(scope.id)}`, { page: 1, limit: 1, summary: '1' }), refetchType: 'active' });
+    };
     window.addEventListener('hdmarket:orders-refresh', refreshOrders);
     window.addEventListener('hdmarket:orders-status-updated', refreshOrders);
     window.addEventListener('hdmarket:seller-listings-changed', refreshListings);
@@ -90,7 +93,7 @@ export default function SellerLayout() {
       window.removeEventListener('hdmarket:seller-listings-changed', refreshListings);
       window.removeEventListener('hdmarket:notifications-refresh', refreshNotifications);
     };
-  }, [scopeKey, scope.token, client]);
+  }, [scopeKey, scope.token, client, user?.accountType]);
   const summary = summaryRequest.data && typeof summaryRequest.data.byStatus === 'object' && summaryRequest.data.byStatus !== null
     ? normalizeOrderSummaryStats(summaryRequest.data, 'seller') : null;
   const newOrders = sellerSummaryCount(summary, 'new');
@@ -149,7 +152,7 @@ export default function SellerLayout() {
           <Link to="/notifications" aria-label="Notifications" className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-[#eae6e1] dark:border-neutral-800"><BellIcon className="h-5 w-5" /></Link>
           <Link to={shopPath} aria-label={user?.accountType === 'shop' ? 'Voir ma boutique' : 'Retour à la marketplace'} className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-[#eae6e1] dark:border-neutral-800"><BuildingStorefrontIcon className="h-5 w-5" /></Link>
         </header>}
-        <React.Suspense fallback={<RoutePageSkeleton />}><Outlet key={scopeKey} context={{ summary, summaryRequest, publicShop, tabMemory }} /></React.Suspense>
+        <React.Suspense fallback={<RoutePageSkeleton />}><Outlet key={scopeKey} context={{ summary, summaryRequest, publicShop, shopRequest, tabMemory }} /></React.Suspense>
       </div>
       {showMobileNavigation && <nav ref={mobileTabRef} aria-label="Navigation vendeur mobile" className="hd-slide-tabs fixed inset-x-0 bottom-0 z-40 flex min-h-16 items-center border-t border-[#eae6e1] bg-white/95 px-2 pb-[max(0.375rem,env(safe-area-inset-bottom,0px))] pt-1.5 backdrop-blur dark:border-neutral-800 dark:bg-neutral-950/95 lg:hidden">
         <SlidingIndicator containerRef={mobileTabRef} selection={active} />

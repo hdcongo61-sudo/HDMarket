@@ -532,6 +532,7 @@ export default function UserSettings() {
                 onToggle={handleNotifToggle}
                 items={[
                   ['admin_broadcast', t('settings.notifAdminBroadcast', 'Messages HDMarket')],
+                  ['onboarding', t('settings.notifOnboarding', 'Conseils pour bien démarrer')],
                   ['account_restriction', t('settings.notifAccountRestriction', 'Restrictions de compte')],
                   ['dispute_created', t('settings.notifDisputeCreated', 'Litiges')]
                 ]}

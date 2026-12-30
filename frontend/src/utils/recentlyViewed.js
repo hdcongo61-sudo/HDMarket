@@ -1,3 +1,5 @@
+import { getProductCardPricing } from './productPricing';
+
 const STORAGE_KEY = 'hdmarket:recently-viewed';
 const MAX_ITEMS = 20;
 const UPDATE_EVENT = 'hdmarket:recently-viewed-updated';
@@ -37,6 +39,7 @@ export const trackRecentlyViewed = (product = null) => {
     price: Number(product.price || 0),
     discount: Number(product.discount || 0),
     priceBeforeDiscount: Number(product.priceBeforeDiscount || 0),
+    catalogPricing: getProductCardPricing(product),
     image: String((Array.isArray(product.images) ? product.images[0] : product.images) || ''),
     viewedAt: Date.now()
   };

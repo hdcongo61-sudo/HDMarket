@@ -6,6 +6,7 @@ import api from '../services/api';
 import { buildProductPath, buildShopPath } from '../utils/links';
 import { formatPriceWithStoredSettings } from '../utils/priceFormatter';
 import GlassHeader from '../components/orders/GlassHeader';
+import { useBuyerOrderScope, buyerOrderRequest } from '../hooks/useBuyerOrderScope';
 
 const ReviewActionButton = ({ onClick, disabled, variant = 'secondary', children }) => {
   const tone =
@@ -28,6 +29,7 @@ const ReviewActionButton = ({ onClick, disabled, variant = 'secondary', children
 
 export default function OrderReview() {
   const { orderId } = useParams();
+  const scope = useBuyerOrderScope();
   const [searchParams] = useSearchParams();
   const requestedProductId = String(searchParams.get('productId') || '').trim();
   const [selectedProductId, setSelectedProductId] = useState('');
@@ -39,12 +41,12 @@ export default function OrderReview() {
   const [success, setSuccess] = useState('');
 
   const reviewQuery = useQuery({
-    queryKey: ['orders', 'review', orderId],
+    queryKey: ['orders', 'review', orderId, scope.key],
     queryFn: async () => {
-      const { data } = await api.get(`/orders/${orderId}/review`, { skipCache: true });
+      const { data } = await api.get(`/orders/${orderId}/review`, buyerOrderRequest(scope));
       return data || {};
     },
-    enabled: Boolean(orderId)
+    enabled: Boolean(orderId && scope.userId)
   });
 
   const items = Array.isArray(reviewQuery.data?.items) ? reviewQuery.data.items : [];
@@ -61,6 +63,7 @@ export default function OrderReview() {
   );
 
   const reviewState = reviewQuery.data?.reviewState || {};
+  const eligible = reviewQuery.data?.eligible === true;
   const reviewCompleted = reviewState.status === 'DONE';
   const reminderDisabled = Boolean(reviewState.disabled);
   const reminderSkipped = reviewState.status === 'SKIPPED';
@@ -73,7 +76,7 @@ export default function OrderReview() {
       await api.post(
         `/orders/${orderId}/review/action`,
         { action },
-        { silentGlobalError: true }
+        buyerOrderRequest(scope)
       );
       await reviewQuery.refetch();
       if (action === 'skip') {
@@ -93,7 +96,7 @@ export default function OrderReview() {
   };
 
   const handleSubmitReview = async () => {
-    if (!selectedItem?.productId) return;
+    if (!eligible || !selectedItem?.productId) return;
     if (!rating && !String(comment || '').trim()) {
       setError('Ajoutez une note ou un commentaire pour continuer.');
       return;
@@ -107,20 +110,20 @@ export default function OrderReview() {
         await api.put(
           `/products/${selectedItem.productId}/rating`,
           { value: rating, productId: selectedItem.productId },
-          { silentGlobalError: true }
+          buyerOrderRequest(scope)
         );
       }
       if (String(comment || '').trim()) {
         await api.post(
           `/products/${selectedItem.productId}/comments`,
           { message: String(comment).trim(), productId: selectedItem.productId },
-          { silentGlobalError: true }
+          buyerOrderRequest(scope)
         );
       }
       await api.post(
         `/orders/${orderId}/review/action`,
         { action: 'done' },
-        { silentGlobalError: true }
+        buyerOrderRequest(scope)
       );
       setSuccess('Votre avis a été enregistré.');
       setComment('');
@@ -291,9 +294,11 @@ export default function OrderReview() {
                   >
                     Voir le produit
                   </Link>
-                  <Link to={buildShopPath({ _id: selectedItem.shopId })} className="font-semibold text-neutral-700 underline">
-                    {selectedItem.shopName}
-                  </Link>
+                  {selectedItem.shopId ? (
+                    <Link to={`${buildShopPath({ _id: selectedItem.shopId, slug: selectedItem.shopSlug })}#reviews`} className="font-semibold text-neutral-700 underline">
+                      Avis sur {selectedItem.shopName}
+                    </Link>
+                  ) : null}
                 </div>
               </div>
               {selectedItem.shopLogo ? (
@@ -315,7 +320,11 @@ export default function OrderReview() {
               </div>
             )}
 
-            {reviewCompleted ? (
+            {!eligible ? (
+              <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                Vous pourrez laisser un avis vérifié lorsque la réception de votre commande et son paiement intégral seront confirmés.
+              </p>
+            ) : reviewCompleted ? (
               <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-800">
                 <div className="flex items-start gap-3">
                   <CheckCircleIcon className="mt-0.5 h-5 w-5" />
@@ -337,6 +346,8 @@ export default function OrderReview() {
                         key={value}
                         type="button"
                         onClick={() => setRating(value)}
+                        aria-label={`Noter ${value} sur 5`}
+                        aria-pressed={value === rating}
                         className={`inline-flex h-12 w-12 items-center justify-center rounded-2xl border transition ${
                           value <= rating
                             ? 'border-amber-400 bg-amber-50 text-amber-600'
@@ -360,6 +371,7 @@ export default function OrderReview() {
                       onChange={(event) => setComment(event.target.value)}
                       rows={5}
                       placeholder="Partagez votre expérience, la qualité du produit, la livraison ou le service du vendeur..."
+                      maxLength={500}
                       className="w-full resize-none bg-transparent text-sm text-gray-800 outline-none placeholder:text-gray-400"
                     />
                   </div>

@@ -203,6 +203,9 @@ export const releaseEscrowForOrder = async ({
         autoReleaseAt: null,
         status: 'completed',
         completedAt: now,
+        // A new normal escrow completion is eligible for the single review sweep.
+        // Exclude dispute/admin force-release paths; the service still verifies full payment.
+        ...(['BUYER_CONFIRMED', 'AUTO_RELEASE'].includes(reason) && !expectedRefundId && { reviewReminderEligibleAt: now }),
         ...(reason === 'BUYER_CONFIRMED'
           ? { buyerConfirmedAt: now, clientDeliveryConfirmedAt: now, deliveryStatus: 'verified' }
           : {})

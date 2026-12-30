@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import api from '../services/api';
 import { guestCartSelections } from '../utils/guestCart';
 
-export default function useDeliveryEstimate({ items, cityId, communeId, enabled, countryId }) {
-  const signature = JSON.stringify({ items: guestCartSelections({ items }), cityId, communeId, countryId });
+export default function useDeliveryEstimate({ items, cityId, communeId, enabled, countryId, guestFullPayment = false }) {
+  const signature = JSON.stringify({ items: guestCartSelections({ items }), cityId, communeId, countryId, ...(guestFullPayment && { guestFullPayment: true }) });
   const [state, setState] = useState({ signature: '', data: null, error: '' });
   const [retryKey, setRetryKey] = useState(0);
   const ready = enabled && items.length > 0 && cityId && communeId;

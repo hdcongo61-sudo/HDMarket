@@ -4,6 +4,7 @@ import { ArrowPathIcon, ArrowUpRightIcon, ShieldCheckIcon } from '@heroicons/rea
 import api from '../services/api';
 import { paymentDestination } from '../utils/paymentDestination';
 import { getPawaPayRequestError } from '../utils/pawapayErrors';
+import { getCheckoutAcquisitionPayload } from '../utils/socialAttribution';
 import { getPawaPayAttempt, updatePawaPayAttempt, clearPawaPayAttempt } from '../utils/pawapayAttempt';
 import AuthContext from '../context/AuthContext';
 import { useCountry } from '../context/CountryContext';
@@ -128,6 +129,11 @@ export default function PawaPayButton({
           returnPath,
           ...checkoutOverrides
         };
+      // Check the current privacy choice at the moment of submission, not
+      // when this button was rendered. Reuse the original financial attempt.
+      if (['ORDER_CHECKOUT', 'INSTALLMENT_CHECKOUT'].includes(payload.actionContext?.kind)) {
+        payload.actionContext = { ...payload.actionContext, acquisition: getCheckoutAcquisitionPayload() };
+      }
       attemptRef.current = await getPawaPayAttempt(`${user?._id || user?.id}:${country?.id || country?._id}`, payload);
       const { data } = await api.post(
         '/payments/pawapay/checkouts', payload,

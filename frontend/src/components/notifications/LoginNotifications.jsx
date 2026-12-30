@@ -52,6 +52,7 @@ export default function LoginNotifications({ user, session, setSession }) {
           {alerts.map(alert => (
             <li key={alert._id}>
               <details className="group" onToggle={event => {
+                if (event.currentTarget.open && alert.type === 'onboarding') void api.post('/users/notifications/' + alert._id + '/onboarding-open', {}, { keepOnNavigation: true, silentGlobalError: true, matchesAuthSession: token => (token || '') === (user?.token || '') }).catch(() => {});
                 if (event.currentTarget.open && alert.isNew) {
                   setAlerts(items => items.map(item => item._id === alert._id ? { ...item, isNew: false } : item));
                   markRead(alert._id);
@@ -73,7 +74,7 @@ export default function LoginNotifications({ user, session, setSession }) {
                   <p className="whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">{alert.message}</p>
                   {resolveNotificationLink(alert, user) && (
                     <Link to={resolveNotificationLink(alert, user)} onClick={() => {
-                      void api.post('/users/notifications/' + alert._id + '/click').catch(() => {});
+                      void api.post('/users/notifications/' + alert._id + '/click', {}, { keepOnNavigation: true, silentGlobalError: true, matchesAuthSession: token => (token || '') === (user?.token || '') }).catch(() => {});
                       dismiss();
                     }} className="mt-3 inline-flex min-h-11 items-center rounded-full bg-orange-700 px-4 text-sm font-bold text-white">
                       {alert.actionLabel || 'Ouvrir'}

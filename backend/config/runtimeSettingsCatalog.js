@@ -99,6 +99,13 @@ export const RUNTIME_SETTINGS_CATALOG = Object.freeze({
     defaultValue: true,
     isPublic: true
   },
+  show_home_pwa_install: {
+    category: 'ui',
+    description: 'Affiche une invitation non intrusive à installer HDMarket sur l’accueil. Le guide d’installation reste accessible indépendamment.',
+    valueType: 'boolean',
+    defaultValue: true,
+    isPublic: true
+  },
   show_full_payment_home_banner: {
     category: 'ui',
     description: 'Affiche un mini bandeau homepage pour l’avantage paiement intégral.',
@@ -298,12 +305,12 @@ export const RUNTIME_SETTINGS_CATALOG = Object.freeze({
   },
   review_reminder_max_count: {
     category: 'order_automation',
-    description: 'Nombre maximum de rappels avis par commande.',
+    description: 'Un seul rappel d’avis par commande effectivement reçue et réglée.',
     valueType: 'number',
     defaultValue: 1,
     isPublic: false,
     min: 1,
-    max: 2
+    max: 1
   },
   review_delay_days: {
     category: 'order_automation',

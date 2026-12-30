@@ -343,6 +343,7 @@ const updateOrderPlatformDeliveryState = async ({
           {
             $set: {
               installmentSaleStatus: 'delivered',
+              reviewReminderEligibleAt: { $ifNull: ['$reviewReminderEligibleAt', '$$NOW'] },
               outForDeliveryAt: { $ifNull: ['$outForDeliveryAt', '$$NOW'] },
               shippedAt: { $ifNull: ['$shippedAt', '$$NOW'] },
               deliverySubmittedAt: { $ifNull: ['$deliverySubmittedAt', '$$NOW'] },

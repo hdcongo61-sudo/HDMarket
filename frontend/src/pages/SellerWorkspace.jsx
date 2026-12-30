@@ -8,6 +8,7 @@ import { sellerDailyPeriod, sellerSummaryCount } from '../utils/sellerWorkspace'
 import useSellerResource from '../components/seller/useSellerResource';
 import useSellerTabState from '../components/seller/useSellerTabState';
 import ShopQr from '../components/shop/ShopQr';
+import SellerActivationChecklist from '../components/seller/SellerActivationChecklist';
 
 const container = 'mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-7 lg:px-8';
 const panel = 'overflow-hidden rounded-xl border border-[#eae6e1] bg-white dark:border-neutral-800 dark:bg-neutral-900';
@@ -68,8 +69,10 @@ function RevenueCard({ request, canUseAnalytics, scopeSummary, period, onPeriod,
 
 export function SellerHome() {
   const { user, shop, canUseAnalytics, features } = useWorkspaceIdentity();
-  const { summary, summaryRequest, publicShop } = useOutletContext() || {};
+  const { summary, summaryRequest, publicShop, shopRequest } = useOutletContext() || {};
   const [period, setPeriod] = useSellerTabState('home.period', 1);
+  const [activationExpanded, setActivationExpanded] = useSellerTabState('home.activationExpanded', true);
+  const [activationReadyDismissed, setActivationReadyDismissed] = useSellerTabState('home.activationReadyDismissed', false);
   const listings = useSellerResource('/products');
   const quotations = useSellerResource('/quotations/seller', { params: { status: 'PENDING' } });
   const overview = useSellerResource('/seller-analytics-v2/overview', { enabled: canUseAnalytics });
@@ -85,8 +88,8 @@ export function SellerHome() {
   const total = counts.every(n => n != null) ? counts.reduce((a,b) => a+b,0) : null;
   const scopeText = assignedShop ? `Commandes de ${assignedShop.shopName || assignedShop.name || 'la boutique déléguée'}` : 'Votre espace commercial';
   const statsPath = canUseAnalytics ? '/seller/analytics' : '/stats';
-  const busy = listings.refreshing || quotations.refreshing || summaryRequest?.refreshing || overview.refreshing || assistant.refreshing;
-  const refresh = () => { listings.refresh(); quotations.refresh(); summaryRequest?.refresh(); if (canUseAnalytics) overview.refresh(); if (!shop) assistant.refresh(); };
+  const busy = listings.refreshing || quotations.refreshing || summaryRequest?.refreshing || overview.refreshing || assistant.refreshing || shopRequest?.refreshing;
+  const refresh = () => { listings.refresh(); quotations.refresh(); summaryRequest?.refresh(); if (canUseAnalytics) overview.refresh(); if (!shop) assistant.refresh(); if (shop) shopRequest?.refresh(); };
   const displayName = shop ? user?.shopName || user?.name || 'Ma boutique' : user?.name || 'Mon espace vendeur';
   return <section className={container}>
     <div className="mb-3 flex items-center justify-between gap-2">
@@ -100,6 +103,7 @@ export function SellerHome() {
           {features.selling && <Link to="/seller/products?create=1" className="flex min-h-12 items-center justify-center gap-1.5 rounded-[14px] bg-[#e85d00] px-2 py-2 text-center text-[13px] font-bold leading-snug text-white active:scale-[0.99] sm:px-4 sm:text-sm"><PlusIcon className="h-5 w-5 shrink-0" aria-hidden="true" /> Publier une annonce</Link>}
           {features.videos && shop && <Link to="/seller/videos" className="flex min-h-12 items-center justify-center gap-1.5 rounded-[14px] border border-emerald-200 bg-emerald-50 px-2 py-2 text-center text-[13px] font-black leading-snug text-emerald-800 transition active:scale-[0.99] dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200 sm:px-4 sm:text-sm"><FilmIcon className="h-5 w-5 shrink-0" aria-hidden="true" /> Mes vidéos</Link>}
         </div>}
+        {shop && <SellerActivationChecklist user={user} publicShop={publicShop} listings={listings.data} selling={features.selling} shopUnavailable={shopRequest?.denied || Number(shopRequest?.errorObject?.response?.status) === 404} expanded={activationExpanded} onExpanded={setActivationExpanded} readyDismissed={activationReadyDismissed} onDismissReady={() => setActivationReadyDismissed(true)} />}
       </div>
       <div className="order-3 lg:order-none lg:col-start-1 lg:row-start-2">
         <Section title="Accès rapides" />

@@ -1,9 +1,12 @@
 import Order from '../models/orderModel.js';
 import {
   getReviewReminderSettings,
+  getReminderBaseline,
+  hasReviewReminderAlready,
   isOrderEligibleForReviewReminder,
   runReviewReminderSweep
 } from '../services/orderReviewReminderService.js';
+import { REVIEW_REMINDER_FIELDS } from './reviewPurchaseEligibility.js';
 
 export const sendReviewReminders = async () => {
   return runReviewReminderSweep({ limit: 200, source: 'legacy_scheduler' });
@@ -11,7 +14,7 @@ export const sendReviewReminders = async () => {
 
 export const checkOrderReviewReminder = async (orderId) => {
   const order = await Order.findById(orderId).select(
-    '_id status isDraft deliveredAt completedAt reviewStatus reviewReminderDisabled reviewReminderSentAt reviewCompletedAt reviewReminderCount'
+    `_id reviewCompletedAt ${REVIEW_REMINDER_FIELDS}`
   );
 
   if (!order) {
@@ -20,7 +23,7 @@ export const checkOrderReviewReminder = async (orderId) => {
 
   const settings = await getReviewReminderSettings();
   const eligible = isOrderEligibleForReviewReminder(order);
-  const baseline = order.deliveredAt || order.completedAt || null;
+  const baseline = getReminderBaseline(order);
   const dueAt =
     baseline && settings.delayHours
       ? new Date(new Date(baseline).getTime() + Number(settings.delayHours || 0) * 60 * 60 * 1000)
@@ -41,7 +44,7 @@ export const checkOrderReviewReminder = async (orderId) => {
   if (order.reviewReminderDisabled === true) {
     return { needsReminder: false, reason: 'Rappel désactivé pour cette commande.' };
   }
-  if (Number(order.reviewReminderCount || 0) >= Number(settings.maxCount || 1)) {
+  if (hasReviewReminderAlready(order)) {
     return { needsReminder: false, reason: 'Nombre maximum de rappels atteint.' };
   }
   if (!dueAt || dueAt.getTime() > Date.now()) {

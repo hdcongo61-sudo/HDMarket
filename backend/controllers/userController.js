@@ -63,6 +63,7 @@ const DEFAULT_NOTIFICATION_PREFERENCES = Object.freeze({
   boost_expired: true,
   promo_expired: true,
   promotional: true,
+  onboarding: true,
   shop_review: true,
   shop_follow: true,
   payment_pending: true,
@@ -2408,7 +2409,7 @@ export const getNotifications = asyncHandler(async (req, res) => {
         : null;
 
     const displayActor =
-      notification.type === 'admin_broadcast' && actor
+      ['admin_broadcast', 'onboarding'].includes(notification.type) && actor
         ? { ...actor, name: 'HDMarketCG' }
         : actor;
 
@@ -2580,6 +2581,26 @@ export const trackNotificationClick = asyncHandler(async (req, res) => {
     return res.status(404).json({ message: 'Notification introuvable.' });
   }
 
+  // Onboarding analytics record one deliberate CTA activation, not retries,
+  // repeated presses, a bulk "mark read" or a notification impression.
+  if (notification.type === 'onboarding') {
+    if (notification.deletedAt || !(notification.actionLink || notification.deepLink)) {
+      return res.status(404).json({ message: 'Action indisponible.' });
+    }
+    const now = new Date();
+    const owned = { _id: req.params.id, user: req.user.id, type: 'onboarding', deletedAt: null };
+    await Notification.updateOne({ ...owned, 'metadata.onboardingOpenedAt': null }, { $set: { 'metadata.onboardingOpenedAt': now } });
+    await Notification.updateOne({ ...owned, 'metadata.onboardingClickedAt': null }, {
+      $set: { 'metadata.onboardingClickedAt': now, 'metadata.deepLinkClicked': true, clickedAt: now },
+      $max: { clickCount: 1 }
+    });
+    const result = await Notification.updateOne({ ...owned, readAt: null }, { $set: { readAt: now } });
+    if (result.modifiedCount) {
+      await syncUnreadCount(req.user.id);
+      await invalidateUserCache(req.user.id, ['notifications']);
+    }
+    return res.json({ success: true, clickCount: Math.max(1, Number(notification.clickCount || 0)), readAt: notification.readAt || now });
+  }
   const currentMetadata =
     notification.metadata && typeof notification.metadata === 'object'
       ? notification.metadata
@@ -2605,6 +2626,16 @@ export const trackNotificationClick = asyncHandler(async (req, res) => {
   }
 
   res.json({ success: true, clickCount, readAt: notification.readAt });
+});
+
+// Separate explicit view event from readAt, which can also be set in bulk.
+export const trackOnboardingNotificationOpen = asyncHandler(async (req, res) => {
+  const filter = { _id: req.params.id, user: req.user.id, type: 'onboarding', deletedAt: null };
+  const result = await Notification.updateOne({ ...filter, 'metadata.onboardingOpenedAt': null }, {
+    $set: { 'metadata.onboardingOpenedAt': new Date() }
+  });
+  if (!result.matchedCount && !await Notification.exists(filter)) return res.status(404).json({ message: 'Notification introuvable.' });
+  return res.json({ success: true });
 });
 
 export const getFavorites = asyncHandler(async (req, res) => {

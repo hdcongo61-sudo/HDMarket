@@ -6,6 +6,7 @@ import OnboardingSequence, {
 } from '../models/onboardingSequenceModel.js';
 import UserOnboardingEnrollment from '../models/userOnboardingEnrollmentModel.js';
 import Notification from '../models/notificationModel.js';
+import { recommendedBuyerSequence } from '../services/onboardingRecommended.js';
 import { createAuditLogEntry } from '../services/auditLogService.js';
 
 const actorId = (req) => req.user?.id || req.user?._id || null;
@@ -50,6 +51,7 @@ const buildSequencePayload = (body = {}, actor) => {
     description: clean(body.description).slice(0, 500),
     countryRules: Array.isArray(body.countryRules) ? body.countryRules.filter(mongoose.isValidObjectId) : [],
     roleRules: Array.isArray(body.roleRules) ? body.roleRules.map(clean).filter(Boolean) : [],
+    accountTypeRules: Array.isArray(body.accountTypeRules) ? body.accountTypeRules.filter(type => ['person', 'shop'].includes(type)) : [],
     steps,
     updatedBy: actor
   };
@@ -74,6 +76,9 @@ export const listOnboardingSequences = asyncHandler(async (req, res) => {
     }))
   });
 });
+
+// Read-only preview; saving through the normal create endpoint makes an inactive draft.
+export const getRecommendedOnboardingSequence = (_req, res) => res.json({ item: recommendedBuyerSequence() });
 
 export const getOnboardingSequence = asyncHandler(async (req, res) => {
   const sequence = await OnboardingSequence.findById(req.params.id).populate('createdBy', 'name email').lean();
@@ -120,9 +125,10 @@ export const activateOnboardingSequence = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: 'Ajoutez au moins une étape avant d’activer la séquence.' });
   }
   sequence.isActive = true;
+  sequence.activatedAt = new Date();
   await sequence.save();
   console.log(`[onboarding] sequence activated id=${sequence._id} by=${actorId(req)}`);
-  res.json({ message: 'Séquence activée — s’appliquera aux nouvelles inscriptions à partir de maintenant.', item: sequence });
+  res.json({ message: 'Séquence prioritaire pour les nouvelles inscriptions éligibles. Les inscriptions suspendues ne sont pas relancées.', item: sequence });
 });
 
 export const deactivateOnboardingSequence = asyncHandler(async (req, res) => {
@@ -148,6 +154,7 @@ export const duplicateOnboardingSequence = asyncHandler(async (req, res) => {
     description: sequence.description,
     countryRules: sequence.countryRules,
     roleRules: sequence.roleRules,
+    accountTypeRules: sequence.accountTypeRules,
     steps: sequence.steps,
     isActive: false,
     createdBy: actorId(req)
@@ -160,7 +167,7 @@ export const getOnboardingSequenceAnalytics = asyncHandler(async (req, res) => {
   const sequence = await OnboardingSequence.findById(sequenceId).lean();
   if (!sequence) return res.status(404).json({ message: 'Séquence introuvable.' });
 
-  const [enrollmentRows, stepEngagement, stepCompletion] = await Promise.all([
+  const [enrollmentRows, stepEngagement, stepCompletion, checklistEngagement, completedPurchasers] = await Promise.all([
     UserOnboardingEnrollment.aggregate([
       { $match: { sequenceId: new mongoose.Types.ObjectId(sequenceId) } },
       { $group: { _id: '$status', count: { $sum: 1 } } }
@@ -171,8 +178,8 @@ export const getOnboardingSequenceAnalytics = asyncHandler(async (req, res) => {
         $group: {
           _id: '$metadata.stepOrder',
           delivered: { $sum: 1 },
-          opened: { $sum: { $cond: [{ $ne: ['$readAt', null] }, 1, 0] } },
-          clicked: { $sum: { $cond: [{ $gt: ['$clickCount', 0] }, 1, 0] } }
+          opened: { $sum: { $cond: [{ $ne: [{ $ifNull: ['$metadata.onboardingOpenedAt', null] }, null] }, 1, 0] } },
+          clicked: { $sum: { $cond: [{ $or: [{ $ne: [{ $ifNull: ['$metadata.onboardingClickedAt', null] }, null] }, { $gt: ['$clickCount', 0] }] }, 1, 0] } }
         }
       },
       { $sort: { _id: 1 } }
@@ -181,11 +188,32 @@ export const getOnboardingSequenceAnalytics = asyncHandler(async (req, res) => {
       { $match: { sequenceId: new mongoose.Types.ObjectId(sequenceId) } },
       { $unwind: { path: '$skippedSteps', preserveNullAndEmptyArrays: false } },
       { $group: { _id: '$skippedSteps', skipped: { $sum: 1 } } }
+    ]),
+    UserOnboardingEnrollment.aggregate([
+      { $match: { sequenceId: new mongoose.Types.ObjectId(sequenceId) } },
+      { $unwind: '$checklistClickedSteps' },
+      { $group: { _id: { userId: '$userId', stepOrder: '$checklistClickedSteps' } } },
+      { $group: { _id: '$_id.stepOrder', clicked: { $sum: 1 } } }
+    ]),
+    UserOnboardingEnrollment.aggregate([
+      { $match: { sequenceId: new mongoose.Types.ObjectId(sequenceId) } },
+      // Measure an actual completed, fully-paid first purchase after enrollment.
+      // It is an outcome among enrolled users, not attribution to a click.
+      { $lookup: { from: 'orders', let: { buyer: '$userId', enrolledAt: '$startedAt' }, pipeline: [
+        { $match: { status: 'completed', paymentStatus: 'PAID_FULL', disputeOpened: { $ne: true }, cancellationRefundRequired: { $ne: true }, refundStatus: { $nin: ['pending', 'processed'] }, refundAmount: { $not: { $gt: 0 } }, isDraft: { $ne: true }, customerModel: { $ne: 'GuestCheckout' },
+          $expr: { $and: [{ $eq: ['$customer', '$$buyer'] }, { $gte: ['$createdAt', '$$enrolledAt'] }] } } },
+        { $limit: 1 }, { $project: { _id: 1 } }
+      ], as: 'completedPurchase' } },
+      { $match: { 'completedPurchase.0': { $exists: true } } },
+      { $group: { _id: '$userId' } }, { $count: 'count' }
     ])
   ]);
 
   const enrollmentCounts = Object.fromEntries(enrollmentRows.map((row) => [row._id, row.count]));
   const totalEnrolled = enrollmentRows.reduce((sum, row) => sum + row.count, 0);
+  const checklistByStep = new Map(checklistEngagement.map(row => [row._id, row.clicked]));
+  const notificationByStep = new Map(stepEngagement.map(row => [row._id, row]));
+  const purchasers = completedPurchasers[0]?.count || 0;
   const skippedByStep = new Map(stepCompletion.map((row) => [row._id, row.skipped]));
 
   res.json({
@@ -194,14 +222,16 @@ export const getOnboardingSequenceAnalytics = asyncHandler(async (req, res) => {
     sequenceCompletionRate: totalEnrolled
       ? Math.round(((enrollmentCounts.completed || 0) / totalEnrolled) * 100)
       : 0,
-    steps: stepEngagement.map((row) => ({
-      stepOrder: row._id,
-      delivered: row.delivered,
-      opened: row.opened,
-      clicked: row.clicked,
-      skipped: skippedByStep.get(row._id) || 0,
-      openRate: row.delivered ? Math.round((row.opened / row.delivered) * 100) : 0,
-      clickThroughRate: row.delivered ? Math.round((row.clicked / row.delivered) * 100) : 0
-    }))
+    completedPurchasers: purchasers,
+    steps: [...new Set([...(sequence.steps || []).map(step => step.order), ...notificationByStep.keys(), ...skippedByStep.keys(), ...checklistByStep.keys()])].sort((a, b) => a - b).map(stepOrder => {
+      const row = notificationByStep.get(stepOrder) || { delivered: 0, opened: 0, clicked: 0 };
+      return {
+        stepOrder, delivered: row.delivered, opened: row.opened, clicked: row.clicked,
+        checklistClicked: checklistByStep.get(stepOrder) || 0,
+        skipped: skippedByStep.get(stepOrder) || 0,
+        openRate: row.delivered ? Math.round((row.opened / row.delivered) * 100) : 0,
+        clickThroughRate: row.delivered ? Math.round((row.clicked / row.delivered) * 100) : 0
+      };
+    })
   });
 });

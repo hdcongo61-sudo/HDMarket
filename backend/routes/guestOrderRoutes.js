@@ -9,7 +9,7 @@ import Checkout from '../models/pawapayCheckoutModel.js';
 import User from '../models/userModel.js';
 import PhoneBlacklist from '../models/phoneBlacklistModel.js';
 import { guestItems } from './cartRoutes.js';
-import { validate, schemas } from '../middlewares/validate.js';
+import { validate, schemas, checkoutAcquisitionSchema } from '../middlewares/validate.js';
 import { protect } from '../middlewares/authMiddleware.js';
 import { requireCountryContext } from '../middlewares/countryMiddleware.js';
 import { LEGAL_VERSION } from '../config/legalPolicy.js';
@@ -158,10 +158,11 @@ router.post('/quote', requireCountryContext, validate(purchase), prepare, asyncH
 router.post('/pay', limit(12), requireCountryContext, validate(purchase.keys({
   amount: Joi.number().integer().min(10).max(1000000).required(),
   legalVersion: Joi.string().valid(LEGAL_VERSION).required(),
-  accepted: Joi.boolean().valid(true).required()
+  accepted: Joi.boolean().valid(true).required(),
+  acquisition: checkoutAcquisitionSchema
 })), prepare, asyncHandler(async (req, res, next) => {
   const guest = req.guest;
-  req.body = { amount: req.body.amount, actionContext: req.purchase,
+  req.body = { amount: req.body.amount, actionContext: { ...req.purchase, ...(req.body.acquisition && { acquisition: req.body.acquisition }) },
     purpose: 'CHECKOUT_FUNDING', countryId: String(guest.countryId), returnPath: '/guest/track' };
   req.headers['idempotency-key'] = 'guest-' + guest.reference;
   const { checkoutId } = getPawaPayRequestIdentity(req);

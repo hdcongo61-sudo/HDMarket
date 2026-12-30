@@ -1,3 +1,4 @@
+import { processOrderReviewReminderJob, runReviewReminderSweep } from './orderReviewReminderService.js';
 import mongoose from 'mongoose';
 import Order from '../models/orderModel.js';
 import User from '../models/userModel.js';
@@ -1349,6 +1350,11 @@ const shouldRunReminderTypeForOrder = async ({ order, reminderType, now, thresho
 };
 
 export const runAutomatedReminderSweep = async ({ reminderType = 'seller', limit = 120, actorId = null } = {}) => {
+  if (['review', 'experience'].includes(String(reminderType).trim().toLowerCase())) {
+    const result = await runReviewReminderSweep({ limit, source: 'admin_automation' });
+    return { reminderType, scanned: result.processed, sent: result.sent, updated: result.sent };
+  }
+
   const thresholds = await getOrderAutomationThresholds();
   const now = new Date();
   const candidates = await Order.find({
@@ -1473,6 +1479,12 @@ export const applyAdminOrderAction = async ({
   ensureOrderTimelineSeed(order);
 
   const normalizedAction = String(action || '').trim().toLowerCase();
+  if (['trigger_manual_reminder', 'manual_reminder'].includes(normalizedAction) &&
+      ['review', 'experience'].includes(String(reminderType).trim().toLowerCase())) {
+    const result = await processOrderReviewReminderJob({ orderId: String(order._id), source: 'admin_manual' });
+    return { ok: true, status: 200, message: result.sent ? 'Rappel d’avis envoyé.' : 'Aucun nouveau rappel d’avis nécessaire.',
+      data: { orderId: String(order._id), action: normalizedAction, reminderSent: result.sent ? 1 : 0, status: order.status } };
+  }
   const now = new Date();
   let reminderSent = 0;
 

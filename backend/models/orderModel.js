@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { syncInstallmentAmounts } from '../services/installmentPolicyService.js';
+import { shouldMarkReviewReminderEligibility } from '../utils/reviewPurchaseEligibility.js';
 import Product from './productModel.js';
 import Tag from './tagModel.js';
 
@@ -485,6 +486,7 @@ const orderSchema = new mongoose.Schema(
       default: 'PENDING'
     },
     reviewReminderDisabled: { type: Boolean, default: false },
+    reviewReminderEligibleAt: { type: Date, default: null },
     reviewReminderSentAt: { type: Date, default: null },
     reviewCompletedAt: { type: Date, default: null },
     reviewReminderCount: { type: Number, default: 0, min: 0 },
@@ -553,13 +555,24 @@ const orderSchema = new mongoose.Schema(
       socialInteractionId: { type: mongoose.Schema.Types.ObjectId, ref: 'SocialInteraction', default: null },
       socialCampaignId: { type: mongoose.Schema.Types.ObjectId, ref: 'SocialCampaign', default: null },
       socialClickId: { type: mongoose.Schema.Types.ObjectId, ref: 'SocialClick', default: null },
-      sourceProductCode: { type: String, trim: true, default: '' }
+      sourceProductCode: { type: String, trim: true, default: '' },
+      // Browser-reported context, not an authenticated provider click.
+      marketing: {
+        type: new mongoose.Schema({
+          source: { type: String, enum: ['facebook', 'tiktok', 'instagram'], required: true },
+          medium: { type: String, enum: ['paid_social', 'organic_social', 'social', 'referral', 'unknown'], required: true },
+          campaign: { type: String, maxlength: 64, default: '' },
+          evidence: { type: String, enum: ['utm', 'referrer'], required: true }
+        }, { _id: false }),
+        default: undefined
+      }
     }
   },
   { timestamps: true }
 );
 
 orderSchema.index({ status: 1, createdAt: -1 });
+orderSchema.index({ 'acquisition.marketing.source': 1, createdAt: -1 });
 orderSchema.index({ countryId: 1, status: 1, createdAt: -1 });
 orderSchema.index({ countryId: 1, customer: 1, createdAt: -1 });
 orderSchema.index(
@@ -590,6 +603,7 @@ orderSchema.index({ adminPriority: 1, adminRiskScore: -1, updatedAt: -1 });
 orderSchema.index({ statusStuckSince: 1, status: 1 });
 orderSchema.index({ reviewGiven: 1, confirmationGiven: 1, deliveredAt: -1 });
 orderSchema.index({ reviewStatus: 1, reviewReminderDisabled: 1, deliveredAt: -1 });
+orderSchema.index({ reviewReminderEligibleAt: 1, reviewReminderCount: 1 });
 orderSchema.index({ escrowStatus: 1, autoReleaseAt: 1, disputeOpened: 1 });
 
 orderSchema.pre('validate', async function ensureCountryAndPricingSnapshot() {
@@ -683,6 +697,7 @@ orderSchema.pre('save', function orderStatusTracking() {
     this.paymentStatus = paid <= 0 ? 'PENDING' : paid >= total ? 'PAID_FULL' : 'PARTIAL';
     if (paid >= total && total > 0 && !this.paymentCompletedAt) this.paymentCompletedAt = new Date();
   }
+  if (shouldMarkReviewReminderEligibility(this)) this.reviewReminderEligibleAt = new Date();
 });
 
 // Compare the version read by document writers with atomic financial updates.

@@ -16,7 +16,7 @@ export const guestItems = Joi.array().max(50).items(Joi.object({
 router.post('/preview', rateLimit({ windowMs: 60000, max: 120 }), requireCountryContext,
   validate(Joi.object({ items: guestItems })), previewGuestCart);
 router.post('/delivery-estimate', rateLimit({ windowMs: 60000, max: 120 }), requireCountryContext,
-  validate(Joi.object({ items: guestItems.min(1), cityId: Joi.string().hex().length(24).required(), communeId: Joi.string().hex().length(24).required() })), estimateCartDelivery);
+  validate(Joi.object({ items: guestItems.min(1), cityId: Joi.string().hex().length(24).required(), communeId: Joi.string().hex().length(24).required(), guestFullPayment: Joi.boolean().default(false) })), estimateCartDelivery);
 
 router.use(protect, requireCountryContext);
 router.post('/merge', validate(Joi.object({ items: guestItems, mergeId: Joi.string().min(8).max(150).required() })), mergeGuestCart);

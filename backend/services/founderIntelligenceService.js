@@ -1,4 +1,5 @@
 import { getPlatformFinance } from './platformFinanceService.js';
+import { computeMarketingAcquisition } from './marketingAnalyticsService.js';
 import mongoose from 'mongoose';
 import Order from '../models/orderModel.js';
 import User from '../models/userModel.js';
@@ -15,7 +16,7 @@ const ENV = String(process.env.CACHE_ENV || process.env.NODE_ENV || 'dev')
   ? 'prod'
   : 'dev';
 
-const FOUNDER_CACHE_KEY = `${ENV}:founder:intelligence:v2`;
+const FOUNDER_CACHE_KEY = `${ENV}:founder:intelligence:v3`;
 const FOUNDER_CACHE_TTL_SECONDS = Math.max(
   30,
   Number(process.env.FOUNDER_INTELLIGENCE_CACHE_SECONDS || 60)
@@ -610,9 +611,13 @@ export const computeFounderIntelligence = async () => {
   const deliveryFeesWaivedCount = asNumber(fullPaymentAgg30?.deliveryFeesWaivedCount || 0);
   const fullPaymentAdoptionRate = pct(ordersPaidInFull, Math.max(orders30, 1));
 
-  const finance = await getPlatformFinance();
+  const [finance, marketingAcquisition] = await Promise.all([
+    getPlatformFinance(),
+    computeMarketingAcquisition({ since: start30, now }).catch(() => null)
+  ]);
   const responseSummary = {
     finance,
+    marketingAcquisition,
     generatedAt: now.toISOString(),
     cacheTtlSeconds: FOUNDER_CACHE_TTL_SECONDS,
     kpis: {

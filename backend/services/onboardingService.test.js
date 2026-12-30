@@ -1,3 +1,4 @@
+import { recommendedBuyerSequence } from './onboardingRecommended.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -7,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   enrollmentFind: vi.fn(),
   featureFlagFindById: vi.fn(),
   isFeatureEnabled: vi.fn(),
+  getRuntimeConfig: vi.fn(),
   resolveCampaignDeepLink: vi.fn(),
   shouldSkipStep: vi.fn(),
   createNotification: vi.fn(),
@@ -22,7 +24,7 @@ vi.mock('../models/userOnboardingEnrollmentModel.js', () => ({
 vi.mock('../models/featureFlagModel.js', () => ({ default: { findById: mocks.featureFlagFindById } }));
 vi.mock('../models/userModel.js', () => ({ default: { findById: mocks.userFindById } }));
 vi.mock('../utils/notificationService.js', () => ({ createNotification: mocks.createNotification }));
-vi.mock('./configService.js', () => ({ isFeatureEnabled: mocks.isFeatureEnabled }));
+vi.mock('./configService.js', () => ({ isFeatureEnabled: mocks.isFeatureEnabled, getRuntimeConfig: mocks.getRuntimeConfig }));
 vi.mock('./notificationCampaignService.js', () => ({ resolveCampaignDeepLink: mocks.resolveCampaignDeepLink }));
 vi.mock('./notificationConditionEvaluator.js', () => ({ shouldSkipStep: mocks.shouldSkipStep }));
 
@@ -62,6 +64,7 @@ const buildEnrollment = (overrides = {}) => ({
 describe('onboardingService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.getRuntimeConfig.mockResolvedValue(true);
     mocks.resolveCampaignDeepLink.mockResolvedValue('');
     mocks.shouldSkipStep.mockResolvedValue(false);
     mocks.createNotification.mockResolvedValue({ _id: 'notif-1' });
@@ -126,6 +129,49 @@ describe('onboardingService', () => {
       mocks.enrollmentCreate.mockRejectedValue(duplicateError);
 
       await expect(enrollUserIfEligible({ _id: 'user-1', role: 'user' })).resolves.toBeNull();
+      expect(mocks.createNotification).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('buyer guardrails', () => {
+    it('does not enroll an opted-out buyer or when campaigns are disabled', async () => {
+      expect(await enrollUserIfEligible({ _id: 'user-1', role: 'user', notificationPreferences: { onboarding: false } })).toBeNull();
+      mocks.getRuntimeConfig.mockResolvedValue(false);
+      expect(await enrollUserIfEligible({ _id: 'user-1', role: 'user' })).toBeNull();
+      expect(mocks.enrollmentCreate).not.toHaveBeenCalled();
+    });
+    it('does not route shops into a buyer-only sequence', async () => {
+      mocks.sequenceFind.mockReturnValue(sortLean([buildSequence({ accountTypeRules: ['person'] })]));
+      expect(await resolveEligibleSequence({ _id: 'user-1', role: 'user', accountType: 'shop' })).toBeNull();
+    });
+    it('honors a custom delay for the initial step', async () => {
+      const sequence = buildSequence();
+      sequence.steps[0].delayValue = 1;
+      mocks.sequenceFind.mockReturnValue(sortLean([sequence]));
+      mocks.enrollmentCreate.mockResolvedValue(buildEnrollment());
+      await enrollUserIfEligible({ _id: 'user-1', role: 'user' });
+      expect(mocks.createNotification).not.toHaveBeenCalled();
+    });
+    it('persists the actionable destination and sends no push for the recommended step', async () => {
+      const sequence = { ...recommendedBuyerSequence(), _id: 'seq-1', isActive: true };
+      mocks.resolveCampaignDeepLink.mockImplementation(async (action) => action.target);
+      const enrollment = buildEnrollment();
+      await processEnrollmentStep(enrollment, { sequence, user: { _id: 'user-1', role: 'user' } });
+      expect(mocks.resolveCampaignDeepLink).toHaveBeenCalledWith(expect.objectContaining({ type: 'internal_route', target: '/installer-application' }));
+      expect(mocks.createNotification).toHaveBeenCalledWith(expect.objectContaining({ deepLink: '/installer-application', actionLabel: 'Installer HDMarket', pushEnabled: false, channels: ['IN_APP'] }));
+      expect(sequence.steps.every(step => step.conditions.includes('hasPlacedOrder') && !step.channels.push && !step.channels.sms && !step.channels.email)).toBe(true);
+    });
+    it('does not mark an undelivered notification delivered', async () => {
+      mocks.createNotification.mockResolvedValue(null);
+      const enrollment = buildEnrollment();
+      await expect(processEnrollmentStep(enrollment, { sequence: buildSequence(), user: { _id: 'user-1', role: 'user' } })).rejects.toThrow('not persisted');
+      expect(enrollment.deliveredSteps).toEqual([]);
+      expect(enrollment.save).not.toHaveBeenCalled();
+    });
+    it('suspends without sending when the sequence is inactive', async () => {
+      const enrollment = buildEnrollment();
+      await processEnrollmentStep(enrollment, { sequence: buildSequence({ isActive: false }) });
+      expect(enrollment.status).toBe('paused');
       expect(mocks.createNotification).not.toHaveBeenCalled();
     });
   });

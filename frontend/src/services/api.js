@@ -825,7 +825,13 @@ api.interceptors.request.use(async (config) => {
     config.__abortTimer = setTimeout(() => controller.abort('REQUEST_ABORT_TIMEOUT'), timeoutMs + 100);
     pendingRequestControllers.set(config.__requestKey, {
       controller,
-      keepOnNavigation: config.keepOnNavigation === true && String(config.method || 'get').toLowerCase() === 'get'
+      keepOnNavigation: config.keepOnNavigation === true && (
+        String(config.method || 'get').toLowerCase() === 'get' ||
+        // Explicitly scoped, idempotent CTA/open counters may finish during
+        // in-app navigation. All other mutations retain the existing abort rule.
+        (String(config.method || '').toLowerCase() === 'post' &&
+          /^(?:\/users\/notifications\/[a-f0-9]{24}\/(?:click|onboarding-open)|\/onboarding\/me\/cta)$/i.test(String(config.url || '')))
+      )
     });
   }
   const token = await storage.get('qm_token');

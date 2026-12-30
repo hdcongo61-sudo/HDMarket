@@ -28,3 +28,13 @@ describe('getLowestProductPrice', () => {
   });
 });
 
+
+it('excludes a sold-out cheap option and uses the available option discount', () => {
+  expect(getLowestProductPrice({
+    basePrice:35000, discount:10,
+    productAttributes:[{ name:'Modèle',type:'select',options:['Petit','Grand'],
+      optionPrices:{petit:25000,grand:40000},optionDiscounts:{petit:20,grand:25},
+      optionImages:{petit:0,grand:1},optionOutOfStock:{petit:true}
+    }]
+  })).toBe(30000);
+});

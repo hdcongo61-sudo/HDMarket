@@ -17,6 +17,7 @@ import { calculateInstallmentEligibilityScore } from './installmentEligibilitySe
 import { getVerifiedProductIds } from '../utils/publicProductVisibility.js';
 import { isRestricted } from '../utils/restrictionCheck.js';
 import { resolveDeliveryPricing } from '../utils/deliveryPricing.js';
+import { resolveAttributionForOrder } from './socialCommerce/attributionService.js';
 import { installmentIsClosed, installmentRefundBlocksPayment, syncInstallmentAmounts, calculateInstallmentPenalty, forwardPenaltyToNextInstallment, isScheduleEntrySettled } from './installmentPolicyService.js';
 
 export const installmentError = (message, status = 409) => Object.assign(new Error(message), { status, statusCode: status });
@@ -85,6 +86,7 @@ export const quoteNewInstallment = async ({ userId, action, amount, session = nu
     countryId: String(country.countryId), currency: 'XAF', firstPaymentAmount: firstPayment, selectionKey: attrs.selectionKey,
     order: {
       customer: user._id, createdBy: user._id, countryId: country.countryId, currency: 'XAF',
+      acquisition: await resolveAttributionForOrder(action.acquisition || {}),
       status: 'pending_installment', paymentType: 'installment', paymentMode: 'INSTALLMENT',
       deliveryMode: mode, deliveryAddress: mode === 'PICKUP' ? 'Retrait en boutique' : String(address.addressLine).trim(),
       deliveryCity: city?.name || user.city || '',

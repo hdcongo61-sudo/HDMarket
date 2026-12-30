@@ -8,7 +8,10 @@ import {
   TAG_ASSIGNMENT_SOURCES,
   normalizeEntityType
 } from '../constants/tagConstants.js';
-import { withVerifiedPublicProductFilter } from '../utils/publicProductVisibility.js';
+import { withVerifiedPublicProductFilter, getBlockedSellerObjectIds } from '../utils/publicProductVisibility.js';
+import { buildCountryDataFilter } from './countryService.js';
+import { loadCatalogCategoryNodes, resolveRelatedCatalogFilters } from './catalogCategoryService.js';
+import { publicProductAvailableExpression } from '../utils/shopCatalog.js';
 
 const makeError = (message, statusCode = 400, code = 'TAG_VALIDATION_ERROR') => {
   const error = new Error(message);
@@ -323,36 +326,91 @@ export const suggestTags = async ({ title = '', description = '', category = '',
     .slice(0, Math.max(1, Math.min(30, Number(limit) || 12)));
 };
 
-export const findRelatedProductsByTags = async (product, { limit = 12, userInterests = [] } = {}) => {
-  const tagIds = (product.tags || []).map(String);
-  if (!tagIds.length) return [];
-  const interestSet = new Set(userInterests.map(String));
-  const visibleFilter = await withVerifiedPublicProductFilter({
-    _id: { $ne: product._id },
+const PUBLIC_RECOMMENDATION_FIELDS =
+  '_id slug title images imageRatios price priceAfterDiscount priceBeforeDiscount discount attributes category categoryId subcategoryId legacyCategoryName legacySubcategoryName onlineExclusive city condition status countryId user tags viewsCount salesCount createdAt';
+
+// A source listing and every suggestion must obey the paid/public and market
+// restrictions of the catalog. Seller restrictions apply even if a product
+// was independently approved.
+export const relatedProductVisibilityFilter = async (countryContext, blockedSellerIds = null) => {
+  const blocked = blockedSellerIds ?? await getBlockedSellerObjectIds();
+  return withVerifiedPublicProductFilter({
     status: 'approved',
-    tags: { $in: tagIds }
+    ...buildCountryDataFilter(countryContext),
+    ...(blocked.length ? { user: { $nin: blocked } } : {})
   });
-  const candidates = await Product.find(visibleFilter)
-    .populate('tags', 'name slug color icon visibility status')
-    .populate('user', 'name shopName shopLogo shopVerified slug')
-    .limit(80)
-    .lean();
-  return candidates
-    .map((candidate) => {
-      const candidateTagIds = (candidate.tags || []).map((tag) => String(tag._id || tag));
-      const matchingTags = candidateTagIds.filter((tagId) => tagIds.includes(tagId));
-      const interestMatches = candidateTagIds.filter((tagId) => interestSet.has(tagId)).length;
-      const recommendationScore =
-        matchingTags.length * 10 +
-        (candidate.category === product.category ? 5 : 0) +
-        (candidate.city === product.city ? 3 : 0) +
-        (String(candidate.user?._id || candidate.user) === String(product.user?._id || product.user) ? 2 : 0) +
-        interestMatches * 4 +
-        Math.min(5, Math.log10(Number(candidate.viewsCount || 0) + Number(candidate.salesCount || 0) * 10 + 1));
-      return { ...candidate, matchingTagCount: matchingTags.length, recommendationScore };
-    })
-    .sort((a, b) => b.recommendationScore - a.recommendationScore)
-    .slice(0, Math.max(1, Math.min(30, Number(limit) || 12)));
+};
+
+export const findRelatedProductsByTags = async (product, {
+  limit = 12, userInterests = [], countryContext, visibilityFilter
+} = {}) => {
+  if (!countryContext?.countryId) return [];
+  const count = Math.max(1, Math.min(30, Math.floor(Number(limit) || 12)));
+  const [nodes, visibleFilter] = await Promise.all([
+    loadCatalogCategoryNodes(countryContext.code),
+    visibilityFilter || relatedProductVisibilityFilter(countryContext)
+  ]);
+  const groups = resolveRelatedCatalogFilters(nodes, product);
+  const rawTags = (product.tags || []).map(tag => tag?._id || tag);
+  const now = new Date();
+  const publicTagIds = rawTags.length
+    ? (await Tag.find({
+        _id: { $in: rawTags }, status: 'active', visibility: 'public', deletedAt: null,
+        $and: [
+          { $or: [{ campaignStartsAt: null }, { campaignStartsAt: { $lte: now } }] },
+          { $or: [{ campaignEndsAt: null }, { campaignEndsAt: { $gte: now } }] }
+        ]
+      }).select('_id').lean()).map(tag => tag._id)
+    : [];
+  const tagIds = new Set(publicTagIds.map(String));
+  const interestSet = new Set(userInterests.map(String));
+  const tagFilter = publicTagIds.length ? { tags: { $in: publicTagIds } } : null;
+  const baseFilter = {
+    $and: [
+      visibleFilter,
+      { _id: { $ne: product._id } },
+      { $expr: publicProductAvailableExpression }
+    ]
+  };
+
+  const rank = (candidate, match) => {
+    const candidateTagIds = (candidate.tags || []).map(tag => String(tag?._id || tag));
+    const matchingTags = candidateTagIds.filter(tagId => tagIds.has(tagId));
+    const interestMatches = candidateTagIds.filter(tagId => interestSet.has(tagId)).length;
+    const recommendationScore =
+      matchingTags.length * 10 +
+      (candidate.city && candidate.city === product.city ? 3 : 0) +
+      (String(candidate.user?._id || candidate.user) === String(product.user?._id || product.user) ? 2 : 0) +
+      interestMatches * 4 +
+      Math.min(5, Math.log10(Number(candidate.viewsCount || 0) + Number(candidate.salesCount || 0) * 10 + 1));
+    // The scoring-only assignment IDs should not expose non-public tags.
+    const { tags: _tags, ...publicFields } = candidate;
+    return { ...publicFields, matchingTagCount: matchingTags.length, recommendationScore, recommendationMatch: match, ...(match === 'subcategory' && groups.label ? { recommendationCategory: groups.label } : {}) };
+  };
+
+  const fetchGroup = async (filters, match) => {
+    const candidates = await Product.find({ $and: [baseFilter, ...filters] })
+      .select(PUBLIC_RECOMMENDATION_FIELDS)
+      .populate('user', 'name shopName shopLogo shopVerified slug')
+      .sort({ salesCount: -1, createdAt: -1, _id: -1 })
+      .limit(80).lean();
+    return candidates
+      .map(candidate => rank(candidate, match))
+      .sort((a, b) => b.recommendationScore - a.recommendationScore)
+      .slice(0, count);
+  };
+
+  // Keep precise results even if their number is small. Padding with generic
+  // furniture after a relevant coiffeuse is more distracting than useful.
+  if (groups.primary) {
+    const precise = await fetchGroup([groups.primary], 'subcategory');
+    if (precise.length) return precise;
+  }
+  if (tagFilter) {
+    const tagged = await fetchGroup([...(groups.broad ? [groups.broad] : []), tagFilter], 'tags');
+    if (tagged.length) return tagged;
+  }
+  return groups.broad ? fetchGroup([groups.broad], 'category') : [];
 };
 
 export const updateTagMetric = async (tagId, metric, amount = 1) => {

@@ -6,7 +6,9 @@ import Bundle from '../models/bundleModel.js';
 import GuestCartMerge from '../models/guestCartMergeModel.js';
 import City from '../models/cityModel.js';
 import Commune from '../models/communeModel.js';
+import { getRuntimeConfig } from '../services/configService.js';
 
+vi.mock('../services/configService.js', () => ({ getRuntimeConfig: vi.fn(async () => true) }));
 vi.mock('../utils/cache.js', () => ({ invalidateUserCache: vi.fn() }));
 vi.mock('../utils/slugUtils.js', () => ({ ensureModelSlugsForItems: vi.fn() }));
 vi.mock('../utils/publicProductVisibility.js', () => ({
@@ -29,6 +31,7 @@ const call = async (handler, body) => {
 };
 beforeEach(() => {
   vi.restoreAllMocks();
+  vi.mocked(getRuntimeConfig).mockReset().mockResolvedValue(true);
   receipts = new Set();
   products = [{ _id: productId, title: 'Article', price: 10000, status: 'approved', countryId, currency: 'XAF', listingFeeSettled: true,
     user: { _id: sellerId, freeDeliveryEnabled: false }, deliveryFee: 1200,
@@ -73,6 +76,30 @@ describe('guest shopping and delivery', () => {
   it('estimates commune fees once per seller and includes selected-option prices', async () => {
     const res = await call(estimateCartDelivery, { items: [selection('S', 2), selection('L')], cityId: 'city', communeId: 'commune' });
     expect(res.json.mock.calls[0][0]).toMatchObject({ subtotal: 28000, deliveryFeeTotal: 750, total: 28750, bySeller: { [sellerId]: { fee: 750, source: 'COMMUNE_FIXED' } } });
+  });
+  it('estimates guest full-payment delivery using the country-scoped offer, not a client-supplied waiver', async () => {
+    const body = { items: [selection('L', 2)], cityId: 'city', communeId: 'commune', guestFullPayment: true };
+    const free = await call(estimateCartDelivery, body);
+    expect(getRuntimeConfig).toHaveBeenCalledWith('full_payment_promotion_enabled', { countryId, fallback: true });
+    expect(getRuntimeConfig).toHaveBeenCalledWith('enable_full_payment_free_delivery', { countryId, fallback: true });
+    expect(free.json.mock.calls[0][0]).toMatchObject({
+      subtotal: 24000, deliveryFeeTotal: 0, total: 24000, deliveryFeeWaived: true,
+      bySeller: { [sellerId]: { fee: 0, source: 'FULL_PAYMENT_WAIVER' } }
+    });
+    vi.mocked(getRuntimeConfig).mockImplementation(async (key) => key === 'full_payment_promotion_enabled');
+    const paid = await call(estimateCartDelivery, body);
+    expect(paid.json.mock.calls[0][0]).toMatchObject({
+      subtotal: 24000, deliveryFeeTotal: 750, total: 24750, deliveryFeeWaived: false
+    });
+  });
+  it('never returns a waived estimate for an article that cannot be delivered', async () => {
+    products[0].deliveryAvailable = false;
+    const response = await call(estimateCartDelivery, {
+      items: [selection()], cityId: 'city', communeId: 'commune', guestFullPayment: true
+    });
+    expect(response.status).toHaveBeenCalledWith(400);
+    expect(response.json.mock.calls[0][0].total).toBeUndefined();
+    expect(getRuntimeConfig).not.toHaveBeenCalled();
   });
   it('rejects an unavailable destination instead of returning a zero fee', async () => {
     Commune.findOne.mockReturnValue({ lean: async () => null });

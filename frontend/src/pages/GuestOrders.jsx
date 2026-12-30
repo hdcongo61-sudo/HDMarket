@@ -4,6 +4,8 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { ShieldCheckIcon, ArrowLeftIcon, CheckCircleIcon } from '@heroicons/react/24/outline';
 import AuthContext from '../context/AuthContext';
 import useCheckoutSelection from '../hooks/useCheckoutSelection';
+import useDeliveryEstimate from '../hooks/useDeliveryEstimate';
+import { getCheckoutAcquisitionPayload } from '../utils/socialAttribution';
 import { finishBuyNow } from '../utils/buyNow';
 import { useCountry } from '../context/CountryContext';
 import { useAppSettings } from '../context/AppSettingsContext';
@@ -28,27 +30,67 @@ const labels = {
 const readSession = () => {
   try { return JSON.parse(sessionStorage.getItem(storageKey) || 'null'); } catch { return null; }
 };
-// The cart preview is informational here; delivery and the final payment amount
-// are recalculated by the guest quote after verification.
-function knownAmount(value) {
+// Pre-verification pricing is deliberately an estimate; the authenticated
+// guest quote and the final PawaPay request independently validate the total.
+function knownAmount(value, minimum = 0) {
   return (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) &&
-    Number.isFinite(Number(value)) && Number(value) > 0;
+    Number.isFinite(Number(value)) && Number(value) >= minimum;
 }
 
-function GuestOrderSummary({ items, subtotal }) {
+function guestSubtotal(items, subtotal) {
   const lineTotals = items.map(item => item.lineTotal);
-  const estimatedSubtotal = !lineTotals.every(knownAmount)
-    ? null
-    : knownAmount(subtotal)
-      ? Number(subtotal)
-      : lineTotals.reduce((sum, total) => sum + Number(total), 0);
+  if (!items.length || !lineTotals.every(value => knownAmount(value, 1))) return null;
+  return knownAmount(subtotal, 1) ? Number(subtotal) : lineTotals.reduce((sum, total) => sum + Number(total), 0);
+}
 
+function GuestPriceBreakdown({ items, subtotal, deliveryMode, estimate, address }) {
+  const cartSubtotal = guestSubtotal(items, subtotal);
+  // Delivery estimate may be newer than the original cart (e.g. a seller
+  // edits a price). Display its subtotal, but keep the item preview labelled.
+  const serverSubtotal = estimate.data?.subtotal;
+  const hasServerQuote = deliveryMode === 'DELIVERY' &&
+    knownAmount(serverSubtotal, 1) && knownAmount(estimate.data?.deliveryFeeTotal) &&
+    knownAmount(estimate.data?.total, 1);
+  const estimatedSubtotal = hasServerQuote ? Number(serverSubtotal) : cartSubtotal;
+  const delivery = deliveryMode === 'PICKUP' ? 0
+    : hasServerQuote ? Number(estimate.data.deliveryFeeTotal) : null;
+  const total = deliveryMode === 'PICKUP' ? cartSubtotal : hasServerQuote ? Number(estimate.data.total) : null;
+  const receivedQuote = (deliveryMode === 'PICKUP' || hasServerQuote) && total !== null;
+  const changedSubtotal = hasServerQuote && cartSubtotal !== null && estimatedSubtotal !== cartSubtotal;
+
+  return <div className="space-y-2 border-t border-stone-200 pt-3" aria-label="Estimation du total" aria-live="polite">
+    <p className="flex flex-wrap justify-between gap-2">
+      <span>Sous-total estimé</span><b>{estimatedSubtotal !== null ? money(estimatedSubtotal) : 'À confirmer'}</b>
+    </p>
+    <p className="flex flex-wrap justify-between gap-2">
+      <span>Frais de livraison</span>
+      <b>{deliveryMode === 'PICKUP' ? 'Aucun (retrait)' : delivery === null ? 'À confirmer' : delivery === 0 ? 'Offerts' : money(delivery)}</b>
+    </p>
+    {deliveryMode === 'DELIVERY' && estimate.data?.deliveryFeeWaived === true &&
+      <p className="text-xs text-emerald-800">Livraison offerte avec le paiement intégral, selon l’offre actuelle.</p>}
+    {deliveryMode === 'DELIVERY' && !address.communeId &&
+      <p className="text-xs text-stone-600">Choisissez une ville et une commune pour calculer les frais de livraison.</p>}
+    {deliveryMode === 'DELIVERY' && estimate.loading &&
+      <p role="status" className="text-xs text-stone-600">Calcul des frais de livraison…</p>}
+    {deliveryMode === 'DELIVERY' && estimate.error &&
+      <div className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900" role="alert">
+        {estimate.error} <button type="button" className="min-h-10 font-bold underline" onClick={estimate.retry}>Réessayer</button>
+      </div>}
+    {changedSubtotal && <p className="text-xs text-amber-900">Le prix des articles a été actualisé pour cette estimation. Les détails seront confirmés avant le paiement.</p>}
+    <p className="flex flex-wrap items-baseline justify-between gap-2 border-t border-dashed border-stone-200 pt-3">
+      <span className="font-bold">Total estimé</span><strong className="text-lg font-black text-orange-800">{receivedQuote ? money(total) : 'À confirmer'}</strong>
+    </p>
+    <p className="text-xs leading-relaxed text-stone-600">Le total définitif sera vérifié avant le paiement. Aucun paiement n’est effectué lors de la vérification de votre contact.</p>
+  </div>;
+}
+
+function GuestOrderSummary({ items, subtotal, reception, ...pricing }) {
   return (
-    <section aria-labelledby="guest-order-summary-title" className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
-      <h2 id="guest-order-summary-title" className="mb-3 font-bold">Récapitulatif de votre achat</h2>
+    <section aria-labelledby="guest-order-summary-title" className="space-y-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-6">
+      <h2 id="guest-order-summary-title" className="font-bold">Récapitulatif de votre achat</h2>
       <ul className="max-h-52 divide-y divide-stone-100 overflow-y-auto overscroll-contain">
         {items.map((item, index) => (
-          <li key={index} className="flex min-w-0 items-start justify-between gap-3 py-2 first:pt-0 last:pb-0">
+          <li key={index} className="flex min-w-0 flex-wrap items-start justify-between gap-2 py-2 first:pt-0 last:pb-0 sm:flex-nowrap sm:gap-3">
             <div className="min-w-0 flex-1">
               <p className="break-words font-semibold">{item.product?.title || 'Article sélectionné'}</p>
               {item.selectedAttributes?.length > 0 && <p className="break-words text-xs text-stone-600">
@@ -56,17 +98,49 @@ function GuestOrderSummary({ items, subtotal }) {
               </p>}
               <p className="text-xs text-stone-600">Quantité : {item.quantity}</p>
             </div>
-            <b className="shrink-0 text-right">{knownAmount(item.lineTotal) ? money(item.lineTotal) : 'À confirmer'}</b>
+            <b className="shrink-0 text-right">{knownAmount(item.lineTotal, 1) ? money(item.lineTotal) : 'À confirmer'}</b>
           </li>
         ))}
       </ul>
-      <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2 border-t border-stone-200 pt-3">
-        <span className="font-semibold">Sous-total estimé</span>
-        <strong className="text-base text-orange-800">{estimatedSubtotal !== null ? money(estimatedSubtotal) : 'À confirmer'}</strong>
-      </div>
-      <p className="mt-1 text-xs leading-relaxed text-stone-600">Hors frais de livraison éventuels. Le total définitif sera confirmé avant le paiement.</p>
+      {reception}
+      <GuestPriceBreakdown items={items} subtotal={subtotal} {...pricing} />
     </section>
   );
+}
+
+function GuestReception({ deliveryMode, pickupAvailable, deliveryAvailable, changeMode, cities, localCommunes,
+  address, changeAddress, settingsLoading, unavailable, busy, verified = false }) {
+  return <div className="space-y-3">
+    <fieldset disabled={busy} className="grid grid-cols-2 gap-2 border-t border-stone-200 pt-2">
+      <legend className="mb-2 font-bold">Comment récupérer votre achat ?</legend>
+      {['PICKUP', 'DELIVERY'].map(mode => {
+        const available = mode === 'PICKUP' ? pickupAvailable : deliveryAvailable;
+        const selected = deliveryMode === mode;
+        return <button key={mode} type="button" aria-pressed={selected} disabled={!available || busy}
+          className={`min-h-14 min-w-0 rounded-xl border px-2 py-2 text-left text-sm font-semibold transition ${selected ? 'border-orange-700 bg-orange-50 text-orange-900' : 'border-stone-300 bg-white'} disabled:cursor-not-allowed disabled:opacity-50`}
+          onClick={() => changeMode(mode)}>
+          {mode === 'PICKUP' ? 'Retrait en boutique' : 'Livraison'}
+          <span className="mt-1 block text-xs font-normal">{!available ? 'Indisponible' : mode === 'PICKUP' ? 'Sans frais de livraison' : 'Selon votre zone'}</span>
+        </button>;
+      })}
+    </fieldset>
+    {!deliveryMode && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Ces articles ne partagent pas de mode de réception. Commandez-les séparément ou modifiez votre panier.</p>}
+    {deliveryMode === 'DELIVERY' && <>
+      <label className="block">Ville<select required={verified} disabled={busy || settingsLoading} className={input} value={address.cityId}
+        onChange={e => changeAddress({ ...address, cityId: e.target.value, communeId: '' })}>
+        <option value="">Choisir une ville</option>{cities.map(c => <option key={c._id} value={c._id}>{c.name}</option>)}
+      </select></label>
+      {settingsLoading && <p role="status">Chargement des zones de livraison…</p>}
+      {unavailable && <p role="status" className="rounded-xl bg-amber-50 p-3 text-amber-900">Aucune commune desservie dans cette ville. Choisissez une autre ville ou le retrait si disponible.</p>}
+      <label className="block">Commune<select required={verified} className={input} disabled={busy || !localCommunes.length} value={address.communeId}
+        onChange={e => changeAddress({ ...address, communeId: e.target.value })}>
+        <option value="">Choisir une commune</option>{localCommunes.map(c => <option key={c._id} value={c._id}>{c.name}</option>)}
+      </select></label>
+      {verified ? <label className="block">Adresse complète<input disabled={busy} required className={input} minLength={4} maxLength={300} value={address.addressLine}
+        onChange={e => changeAddress({ ...address, addressLine: e.target.value })} /></label>
+        : <p className="text-xs text-stone-600">Votre adresse complète sera demandée après la vérification de votre contact.</p>}
+    </>}
+  </div>;
 }
 
 function redirectPayment(url) {
@@ -100,22 +174,44 @@ export default function GuestOrders({ tracking = false }) {
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [deliveryMode, setMode] = useState('PICKUP');
+  const [preferredMode, setMode] = useState('PICKUP');
   const [address, setAddress] = useState({ cityId: '', communeId: '', addressLine: '' });
   const [quote, setQuote] = useState(null);
   const [accepted, setAccepted] = useState(false);
   const [status, setStatus] = useState(null);
   const [reload, setReload] = useState(0);
   const items = cart?.items || [];
+  const pickupAvailable = Boolean(items.length) && items.every(item => item.product?.pickupAvailable !== false);
+  const deliveryAvailable = Boolean(items.length) && items.every(item => item.product?.deliveryAvailable !== false);
+  const deliveryMode = preferredMode === 'PICKUP' && pickupAvailable ? 'PICKUP'
+    : preferredMode === 'DELIVERY' && deliveryAvailable ? 'DELIVERY'
+    : pickupAvailable ? 'PICKUP' : deliveryAvailable ? 'DELIVERY' : null;
+  const localCommunes = communes.filter(c => String(c.cityId?._id || c.cityId) === address.cityId);
+  const unavailable = !settingsLoading && deliveryMode === 'DELIVERY' && address.cityId && !localCommunes.length;
+  const validZone = deliveryMode !== 'DELIVERY' || (!settingsLoading && cities.some(c => String(c._id) === address.cityId) &&
+    localCommunes.some(c => String(c._id) === address.communeId));
+  const estimate = useDeliveryEstimate({
+    items, cityId: address.cityId, communeId: address.communeId,
+    enabled: !tracking && !user && !loading && deliveryMode === 'DELIVERY' && validZone && Boolean(countryId),
+    countryId, guestFullPayment: true
+  });
   const selection = {
     items: guestCartSelections({ items }), deliveryMode,
     ...(deliveryMode === 'DELIVERY' && { shippingAddress: address })
   };
-  const cartKey = JSON.stringify(selection);
+  const cartKey = JSON.stringify({ countryId, ...selection });
   const reviewed = quote?.key === cartKey;
   const trackPath = '/guest/track?ref=' + encodeURIComponent(reference);
-  const localCommunes = communes.filter(c => String(c.cityId?._id || c.cityId) === address.cityId);
-  const unavailable = !settingsLoading && deliveryMode === 'DELIVERY' && address.cityId && !localCommunes.length;
+  const changeMode = mode => { setMode(mode); setQuote(null); setAccepted(false); };
+  const changeAddress = next => { setAddress(next); setQuote(null); setAccepted(false); };
+  const receptionProps = { deliveryMode, pickupAvailable, deliveryAvailable, changeMode, cities, localCommunes,
+    address, changeAddress, settingsLoading, unavailable, busy };
+  const priceProps = { items, subtotal: cart?.totals?.subtotal, deliveryMode, estimate, address };
+  const canVerify = tracking || Boolean(deliveryMode && validZone);
+  const priorEstimate = deliveryMode === 'PICKUP'
+    ? guestSubtotal(items, cart?.totals?.subtotal)
+    : estimate.data?.total;
+  const priceChanged = reviewed && knownAmount(priorEstimate, 1) && Number(priorEstimate) !== Number(quote.amount);
   const post = async (path, body = {}) => {
     const headers = {};
     if (countryId) headers['x-country-id'] = countryId;
@@ -154,6 +250,7 @@ export default function GuestOrders({ tracking = false }) {
       ...(!sms ? { email: email.trim().toLowerCase() } : {}),
       ...(tracking ? { reference } : {})
     };
+    if (!canVerify) return;
     if (!sent) {
       await post('send-code', contact);
       setSent(true);
@@ -169,7 +266,7 @@ export default function GuestOrders({ tracking = false }) {
     if (result.pending && !tracking) navigate('/guest/track', { replace: true });
   };
   const pay = async () => {
-    if (!reviewed || !accepted) return;
+    if (!reviewed || !accepted || !canVerify) return;
     const currentCart = readGuestCart(countryId);
     if (session.countryId !== countryId ||
         (partial && remainingGuestItems(currentCart, selection.items).length !== currentCart.items.length - selection.items.length) ||
@@ -184,7 +281,7 @@ export default function GuestOrders({ tracking = false }) {
     catch { /* Recovery by reference remains available. */ }
     let result;
     try {
-      result = await post('pay', { ...selection, accepted, amount: quote.amount, legalVersion: LEGAL_VERSION });
+      result = await post('pay', { ...selection, accepted, amount: quote.amount, legalVersion: LEGAL_VERSION, acquisition: getCheckoutAcquisitionPayload() });
     } catch (e) {
       if (e.response?.status === 400) {
         setQuote(null);
@@ -195,6 +292,12 @@ export default function GuestOrders({ tracking = false }) {
     if (result.redirectUrl) redirectPayment(result.redirectUrl);
     else navigate(trackPath, { replace: true });
   };
+
+  useEffect(() => {
+    // A changed cart, destination, or country invalidates consent and quote.
+    setQuote(null);
+    setAccepted(false);
+  }, [cartKey]);
 
   useEffect(() => {
     if (!tracking || !session) return undefined;
@@ -247,8 +350,12 @@ export default function GuestOrders({ tracking = false }) {
           <Link className="block rounded-xl bg-orange-50 p-3 font-bold text-orange-900" to="/guest/track">
             Vérifier le paiement précédent · {previous.reference}
           </Link>}
-        <GuestOrderSummary items={items} subtotal={cart?.totals?.subtotal} />
-        <Link className={secondary} to="/login" state={{ from: signedInPath }}>Se connecter pour commander</Link>
+        <GuestOrderSummary {...priceProps} reception={<GuestReception {...receptionProps} />} />
+        <div className="space-y-2 rounded-xl border border-stone-200 bg-white p-3 text-sm">
+          <p className="font-semibold">Commande sans compte : paiement intégral avec PawaPay.</p>
+          <p className="text-xs text-stone-600">D’autres options de paiement peuvent être disponibles selon le produit avec un compte HDMarket.</p>
+          <Link className={secondary} to="/login" state={{ from: signedInPath }}>Se connecter pour commander</Link>
+        </div>
       </>}
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-red-800">{error}</p>}
       {!session ? (
@@ -279,7 +386,7 @@ export default function GuestOrders({ tracking = false }) {
           {sent && <label className="block">Code à 6 chiffres reçu par {sms ? 'SMS' : 'e-mail'}
             <input className={input} autoFocus required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} />
           </label>}
-          <button className={primary} disabled={busy || !countryId}>{busy ? 'Patientez…' : sent ? 'Vérifier le code' : sms ? 'Recevoir le code SMS' : 'Recevoir le code par e-mail'}</button>
+          <button className={primary} disabled={busy || !countryId || !canVerify}>{busy ? 'Patientez…' : sent ? 'Vérifier le code' : sms ? 'Recevoir le code SMS' : 'Recevoir le code par e-mail'}</button>
           {sent && <button className={secondary} type="button" disabled={busy} onClick={() => { setSent(false); setCode(''); }}>Modifier ou renvoyer le code</button>}
           {!tracking && <Link className="block text-center font-semibold text-orange-800" to="/guest/track">Déjà payé ? Suivre ma commande</Link>}
         </form>
@@ -292,36 +399,18 @@ export default function GuestOrders({ tracking = false }) {
           });
         }}>
           <p className="flex items-center gap-2 font-semibold text-emerald-800"><CheckCircleIcon className="h-5 w-5" /> {sms ? 'Numéro vérifié' : 'E-mail vérifié'} · {sms ? phone : email}</p>
-          <fieldset className="flex gap-2">
-            <legend className="mb-2 font-bold">Réception</legend>
-            {['PICKUP', 'DELIVERY'].map(mode => (
-              <button key={mode} type="button" aria-pressed={deliveryMode === mode} disabled={busy}
-                className={secondary + (deliveryMode === mode ? ' border-orange-700 bg-orange-50 text-orange-900' : '')}
-                onClick={() => { setMode(mode); setQuote(null); setAccepted(false); }}>
-                {mode === 'PICKUP' ? 'Retrait' : 'Livraison'}
-              </button>
-            ))}
-          </fieldset>
-          {deliveryMode === 'DELIVERY' && <>
-            <label className="block">Ville<select required className={input} value={address.cityId} onChange={e => setAddress({ ...address, cityId: e.target.value, communeId: '' })}>
-              <option value="">Choisir une ville</option>{cities.map(c => <option key={c._id} value={c._id}>{c.name}</option>)}
-            </select></label>
-            {settingsLoading && <p role="status">Chargement des zones de livraison…</p>}
-            {unavailable && <p role="status" className="rounded-xl bg-amber-50 p-3 text-amber-900">Aucune commune desservie dans cette ville. Choisissez une autre ville ou le retrait si disponible.</p>}
-            <label className="block">Commune<select required className={input} disabled={!localCommunes.length} value={address.communeId} onChange={e => setAddress({ ...address, communeId: e.target.value })}>
-              <option value="">Choisir une commune</option>{localCommunes.map(c => <option key={c._id} value={c._id}>{c.name}</option>)}
-            </select></label>
-            <label className="block">Adresse complète<input required className={input} minLength={4} maxLength={300} value={address.addressLine} onChange={e => setAddress({ ...address, addressLine: e.target.value })} /></label>
-          </>}
+          <GuestReception {...receptionProps} verified />
           <h2 className="border-t pt-4 font-bold">Votre panier</h2>
           {items.map((item, i) => <div key={i} className="flex gap-3">
             <span>{item.quantity} ×</span><div className="min-w-0 flex-1 break-words">{item.product?.title}
               <p className="text-xs text-stone-600">{item.selectedAttributes?.map(a => a.value).join(' · ')}</p>
             </div><b>{money(item.lineTotal)}</b>
           </div>)}
+          {!reviewed && <GuestPriceBreakdown {...priceProps} />}
           {reviewed && <>
             <p className="flex justify-between">Livraison <b>{money(quote.delivery)}</b></p>
-            <p className="flex justify-between text-lg font-black">Total <span>{money(quote.amount)}</span></p>
+            {priceChanged && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Le total a été actualisé depuis l’estimation précédente de {money(priorEstimate)}. Vérifiez ce nouveau montant avant de payer.</p>}
+            <p className="flex flex-wrap justify-between gap-2 text-lg font-black">Total <span>{money(quote.amount)}</span></p>
             <div className="space-y-1 rounded-xl bg-orange-50 p-3">
               <p>Conservez votre référence de suivi <strong className="break-all">{reference}</strong></p>
               {quote.referenceEmailStatus === 'sent' && <p className="text-sm font-medium text-emerald-800" role="status">
@@ -341,7 +430,7 @@ export default function GuestOrders({ tracking = false }) {
             <label className="flex items-start gap-2"><input type="checkbox" required checked={accepted} onChange={e => setAccepted(e.target.checked)} />
               <span>J’accepte les <Link className="underline" to="/conditions-vente" target="_blank">conditions de vente</Link>.</span></label>
           </>}
-          <button className={primary} disabled={busy || loading || !items.length || Boolean(unavailable) || (deliveryMode === 'DELIVERY' && !address.communeId) || (reviewed && !accepted)}>
+          <button className={primary} disabled={busy || loading || !items.length || !canVerify || (reviewed && !accepted)}>
             {busy ? 'Patientez…' : reviewed ? 'Payer avec PawaPay' : 'Vérifier le total'}
           </button>
           <button type="button" disabled={busy} className={secondary} onClick={reset}>Modifier mes coordonnées</button>

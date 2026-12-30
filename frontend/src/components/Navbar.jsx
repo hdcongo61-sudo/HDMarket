@@ -1,4 +1,5 @@
 import AccountVerifiedBadge from './AccountVerifiedBadge';
+import { PwaInstallMenuLink } from './HomePwaInstallCard';
 import { normalizeSearchText, splitSearchHighlights } from '../utils/searchText';
 import useCatalogCacheScope from '../hooks/useCatalogCacheScope';
 import { createPortal } from 'react-dom';
@@ -4455,6 +4456,8 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                 <SparklesIcon className="h-5 w-5" />
                 {t('nav.benefits', 'Pourquoi HDMarket')}
               </NavLink>
+
+              <PwaInstallMenuLink onNavigate={() => setIsMenuOpen(false)} />
 
               <NavLink
                 to="/a-propos"

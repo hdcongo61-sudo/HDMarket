@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
-import { formatPriceWithStoredSettings } from '../utils/priceFormatter';
+import { getProductCardPricing } from '../utils/productPricing';
+import CatalogPrice from './CatalogPrice';
 import { buildProductPath } from '../utils/links';
 
 const STORAGE_KEY = 'hdmarket:daily-deals-cache';
@@ -27,7 +28,7 @@ export default function DailyDealsStrip() {
       .then(({ data }) => {
         if (!active) return;
         const fetched = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : [];
-        const deals = fetched.filter((product) => Number(product.discount) > 0).slice(0, 6);
+        const deals = fetched.filter((product) => getProductCardPricing(product).hasDiscount).slice(0, 6);
         // Clear cached offers when the server returns no discounts.
         setItems(deals);
         try {
@@ -55,7 +56,9 @@ export default function DailyDealsStrip() {
         <Link to="/top-deals" className="text-xs font-bold text-orange-800">Voir tout</Link>
       </div>
       <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollbarWidth: 'none' }}>
-        {items.map((product) => (
+        {items.map((product) => {
+          const pricing = getProductCardPricing(product);
+          return (
           <Link
             key={product._id || product.id}
             to={buildProductPath(product)}
@@ -68,7 +71,7 @@ export default function DailyDealsStrip() {
                 <img src={product.images[0]} alt={product.title} loading="lazy" className="h-full w-full object-cover" />
               ) : null}
               <span className="absolute left-1.5 top-1.5 rounded-full bg-[#e85d00] px-1.5 py-0.5 text-[10px] font-black text-white">
-                -{Math.round(product.discount)}%
+                -{Math.round(pricing.discount)}%
               </span>
             </div>
             <div className="p-1.5">
@@ -76,18 +79,12 @@ export default function DailyDealsStrip() {
                 {product.title}
               </p>
               <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
-                <span className="text-sm font-black text-orange-700">
-                  {formatPriceWithStoredSettings(product.price)}
-                </span>
-                {Number(product.priceBeforeDiscount) > 0 ? (
-                  <span className="text-xs text-neutral-500 line-through">
-                    {formatPriceWithStoredSettings(product.priceBeforeDiscount)}
-                  </span>
-                ) : null}
+                <CatalogPrice product={product} pricing={pricing} className="text-sm font-black text-orange-700" />
               </div>
             </div>
           </Link>
-        ))}
+          );
+        })}
       </div>
     </section>
   );

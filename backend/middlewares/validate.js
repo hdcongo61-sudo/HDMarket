@@ -1,5 +1,6 @@
 import Joi from 'joi';
 import { LEGAL_VERSION } from '../config/legalPolicy.js';
+import { MARKETING_SOURCES, MARKETING_MEDIA, MARKETING_EVIDENCE, MARKETING_CAMPAIGN_PATTERN } from '../utils/marketingAttribution.js';
 
 // French labels for the field names end users can actually recognize.
 // Anything missing here falls back to the raw key name rather than crashing —
@@ -143,6 +144,20 @@ const transactionCodeSchema = Joi.string()
   .pattern(/^\d{10}$/)
   .messages({ 'string.pattern.base': 'Le code de transaction doit contenir exactement 10 chiffres.' });
 
+// Acquisition is optional. Provider IDs are re-validated server-side; campaign
+// tags are bounded browser-reported hints, not authenticated marketing data.
+export const checkoutAcquisitionSchema = Joi.object({
+  socialClickId: Joi.string().hex().length(24).allow('', null),
+  socialInteractionId: Joi.string().hex().length(24).allow('', null),
+  socialCampaignId: Joi.string().hex().length(24).allow('', null),
+  marketing: Joi.object({
+    source: Joi.string().valid(...MARKETING_SOURCES).required(),
+    medium: Joi.string().valid(...MARKETING_MEDIA).required(),
+    evidence: Joi.string().valid(...MARKETING_EVIDENCE).required(),
+    campaign: Joi.string().max(64).pattern(MARKETING_CAMPAIGN_PATTERN).allow('')
+  })
+}).allow(null);
+
 // Keys shared by every orderCheckout alternative (single-payment, per-seller, sponsored).
 const checkoutBaseKeys = {
   deliveryMode: Joi.string().valid('PICKUP', 'DELIVERY').default('PICKUP'),
@@ -158,11 +173,7 @@ const checkoutBaseKeys = {
   // each one against real SocialClick/SocialInteraction/SocialCampaign
   // records before ever persisting it (see attributionService.js). Never
   // trust these values on their own.
-  acquisition: Joi.object({
-    socialClickId: Joi.string().hex().length(24).allow('', null),
-    socialInteractionId: Joi.string().hex().length(24).allow('', null),
-    socialCampaignId: Joi.string().hex().length(24).allow('', null)
-  }).allow(null)
+  acquisition: checkoutAcquisitionSchema
 };
 
 const selectedAttributeSchema = Joi.object({
@@ -922,6 +933,7 @@ export const schemas = {
   }),
 	  installmentCheckout: Joi.object({
     directPurchase: Joi.boolean().optional(),
+    acquisition: checkoutAcquisitionSchema,
 	    productId: Joi.string().hex().length(24).required(),
 	    quantity: Joi.number().integer().min(1).default(1),
 	    firstPaymentAmount: Joi.number().positive().required(),
@@ -1338,6 +1350,7 @@ export const schemas = {
     boost_expired: Joi.boolean(),
     promo_expired: Joi.boolean(),
     promotional: Joi.boolean(),
+    onboarding: Joi.boolean(),
     shop_review: Joi.boolean(),
     shop_follow: Joi.boolean(),
     payment_pending: Joi.boolean(),

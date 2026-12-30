@@ -28,6 +28,7 @@ import {
   updateNotificationState,
   bulkDeleteNotifications,
   trackNotificationClick,
+  trackOnboardingNotificationOpen,
   getFavorites,
   addFavorite,
   removeFavorite,
@@ -168,6 +169,7 @@ router.patch('/notifications/read', markNotificationsRead);
 router.patch('/notifications/:id/state', validate(schemas.idParam, 'params'), updateNotificationState);
 router.post('/notifications/bulk-delete', bulkDeleteNotifications);
 router.post('/notifications/:id/click', validate(schemas.idParam, 'params'), trackNotificationClick);
+router.post('/notifications/:id/onboarding-open', validate(schemas.idParam, 'params'), trackOnboardingNotificationOpen);
 router.get('/notification-preferences', getNotificationPreferences);
 router.patch(
   '/notification-preferences',

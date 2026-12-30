@@ -2,6 +2,7 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 import { optionalProtect, protect } from '../middlewares/authMiddleware.js';
 import { requireRole } from '../middlewares/roleMiddleware.js';
+import { requireCountryContext } from '../middlewares/countryMiddleware.js';
 import {
   addTagsToEntity,
   bulkTagAction,
@@ -46,7 +47,7 @@ router.get('/', listPublicTags);
 router.get('/featured/sections', getFeaturedTagSections);
 router.get('/categories', optionalProtect, listTagCategories);
 router.get('/entities/:entityType/:entityId', getPublicEntityTags);
-router.get('/products/:id/related', getRelatedTaggedProducts);
+router.get('/products/:id/related', optionalProtect, requireCountryContext, getRelatedTaggedProducts);
 router.post('/:id/events', tagEventLimiter, trackTagEvent);
 
 // Seller experience.

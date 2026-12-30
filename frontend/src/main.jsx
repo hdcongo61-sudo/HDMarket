@@ -16,9 +16,11 @@ import { registerServiceWorker, unregisterServiceWorker } from './utils/serviceW
 import { initErrorTracking } from './utils/errorTracking';
 import GlobalErrorBoundary from './components/GlobalErrorBoundary';
 import { refreshLaunchConfig } from './utils/launchConfig';
+import pwaInstallService from './services/pwaInstallService';
 import { subscribeToSettingsRefresh } from './utils/settingsRefresh';
 
 initErrorTracking();
+pwaInstallService.start();
 
 // The HTML launch screen is already visible while the app bundle loads.
 // Hand off once per document. Returning from the background is not a new launch.

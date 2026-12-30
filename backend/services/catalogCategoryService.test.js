@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countAssignedCatalogProducts, matchHomeCollectionTitle, resolveCatalogCategoryFilter } from './catalogCategoryService.js';
+import { countAssignedCatalogProducts, matchHomeCollectionTitle, resolveCatalogCategoryFilter, resolveRelatedCatalogFilters } from './catalogCategoryService.js';
 
 const nodes = [
   { _id:'home', slug:'home', name:'Maison & Jardin', level:0 },
@@ -53,5 +53,44 @@ describe('catalog category navigation',()=>{
   it('does not hijack an active category with the same slug in a different family',()=>{
     const custom=[...nodes.filter(n=>n.slug!=='maison-meubles-tv'),{_id:'custom',slug:'maison-meubles-tv',name:'Autre',level:1,parentId:'fashion'}];
     expect(matches(products[0],resolveCatalogCategoryFilter(custom,'maison-meubles-tv'))).toBe(false);
+  });
+});
+
+describe('related discovery groups', () => {
+  const coiffeuses = [
+    ...nodes,
+    { _id:'vanity', slug:'maison-coiffeuses', name:'Coiffeuses', level:1, parentId:'home' }
+  ];
+  const candidates = [
+    ...products,
+    { id:7, category:'meubles', subcategoryId:'furniture', title:'Coiffeuse moderne avec miroir LED' },
+    { id:8, category:'maison-coiffeuses', subcategoryId:'vanity', title:'Collection Pastel' },
+    { id:9, category:'meubles', title:'Table d’onglerie professionnelle' }
+  ];
+  it('uses a precise legacy title collection rather than newest unrelated furniture', () => {
+    const selection = resolveRelatedCatalogFilters(coiffeuses, { ...candidates[6], title: 'Coiffeuse moderne avec miroir LED et vitrine' });
+    expect(selection.label).toBe('maison-coiffeuses');
+    expect(candidates.filter(item => matches(item, selection.primary)).map(x=>x.id)).toEqual([7,8,9]);
+    expect(candidates.filter(item => matches(item, selection.broad)).map(x=>x.id)).toContain(1);
+  });
+  it('does not turn secondary nouns into unrelated suggestions', () => {
+    const selection = resolveRelatedCatalogFilters(coiffeuses, { category:'meubles', title:'Coiffeuse avec vitrine et rangements' });
+    expect(matches({category:'meubles', title:'Vitrine de salon'},selection.primary)).toBe(false);
+    expect(matches({category:'meubles', title:'Coiffeuse avec miroir'},selection.primary)).toBe(true);
+  });
+  it('prioritizes the explicitly assigned new category over a conflicting title', () => {
+    const source = { ...candidates[7], title:'Collection avec étagère' };
+    const selection = resolveRelatedCatalogFilters(coiffeuses, source);
+    expect(candidates.filter(item => matches(item, selection.primary)).map(x=>x.id)).toEqual([7,8,9]);
+    expect(selection.label).toBe('maison-coiffeuses');
+  });
+  it('works for old records even before detailed category nodes exist', () => {
+    const selection = resolveRelatedCatalogFilters([], { category:'meubles', title:'Coiffeuse design' });
+    expect(candidates.filter(item => matches(item, selection.primary)).map(x=>x.id)).toEqual([7,8,9]);
+  });
+  it('does not suggest another category if a custom slug belongs to that market’s taxonomy', () => {
+    const custom = [...nodes, { _id:'custom',slug:'maison-coiffeuses',name:'Autre',level:1,parentId:'fashion' }];
+    const selection = resolveRelatedCatalogFilters(custom,{category:'maison-coiffeuses',subcategoryId:'custom',title:'Coiffeuse'});
+    expect(matches(products[1],selection.broad)).toBe(false);
   });
 });

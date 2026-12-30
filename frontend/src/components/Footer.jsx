@@ -1,10 +1,11 @@
 import React, { useMemo } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowUpRightIcon, EnvelopeIcon, MapPinIcon, PhoneIcon, ShieldCheckIcon, SpeakerWaveIcon } from '@heroicons/react/24/outline';
+import { ArrowUpRightIcon, DevicePhoneMobileIcon, EnvelopeIcon, MapPinIcon, PhoneIcon, ShieldCheckIcon, SpeakerWaveIcon } from '@heroicons/react/24/outline';
 import { useNetworks } from '../hooks/useNetworks';
 import useAppBrandLogo from '../hooks/useAppBrandLogo';
 import { useAppSettings } from '../context/AppSettingsContext';
 import useServiceAvailability from '../hooks/useServiceAvailability';
+import usePwaInstall from '../hooks/usePwaInstall';
 
 const linkClassName =
   'group inline-flex min-h-9 items-center gap-2 text-sm font-semibold text-neutral-300 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hd-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-950';
@@ -322,6 +323,8 @@ function FooterLinkGroup({ title, links, children = null }) {
 }
 
 function AppInstallBadges({ title }) {
+  const { installed } = usePwaInstall();
+  if (installed) return null;
   return (
     <div className="mt-6 border-t border-white/10 pt-5">
       <p className="text-[10px] font-black uppercase tracking-[0.16em] text-neutral-400">
@@ -336,7 +339,7 @@ function AppInstallBadges({ title }) {
           <AppleStoreLogo className="h-7 w-7 shrink-0" />
           <span className="min-w-0 leading-none">
             <span className="block text-[8px] font-bold uppercase tracking-[0.08em] text-neutral-500">
-              Installer sur
+              Via Safari
             </span>
             <span className="mt-1 block text-xs font-black tracking-tight">iPhone / iPad</span>
           </span>
@@ -348,10 +351,10 @@ function AppInstallBadges({ title }) {
           className="group relative flex min-h-24 min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-white/20 bg-neutral-900 px-2 py-3 text-center text-white shadow-lg shadow-black/20 transition hover:-translate-y-0.5 hover:border-white/40 hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hd-accent)]"
           aria-label="Installer HDMarket sur Android"
         >
-          <GooglePlayLogo className="h-7 w-7 shrink-0" />
+          <DevicePhoneMobileIcon className="h-7 w-7 shrink-0" aria-hidden="true" />
           <span className="min-w-0 leading-none">
             <span className="block text-[8px] font-bold uppercase tracking-[0.08em] text-neutral-400">
-              Installer sur
+              Via Chrome
             </span>
             <span className="mt-1 block text-xs font-black tracking-tight">Android</span>
           </span>
@@ -367,17 +370,6 @@ function AppleStoreLogo({ className = '' }) {
     <svg viewBox="0 0 24 24" className={className} aria-hidden="true" fill="currentColor">
       <path d="M17.05 12.54c-.02-2.22 1.81-3.3 1.89-3.35a4.05 4.05 0 0 0-3.19-1.73c-1.34-.14-2.65.8-3.33.8-.7 0-1.76-.78-2.9-.76a4.24 4.24 0 0 0-3.57 2.18c-1.55 2.69-.39 6.65 1.09 8.82.74 1.06 1.6 2.24 2.74 2.2 1.12-.05 1.54-.71 2.89-.71 1.34 0 1.73.71 2.9.68 1.2-.02 1.96-1.06 2.67-2.13a8.8 8.8 0 0 0 1.22-2.48 3.85 3.85 0 0 1-2.41-3.52Z" />
       <path d="M14.87 6.04a3.87 3.87 0 0 0 .89-2.79 3.94 3.94 0 0 0-2.56 1.33 3.7 3.7 0 0 0-.91 2.68 3.26 3.26 0 0 0 2.58-1.22Z" />
-    </svg>
-  );
-}
-
-function GooglePlayLogo({ className = '' }) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
-      <path fill="#00d7fe" d="M3.45 2.42A1.8 1.8 0 0 0 3 3.65v16.7c0 .47.16.9.45 1.23L13.3 12 3.45 2.42Z" />
-      <path fill="#00f076" d="m13.3 12 3.27-3.18L5.1 2.2a1.72 1.72 0 0 0-1.65.22L13.3 12Z" />
-      <path fill="#ffea00" d="m20.08 10.86-3.51-2.04L13.3 12l3.27 3.18 3.53-2.05c1.02-.6 1.02-1.68-.02-2.27Z" />
-      <path fill="#ff3a44" d="m3.45 21.58 9.85-9.58 3.27 3.18-11.5 6.66a1.72 1.72 0 0 1-1.62-.26Z" />
     </svg>
   );
 }

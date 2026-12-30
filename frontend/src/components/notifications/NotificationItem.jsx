@@ -49,13 +49,14 @@ export default function NotificationItem({
   const [navigatingTo, setNavigatingTo] = useState('');
 
   const avatarLetter = useMemo(() => {
+    if (alert?.type === 'onboarding') return '';
     const name = alert?.actor?.name || alert?.user?.name || '';
     const trimmed = String(name).trim();
     return trimmed ? trimmed.charAt(0).toUpperCase() : '';
-  }, [alert?.actor?.name, alert?.user?.name]);
+  }, [alert?.actor?.name, alert?.user?.name, alert?.type]);
   const actorAvatar = useMemo(
-    () => resolveUserProfileImage(alert?.actor || alert?.user || {}),
-    [alert?.actor, alert?.user]
+    () => alert?.type === 'onboarding' ? '' : resolveUserProfileImage(alert?.actor || alert?.user || {}),
+    [alert?.actor, alert?.user, alert?.type]
   );
   const actorName = useMemo(() => {
     const actor = alert?.actor || alert?.user || {};
@@ -83,8 +84,8 @@ export default function NotificationItem({
   const deadlineValid = deadline && !Number.isNaN(deadline.getTime());
   const deadlineOverdue = deadlineValid && deadline.getTime() < Date.now();
   const visibleActions = useMemo(() => {
-    return selectVisibleNotificationActions(actions, isExpanded);
-  }, [actions, isExpanded]);
+    return selectVisibleNotificationActions(actions, isExpanded || alert?.type === 'onboarding');
+  }, [actions, isExpanded, alert?.type]);
 
   const startLongPress = () => {
     didLongPress.current = false;

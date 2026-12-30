@@ -7,21 +7,21 @@ const sorts = new Map([
 ]);
 
 // Required selections must each have at least one available option.
-const available = {
+export const publicProductAvailableExpression = {
   $and: [
-    { $gt: [{ $ifNull: ['$stock', '$quantity', 1] }, 0] },
+    { $gt: [{ $convert: { input: { $ifNull: ['$stock', '$quantity', '$availableStock', 1] }, to: 'double', onError: 0, onNull: 0 } }, 0] },
     { $allElementsTrue: [{ $map: {
       input: { $ifNull: ['$attributes', []] }, as: 'attr',
       in: { $or: [
-        { $ne: ['$$attr.required', true] },
+        { $and: [{ $ne: ['$$attr.required', true] }, { $ne: [{ $ifNull: ['$$attr.type', 'select'] }, 'select'] }] },
         { $eq: [{ $size: { $ifNull: ['$$attr.options', []] } }, 0] },
         { $anyElementTrue: [{ $map: {
           input: { $ifNull: ['$$attr.options', []] }, as: 'option',
           in: { $not: [{ $in: [
             { $toLower: '$$option' },
             { $map: {
-              input: { $objectToArray: { $ifNull: ['$$attr.optionOutOfStock', {}] } },
-              as: 'optionState', in: '$$optionState.k'
+              input: { $filter: { input: { $objectToArray: { $ifNull: ['$$attr.optionOutOfStock', {}] } }, as: 'entry', cond: { $in: ['$$entry.v', [true, 1, 'true', '1']] } } },
+              as: 'optionState', in: { $toLower: '$$optionState.k' }
             } }
           ] }] }
         } }] }
@@ -52,7 +52,7 @@ export function shopCatalogQuery(base, query, promos) {
     filters.push({ _id: { $in: ids.filter(id => /^[a-f0-9]{24}$/i.test(id)) } });
   }
   if (query.feed === 'popular') filters.push({ salesCount: { $gt: 0 } });
-  if (query.available === '1') filters.push({ $expr: available });
+  if (query.available === '1') filters.push({ $expr: publicProductAvailableExpression });
   const price = {};
   for (const [key, op] of [['minPrice', '$gte'], ['maxPrice', '$lte']]) {
     if (typeof query[key] === 'string' && /^\d{1,12}$/.test(query[key])) price[op] = Number(query[key]);

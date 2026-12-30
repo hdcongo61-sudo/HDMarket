@@ -279,6 +279,7 @@ const userSchema = new mongoose.Schema(
       boost_expired: { type: Boolean, default: true },
       promo_expired: { type: Boolean, default: true },
       promotional: { type: Boolean, default: true },
+      onboarding: { type: Boolean, default: true },
       shop_review: { type: Boolean, default: true },
       shop_follow: { type: Boolean, default: true },
       payment_pending: { type: Boolean, default: true },

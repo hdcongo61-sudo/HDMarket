@@ -5,6 +5,8 @@ import Comment from '../models/commentModel.js';
 import Notification from '../models/notificationModel.js';
 import User from '../models/userModel.js';
 import { createNotification } from '../utils/notificationService.js';
+import { isGenuineReviewPurchase, isNewReviewReminderEligible, qualifyingReviewPurchaseFilter,
+  REVIEW_REMINDER_FIELDS } from '../utils/reviewPurchaseEligibility.js';
 import {
   enqueueOrderAutomationJob,
   getOrderAutomationJob,
@@ -23,18 +25,9 @@ export const ORDER_REVIEW_STATUS = Object.freeze({
   SKIPPED: 'SKIPPED'
 });
 
-const REVIEW_ELIGIBLE_STATUSES = new Set([
-  'delivery_proof_submitted',
-  'delivered',
-  'picked_up_confirmed',
-  'confirmed_by_client',
-  'completed'
-]);
-
 const DEFAULT_REVIEW_REMINDER_SETTINGS = Object.freeze({
   enabled: true,
-  delayHours: Math.max(1, Number(process.env.ORDER_REVIEW_REMINDER_AFTER_HOURS || 24)),
-  maxCount: Math.max(1, Number(process.env.ORDER_REVIEW_REMINDER_MAX_COUNT || 1))
+  delayHours: Math.max(1, Number(process.env.ORDER_REVIEW_REMINDER_AFTER_HOURS || 24))
 });
 
 const toObjectIds = (values = []) =>
@@ -56,7 +49,7 @@ const getOrderSellerIds = (order = {}) =>
 const getOrderProductIds = (order = {}) =>
   uniqueIds((Array.isArray(order.items) ? order.items : []).map((item) => item?.product?._id || item?.product || ''));
 
-const getReminderBaseline = (order = {}) => order?.deliveredAt || order?.completedAt || null;
+export const getReminderBaseline = (order = {}) => order.reviewReminderEligibleAt || null;
 
 export const buildReviewReminderJobId = (orderId) =>
   `review-reminder:order:${String(orderId || '').trim()}`;
@@ -65,8 +58,7 @@ export const getReviewReminderSettings = async () => {
   const raw = await getManyRuntimeConfigs([
     'review_reminder_enabled',
     'review_reminder_delay_hours',
-    'review_reminder_after_hours',
-    'review_reminder_max_count'
+    'review_reminder_after_hours'
   ]);
 
   const enabledRaw =
@@ -75,19 +67,18 @@ export const getReviewReminderSettings = async () => {
     raw.review_reminder_delay_hours ??
     raw.review_reminder_after_hours ??
     DEFAULT_REVIEW_REMINDER_SETTINGS.delayHours;
-  const maxRaw = raw.review_reminder_max_count ?? DEFAULT_REVIEW_REMINDER_SETTINGS.maxCount;
 
   return {
     enabled: Boolean(enabledRaw),
     delayHours: Math.max(1, Number(delayRaw) || DEFAULT_REVIEW_REMINDER_SETTINGS.delayHours),
-    maxCount: Math.max(1, Math.min(2, Number(maxRaw) || DEFAULT_REVIEW_REMINDER_SETTINGS.maxCount))
+    maxCount: 1
   };
 };
 
-export const isOrderEligibleForReviewReminder = (order = {}) => {
-  if (!order || order.isDraft) return false;
-  return REVIEW_ELIGIBLE_STATUSES.has(String(order.status || ''));
-};
+// The marker is only written on future genuine completion, never backfilled.
+export const isOrderEligibleForReviewReminder = isNewReviewReminderEligible;
+export const hasReviewReminderAlready = (order = {}) => Number(order.reviewReminderCount || 0) > 0 ||
+  Boolean(order.reviewReminderSentAt || order.reminderState?.reviewReminderSentAt || order.reminderState?.experienceReminderSentAt);
 
 // Verified-purchase gate for ratings/comments: true only if this user has an
 // order for this exact product that actually reached the buyer (delivered,
@@ -104,9 +95,8 @@ export const hasVerifiedPurchase = async (userId, productId) => {
   }
   const order = await Order.exists({
     customer: normalizedUserId,
-    isDraft: false,
     'items.product': normalizedProductId,
-    status: { $in: Array.from(REVIEW_ELIGIBLE_STATUSES) }
+    ...qualifyingReviewPurchaseFilter()
   });
   return Boolean(order);
 };
@@ -120,7 +110,7 @@ const loadReviewEvidenceFlags = async (order) => {
 
   const [ratingExists, commentExists] = await Promise.all([
     Rating.exists({ user: customerId, product: { $in: productIds } }),
-    Comment.exists({ user: customerId, product: { $in: productIds } })
+    Comment.exists({ user: customerId, product: { $in: productIds }, parent: null })
   ]);
 
   return {
@@ -198,13 +188,13 @@ export const syncOrderReviewReminderState = async (order, options = {}) => {
   return { changed, reviewed: evidence.reviewed };
 };
 
-const shouldSendReminderForOrder = ({ order, settings }) => {
+export const shouldSendReminderForOrder = ({ order, settings }) => {
   if (!isOrderEligibleForReviewReminder(order)) return false;
   if (!settings.enabled) return false;
   if (order.reviewReminderDisabled === true) return false;
   if (order.reviewStatus === ORDER_REVIEW_STATUS.DONE) return false;
   if (order.reviewStatus === ORDER_REVIEW_STATUS.SKIPPED) return false;
-  if (Number(order.reviewReminderCount || 0) >= Number(settings.maxCount || 1)) return false;
+  if (hasReviewReminderAlready(order)) return false;
 
   const baseline = getReminderBaseline(order);
   if (!baseline) return false;
@@ -230,7 +220,8 @@ const sendReviewReminderNotification = async (order, settings) => {
   const user = await User.findById(customerId)
     .select('notificationPreferences')
     .lean();
-  const preferenceEnabled = user?.notificationPreferences?.review_reminder !== false;
+  if (!user) return { sent: false, reason: 'missing_customer' };
+  const preferenceEnabled = user.notificationPreferences?.review_reminder !== false;
   if (!preferenceEnabled) {
     return { sent: false, reason: 'preference_disabled' };
   }
@@ -238,6 +229,15 @@ const sendReviewReminderNotification = async (order, settings) => {
   const productId = String(getOrderProductIds(order)[0] || '').trim();
   const shopId = String(getOrderSellerIds(order)[0] || '').trim();
   const deepLink = buildReviewReminderDeepLink(order);
+
+  // Recognize deliveries by older workers, including deleted/closed
+  // notifications. The explicit key and one-time type guard handle races
+  // between the current workers without re-opening the old inbox entry.
+  const previous = await Notification.findOne({
+    user: customerId, type: 'review_reminder',
+    $or: [{ entityType: 'order', entityId: String(order._id) }, { 'metadata.orderId': String(order._id) }]
+  }).select('_id createdAt').lean();
+  if (previous) return { sent: false, reason: 'already_delivered', sentAt: previous.createdAt };
 
   const notification = await createNotification({
     userId: customerId,
@@ -247,6 +247,9 @@ const sendReviewReminderNotification = async (order, settings) => {
     type: 'review_reminder',
     allowSelf: true,
     priority: 'NORMAL',
+    channels: ['IN_APP'],
+    pushEnabled: false,
+    dedupeKey: `review-reminder:${String(order._id)}`,
     actionRequired: true,
     actionType: 'REVIEW',
     actionStatus: 'PENDING',
@@ -269,26 +272,7 @@ const sendReviewReminderNotification = async (order, settings) => {
     return { sent: false, reason: 'notification_not_created' };
   }
 
-  order.reviewRequested = true;
-  order.reviewReminderSentAt = new Date();
-  order.reviewReminderCount = Number(order.reviewReminderCount || 0) + 1;
-
-  return { sent: true, reason: 'sent' };
-};
-
-const queueNextReminderAttempt = async (order, settings) => {
-  if (Number(order.reviewReminderCount || 0) >= Number(settings.maxCount || 1)) return null;
-  return enqueueOrderAutomationJob(
-    'review-reminder-order',
-    {
-      orderId: String(order._id),
-      source: 'followup'
-    },
-    {
-      delay: Number(settings.delayHours || 0) * 60 * 60 * 1000,
-      jobId: buildReviewReminderJobId(order._id)
-    }
-  );
+  return { sent: true, reason: 'sent', sentAt: notification.createdAt || new Date() };
 };
 
 export const scheduleOrderReviewReminder = async (orderOrId) => {
@@ -299,7 +283,7 @@ export const scheduleOrderReviewReminder = async (orderOrId) => {
     orderOrId && typeof orderOrId === 'object' && orderOrId._id
       ? orderOrId
       : await Order.findById(orderId).select(
-          '_id status customer items isDraft deliveredAt completedAt reviewStatus reviewReminderDisabled reviewReminderCount reviewGiven reviewCompletedAt'
+          `_id customer items reviewRequested reviewGiven reviewCompletedAt ${REVIEW_REMINDER_FIELDS}`
         );
   if (!order) return null;
 
@@ -318,7 +302,7 @@ export const scheduleOrderReviewReminder = async (orderOrId) => {
     order.reviewStatus === ORDER_REVIEW_STATUS.DONE ||
     order.reviewStatus === ORDER_REVIEW_STATUS.SKIPPED ||
     order.reviewReminderDisabled === true ||
-    Number(order.reviewReminderCount || 0) >= Number(settings.maxCount || 1)
+    hasReviewReminderAlready(order)
   ) {
     await cancelOrderReviewReminder(orderId);
     return null;
@@ -345,7 +329,9 @@ export const cancelOrderReviewReminder = async (orderId) => {
   const jobId = buildReviewReminderJobId(normalizedId);
   const existingJob = await getOrderAutomationJob(jobId);
   if (!existingJob) return false;
-  await removeOrderAutomationJob(jobId);
+  // A worker may currently own the job. Its eligibility/deduplication check
+  // still prevents a duplicate, so a lock is not an error.
+  await removeOrderAutomationJob(jobId).catch(() => false);
   return true;
 };
 
@@ -356,13 +342,17 @@ export const processOrderReviewReminderJob = async ({ orderId, source = 'job' } 
   }
 
   const order = await Order.findById(normalizedId).select(
-    '_id status customer items isDraft deliveredAt completedAt reviewRequested reviewGiven reviewStatus reviewReminderDisabled reviewReminderSentAt reviewCompletedAt reviewReminderCount'
+    `_id customer items reviewRequested reviewGiven reviewCompletedAt ${REVIEW_REMINDER_FIELDS}`
   );
   if (!order) {
     return { sent: false, skipped: true, reason: 'order_not_found' };
   }
 
   const settings = await getReviewReminderSettings();
+  if (!settings.enabled || !isOrderEligibleForReviewReminder(order)) {
+    await cancelOrderReviewReminder(order._id);
+    return { sent: false, skipped: true, reason: 'not_due_or_ineligible' };
+  }
   const syncResult = await syncOrderReviewReminderState(order);
   if (syncResult.changed) {
     await order.save();
@@ -375,35 +365,51 @@ export const processOrderReviewReminderJob = async ({ orderId, source = 'job' } 
   }
 
   const result = await sendReviewReminderNotification(order, settings);
+  if (result.sent || result.reason === 'already_delivered') {
+    // Atomic marker: concurrent sweep/schedule jobs cannot increment twice,
+    // and a completed/skipped reminder must not reopen.
+    await Order.updateOne({
+      _id: order._id, ...qualifyingReviewPurchaseFilter(),
+      reviewReminderEligibleAt: { $type: 'date' },
+      reviewReminderDisabled: { $ne: true },
+      reviewStatus: { $nin: [ORDER_REVIEW_STATUS.DONE, ORDER_REVIEW_STATUS.SKIPPED] },
+      reviewReminderCount: { $not: { $gt: 0 } },
+      reviewReminderSentAt: null
+    }, {
+      $set: { reviewRequested: true, reviewReminderSentAt: result.sentAt || new Date(), reviewReminderCount: 1 }
+    });
+    await invalidateOrderReviewScopes(order);
+  }
   if (!result.sent) {
-    if (result.reason === 'preference_disabled') {
+    // A declined reminder must not repeatedly occupy the oldest sweep slots.
+    if (['preference_disabled', 'missing_customer'].includes(result.reason)) {
+      await Order.updateOne({ _id: order._id, reviewReminderSentAt: null }, { $set: { reviewReminderDisabled: true } });
+    }
+    if (['preference_disabled', 'already_delivered', 'missing_customer'].includes(result.reason)) {
       await cancelOrderReviewReminder(order._id);
     }
     return { sent: false, skipped: true, reason: result.reason };
   }
 
-  await order.save();
-  await invalidateOrderReviewScopes(order);
-  await queueNextReminderAttempt(order, settings);
-
-  return {
-    sent: true,
-    skipped: false,
-    source,
-    orderId: String(order._id),
-    reviewReminderCount: Number(order.reviewReminderCount || 0)
-  };
+  return { sent: true, skipped: false, source, orderId: String(order._id), reviewReminderCount: 1 };
 };
 
 export const runReviewReminderSweep = async ({ limit = 200, source = 'sweep' } = {}) => {
+  const settings = await getReviewReminderSettings();
+  if (!settings.enabled) return { processed: 0, sent: 0 };
+  const dueBefore = new Date(Date.now() - settings.delayHours * 60 * 60 * 1000);
   const orders = await Order.find({
-    isDraft: false,
-    status: { $in: Array.from(REVIEW_ELIGIBLE_STATUSES) },
+    ...qualifyingReviewPurchaseFilter(),
+    reviewReminderEligibleAt: { $type: 'date', $lte: dueBefore },
     reviewReminderDisabled: { $ne: true },
-    reviewStatus: { $ne: ORDER_REVIEW_STATUS.DONE }
+    reviewStatus: { $nin: [ORDER_REVIEW_STATUS.DONE, ORDER_REVIEW_STATUS.SKIPPED] },
+    reviewReminderCount: { $not: { $gt: 0 } },
+    reviewReminderSentAt: null,
+    'reminderState.reviewReminderSentAt': null,
+    'reminderState.experienceReminderSentAt': null
   })
-    .sort({ updatedAt: 1 })
-    .limit(Math.max(1, Number(limit) || 200))
+    .sort({ reviewReminderEligibleAt: 1 })
+    .limit(Math.max(1, Math.min(200, Number(limit) || 200)))
     .select('_id');
 
   let processed = 0;
@@ -429,9 +435,10 @@ export const markOrderReviewReminderAction = async ({
   const order = await Order.findOne({
     _id: orderId,
     customer: userId,
+    customerModel: { $ne: 'GuestCheckout' },
     isDraft: false
   }).select(
-    '_id status customer items reviewRequested reviewGiven reviewStatus reviewReminderDisabled reviewReminderSentAt reviewCompletedAt reviewReminderCount'
+    `_id customer items reviewRequested reviewGiven reviewCompletedAt ${REVIEW_REMINDER_FIELDS}`
   );
 
   if (!order) {
@@ -444,6 +451,14 @@ export const markOrderReviewReminderAction = async ({
   const now = new Date();
 
   if (normalizedAction === 'done') {
+    // The client cannot claim an authentic review by posting action=done.
+    // Require an actual eligible order and a rating/top-level comment.
+    const evidence = isGenuineReviewPurchase(order) && (await loadReviewEvidenceFlags(order)).reviewed;
+    if (!evidence) {
+      const error = new Error('Aucun avis vérifié n’a encore été publié pour cette commande.');
+      error.status = 400;
+      throw error;
+    }
     order.reviewGiven = true;
     order.reviewStatus = ORDER_REVIEW_STATUS.DONE;
     order.reviewCompletedAt = now;
@@ -486,9 +501,8 @@ export const markOrdersReviewedByProduct = async ({
 
   const orders = await Order.find({
     customer: normalizedUserId,
-    isDraft: false,
     'items.product': normalizedProductId,
-    status: { $in: Array.from(REVIEW_ELIGIBLE_STATUSES) },
+    ...qualifyingReviewPurchaseFilter(),
     reviewStatus: { $ne: ORDER_REVIEW_STATUS.DONE }
   }).select(
     '_id customer items status reviewGiven reviewStatus reviewReminderDisabled reviewCompletedAt'
@@ -520,6 +534,7 @@ export const getBuyerOrderReviewPageData = async ({ orderId, userId }) => {
   const order = await Order.findOne({
     _id: orderId,
     customer: userId,
+    customerModel: { $ne: 'GuestCheckout' },
     isDraft: false
   })
     .populate({
@@ -531,7 +546,7 @@ export const getBuyerOrderReviewPageData = async ({ orderId, userId }) => {
       }
     })
     .select(
-      '_id status customer items deliveredAt completedAt reviewRequested reviewGiven reviewStatus reviewReminderDisabled reviewReminderSentAt reviewCompletedAt reviewReminderCount createdAt'
+      `_id customer items reviewRequested reviewGiven reviewCompletedAt createdAt ${REVIEW_REMINDER_FIELDS}`
     );
 
   if (!order) {
@@ -540,12 +555,15 @@ export const getBuyerOrderReviewPageData = async ({ orderId, userId }) => {
     throw error;
   }
 
-  await syncOrderReviewReminderState(order);
-  await order.save();
+  if (isGenuineReviewPurchase(order)) {
+    const result = await syncOrderReviewReminderState(order);
+    if (result.changed) await order.save();
+  }
 
   return {
     orderId: String(order._id),
     status: order.status,
+    eligible: isGenuineReviewPurchase(order),
     deliveredAt: order.deliveredAt || null,
     completedAt: order.completedAt || null,
     reviewState: {
@@ -572,6 +590,7 @@ export const getBuyerOrderReviewPageData = async ({ orderId, userId }) => {
       slug: item.snapshot?.slug || item.product?.slug || '',
       shopId:
         String(item.snapshot?.shopId || item.product?.user?._id || item.product?.user || ''),
+      shopSlug: item.product?.user?.slug || '',
       shopName:
         item.snapshot?.shopName ||
         item.product?.user?.shopName ||
