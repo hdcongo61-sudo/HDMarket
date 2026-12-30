@@ -113,6 +113,8 @@ import { expireStaleSponsorships } from './controllers/orderController.js';
 import { startCacheSnapshotScheduler } from './utils/cache.js';
 import { ensureDefaultSettingsBootstrap } from './controllers/settingsController.js';
 import { initRedis, closeRedis } from './config/redisClient.js';
+import { shutdownAiObservability } from './services/aiObservability.js';
+import { posthogLog, shutdownPosthogLogs } from './services/posthogLogs.js';
 import { getRuntimeConfig, preloadRuntimeConfigCache } from './services/configService.js';
 import { maintenanceModeMiddleware } from './middlewares/maintenanceModeMiddleware.js';
 import { reconcilePendingRefunds } from './services/refundService.js';
@@ -705,6 +707,7 @@ httpServer.on('error', (error) => {
 
 httpServer.listen(port, () => {
   console.log(`Server running on port ${port}`);
+  posthogLog('info', 'api_server_started', { port, node_env: process.env.NODE_ENV || 'development' });
   if (port !== basePort) {
     console.warn(
       `⚠️  Port ${basePort} was unavailable — the API is on port ${port}. ` +
@@ -1032,6 +1035,7 @@ httpServer.listen(port, () => {
 });
 
 const gracefulShutdown = async () => {
+  posthogLog('info', 'api_server_shutting_down');
   try {
     await closeRealtimeAnalyticsWorker();
     await closeRealtimeAnalyticsQueue();
@@ -1046,9 +1050,11 @@ const gracefulShutdown = async () => {
     await closeNotificationWorker();
     await closeNotificationQueue();
     await closeRedis();
+    await shutdownAiObservability();
   } catch {
     // noop
   }
+  await shutdownPosthogLogs();
 };
 
 process.on('SIGINT', () => {

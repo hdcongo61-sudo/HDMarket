@@ -19,6 +19,7 @@ import { storage } from '../utils/storage';
 import { REFERRAL_CODE_STORAGE_KEY } from './ReferralLanding';
 import { useCountry } from '../context/CountryContext';
 import { capitalizeName } from '../utils/nameFormatting';
+import { captureMonitoring } from '../services/productMonitoring';
 
 const SLOW_NETWORK_MS = 8000;
 
@@ -558,6 +559,7 @@ export default function Register() {
         silentGlobalError: true
       });
       setSuccessPayload(data || null);
+      captureMonitoring('signed_up', { account_type: form.accountType || 'person' });
       showToast(copy.welcomeToast, { variant: 'success' });
       if (referralCode) storage.remove(REFERRAL_CODE_STORAGE_KEY);
     } catch (requestError) {

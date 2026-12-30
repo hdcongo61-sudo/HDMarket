@@ -8,8 +8,8 @@ let transportGuard;
 export const isPublicPostHogKey = value => typeof value === 'string' && /^phc_[A-Za-z0-9_-]+$/.test(value);
 const key = import.meta.env.VITE_POSTHOG_KEY;
 const host = import.meta.env.VITE_POSTHOG_HOST || 'https://eu.i.posthog.com';
-const allowedEvents = new Set(['$pageview', '$pageleave', '$identify', '$set', 'page_engagement', 'product_viewed', 'cart_viewed', 'checkout_viewed', 'cart_item_added', 'payment_return_viewed', 'payment_confirmed_in_browser', 'order_checkout_completed', 'search_viewed', 'signed_in']);
-const allowedProperties = new Set(['distinct_id', '$anon_distinct_id', '$session_id', '$window_id', '$device_id', '$lib', '$lib_version', '$browser', '$browser_version', '$os', '$os_version', '$device_type', '$screen_height', '$screen_width', '$viewport_height', '$viewport_width', '$current_url', '$pathname', 'page', 'auth_state', 'account_type', 'role', 'active_seconds', 'scroll_percent', 'quantity', '$process_person_profile', '$is_identified', '$set', '$set_once']);
+const allowedEvents = new Set(['$pageview', '$pageleave', '$identify', '$set', 'page_engagement', 'product_viewed', 'cart_viewed', 'checkout_viewed', 'cart_item_added', 'payment_return_viewed', 'payment_confirmed_in_browser', 'order_checkout_completed', 'search_viewed', 'signed_in', 'signed_up', 'product_favorited', '$exception']);
+const allowedProperties = new Set(['distinct_id', '$anon_distinct_id', '$session_id', '$window_id', '$device_id', '$lib', '$lib_version', '$browser', '$browser_version', '$os', '$os_version', '$device_type', '$screen_height', '$screen_width', '$viewport_height', '$viewport_width', '$current_url', '$pathname', 'page', 'auth_state', 'account_type', 'role', 'active_seconds', 'scroll_percent', 'quantity', '$process_person_profile', '$is_identified', '$set', '$set_once', '$exception_list', '$exception_level', '$exception_fingerprint', '$exception_handled']);
 
 // Route groups deliberately omit product slugs, order IDs, search terms, tokens and hashes.
 export const monitoringPage = (pathname) => {
@@ -51,7 +51,8 @@ export const initProductMonitoring = async () => {
     if (!permitted()) return null;
     posthog.init(key, {
       api_host: host, autocapture: false, capture_pageview: false, capture_pageleave: false,
-      capture_exceptions: false, capture_performance: false, capture_heatmaps: false,
+      capture_exceptions: { capture_unhandled_errors: true, capture_unhandled_rejections: true, capture_console_errors: false },
+      capture_performance: false, capture_heatmaps: false,
       disable_session_recording: true, disable_surveys: true, advanced_disable_feature_flags: true,
       advanced_disable_flags: true, disable_external_dependency_loading: true,
       disable_conversations: true, disable_product_tours: true,

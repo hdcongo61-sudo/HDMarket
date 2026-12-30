@@ -1,3 +1,5 @@
+import { captureAiGeneration } from './aiObservability.js';
+
 export function validateProductFacts(body) {
   const limits = { title: 200, description: 5000, brand: 150, category: 150, condition: 40, facts: 2000 };
   const facts = {};
@@ -19,21 +21,24 @@ export const productWritingInstruction = `Tu aides un vendeur de HDMarket à ré
 export async function generateProductSuggestion(facts, signal, onUsage) {
   const key = process.env.OPENAI_API_KEY;
   if (!key || process.env.PRODUCT_WRITING_AI_ENABLED !== 'true') throw new Error('NOT_CONFIGURED');
+  const model = process.env.PRODUCT_WRITING_AI_MODEL || 'gpt-4.1-mini';
+  const generation = { model, input: [{ role: 'system', content: productWritingInstruction }, { role: 'user', content: JSON.stringify(facts) }], startedAt: Date.now(), requestUrl: 'https://api.openai.com/v1/responses', maxTokens: 1800, spanName: 'product_writing' };
   const response = await fetch('https://api.openai.com/v1/responses', {
     method: 'POST', signal,
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: process.env.PRODUCT_WRITING_AI_MODEL || 'gpt-4.1-mini',
+      model,
       store: false, max_output_tokens: 1800,
       instructions: productWritingInstruction, input: JSON.stringify(facts),
       text: { format: { type: 'json_schema', name: 'product_listing', strict: true,
         schema: { type: 'object', properties: { title: { type: 'string' }, description: { type: 'string' } }, required: ['title', 'description'], additionalProperties: false } } }
     })
-  });
-  if (!response.ok) throw new Error(response.status === 429 ? 'PROVIDER_LIMIT' : 'PROVIDER_ERROR');
+  }).catch(e => { captureAiGeneration({ ...generation, error: e?.name || 'FetchError' }); throw e; });
+  if (!response.ok) { captureAiGeneration({ ...generation, httpStatus: response.status, error: `OpenAI HTTP ${response.status}` }); throw new Error(response.status === 429 ? 'PROVIDER_LIMIT' : 'PROVIDER_ERROR'); }
   const body = await response.json();
   onUsage?.(body.usage);
-  if (body.status !== 'completed') throw new Error('INVALID_OUTPUT');
   const text = (body.output || []).filter(item => item.type === 'message').flatMap(item => item.content || []).filter(item => item.type === 'output_text').map(item => item.text).join('');
+  captureAiGeneration({ ...generation, httpStatus: response.status, usage: body.usage, output: [{ role: 'assistant', content: text }], error: body.status === 'completed' ? undefined : `status ${body.status}` });
+  if (body.status !== 'completed') throw new Error('INVALID_OUTPUT');
   return parseProductSuggestion(text);
 }

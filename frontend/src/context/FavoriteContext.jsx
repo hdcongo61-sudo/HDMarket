@@ -6,6 +6,7 @@ import AuthContext from './AuthContext';
 import { useToast } from './ToastContext';
 import { createOptimisticMutationQueue } from '../utils/optimisticMutationQueue';
 import { lightTap } from '../utils/haptic';
+import { captureMonitoring } from '../services/productMonitoring';
 
 const EMPTY_FAVORITES = [];
 const FavoriteContext = createContext({
@@ -108,6 +109,7 @@ export const FavoriteProvider = ({ children }) => {
       });
       lightTap();
       await pending;
+      if (enabled) captureMonitoring('product_favorited');
       if (!enabled && removed && offerUndo && currentRef.current === session && session.revision.get(id) === revision) {
         showToast('Article retiré des favoris.', {
           variant: 'info', duration: 8000, scope: session.toastScope,
