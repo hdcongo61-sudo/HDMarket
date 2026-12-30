@@ -2050,7 +2050,7 @@ export default function ProductForm(props) {
         }
       });
       if (productId) {
-        invalidateProductViews(res.data?._id || productId);
+        invalidateProductViews(res.data?._id || productId, res.data?.slug || initialValues?.slug);
         onUpdated?.(res.data);
       } else {
         // Reset before notifying the parent, because the success callback can

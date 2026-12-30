@@ -60,6 +60,18 @@ describe('route view offline cache', () => {
     expect(window.localStorage.length).toBe(0);
   });
 
+  it('evicts the edited product detail preview by slug or id across scopes', () => {
+    const bySlug = 'product-detail-preview:v2:' + JSON.stringify(['account-a', 'meuble-tv']);
+    const byId = 'product-detail-preview:v2:' + JSON.stringify(['account-b', 'edited']);
+    const unrelated = 'product-detail-preview:v2:' + JSON.stringify(['account-a', 'other']);
+    for (const key of [bySlug, byId, unrelated]) writeRouteViewCache(key, { images: ['old-cover'] });
+    invalidateProductViews('edited', 'meuble-tv');
+    expect(readRouteViewCache(bySlug)).toBeNull();
+    expect(readRouteViewCache(byId)).toBeNull();
+    expect(readRouteViewCache(unrelated)).not.toBeNull();
+    expect(window.localStorage.length).toBe(1);
+  });
+
   it('evicts only feeds containing an edited product from memory and disk', () => {
     writeRouteViewCache('home:mobile', { items: [{ _id: 'edited' }] });
     writeRouteViewCache('products:other', { items: [{ _id: 'other' }] });

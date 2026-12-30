@@ -143,12 +143,22 @@ export const clearRouteViewCache = (prefix = '') => {
 };
 
 // A seller changing the cover must not see the previous image on returning to a feed.
-export const invalidateProductViews = productId => {
+export const invalidateProductViews = (productId, slug) => {
   if (!productId) return;
+  const identifiers = new Set([productId, slug].filter(Boolean).map(String));
   for (const [key, entry] of [...routeViewCache, ...listPersistentEntries()]) {
-    if (!/^(home|products|category-products|city-products|advanced-search):/.test(key)) continue;
-    const items = entry?.value?.items;
-    if (Array.isArray(items) && items.some(item => item?._id === productId)) {
+    let containsProduct = false;
+    const previewPrefix = 'product-detail-preview:v2:';
+    if (key.startsWith(previewPrefix)) {
+      try {
+        const [, identifier] = JSON.parse(key.slice(previewPrefix.length));
+        containsProduct = identifiers.has(String(identifier));
+      } catch { /* unrelated or legacy snapshot */ }
+    } else if (/^(home|products|category-products|city-products|advanced-search):/.test(key)) {
+      const items = entry?.value?.items;
+      containsProduct = Array.isArray(items) && items.some(item => identifiers.has(String(item?._id ?? item?.id)));
+    }
+    if (containsProduct) {
       routeViewCache.delete(key);
       removePersistentEntry(key);
     }

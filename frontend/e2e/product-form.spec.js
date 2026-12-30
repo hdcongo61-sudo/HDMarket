@@ -235,3 +235,53 @@ test('drafts are isolated by seller and country; unavailable fees do not show in
   await page.getByRole('button',{name:'Reprendre',exact:true}).click();
   await expect(page.getByLabel('Titre de l’annonce')).toHaveValue('Brouillon privé');
 });
+
+for (const mobile of [true, false]) {
+  test(`published product cover persists with its variant and description (${mobile ? 'mobile' : 'desktop'})`, async ({ page }) => {
+    const { applyProductImageOrder, parseProductImageOrder } = await import('../../backend/utils/productImageOrder.js');
+    let savedOrder;
+    await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1366, height: 900 });
+    await page.route('**/api/products/test-product', async route => {
+      const request = route.request();
+      const body = await new Response(request.postDataBuffer(), {
+        headers: { 'Content-Type': request.headers()['content-type'] }
+      }).formData();
+      // Use the shared backend ordering logic. The backend unit test covers
+      // the real Joi middleware that previously stripped this field.
+      const value = Object.fromEntries(body);
+      savedOrder = parseProductImageOrder(value.imageOrder, 2);
+      expect(savedOrder).toEqual([1, 0]);
+      const product = {
+        _id: 'test-product', slug: 'test-product', title: 'Commode en bois clair',
+        description: 'Une commode avec trois tiroirs et des poignées en laiton.',
+        category: 'meubles', condition: 'new', price: 75000, deliveryAvailable: true, pickupAvailable: true,
+        images: ['/favicon.svg', '/faviconCop.svg'],
+        imageDescriptions: JSON.parse(value.imageDescriptions),
+        attributes: JSON.parse(value.attributes)
+      };
+      applyProductImageOrder(product, savedOrder);
+      return route.fulfill({ json: product });
+    });
+    await page.goto('/e2e/fixtures/product-form.html?edit&cover' + (mobile ? '&embedded' : ''));
+    await page.getByRole('navigation').getByRole('button', { name: 'Photos' }).click();
+    await page.getByRole('button', { name: 'Modifier la photo 2', exact: true }).click();
+    await expect(page.getByLabel('Prix de cette option', { exact: true })).toHaveValue('90000');
+    await page.getByRole('button', { name: 'Choisir comme couverture' }).click();
+    await page.getByRole('dialog', { name: 'Options de la photo' }).getByRole('button', { name: 'Terminer', exact: true }).click();
+    await expect(page.locator('.pf-gallery-tile').first().locator('img')).toHaveAttribute('src', '/faviconCop.svg');
+    await page.getByRole('navigation').getByRole('button', { name: 'Vérification' }).click();
+    await expect(page.locator('.pf-review-preview img')).toHaveAttribute('src', '/faviconCop.svg');
+    await page.getByRole('button', { name: 'Enregistrer les modifications' }).click();
+    await expect.poll(() => page.evaluate(() => window.formSaved)).toBe(true);
+    expect(savedOrder).toEqual([1, 0]);
+    await page.reload();
+    await page.getByRole('navigation').getByRole('button', { name: 'Photos' }).click();
+    await expect(page.locator('.pf-gallery-tile').first().locator('img')).toHaveAttribute('src', '/faviconCop.svg');
+    await page.getByRole('button', { name: 'Modifier la photo 1', exact: true }).click();
+    await expect(page.getByLabel('Prix de cette option', { exact: true })).toHaveValue('90000');
+    const saved = await page.evaluate(() => JSON.parse(sessionStorage.getItem('test-cover-product')));
+    expect(saved.imageDescriptions).toEqual(['Vue de dos', 'Vue de face']);
+    expect(saved.attributes[0].optionImages).toEqual({ 'petit modèle': 1, 'grand modèle': 0 });
+    expect(saved.attributes[0].optionOutOfStock).toEqual({ 'petit modèle': true });
+  });
+}

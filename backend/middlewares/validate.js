@@ -1,4 +1,5 @@
 import Joi from 'joi';
+import { parseProductImageOrder } from '../utils/productImageOrder.js';
 import { LEGAL_VERSION } from '../config/legalPolicy.js';
 import { MARKETING_SOURCES, MARKETING_MEDIA, MARKETING_EVIDENCE, MARKETING_CAMPAIGN_PATTERN } from '../utils/marketingAttribution.js';
 
@@ -428,6 +429,9 @@ export const schemas = {
     removeImages: Joi.array().items(Joi.string().max(500)).max(20).single(),
     newImageStudioMetadata: imageStudioArrayPayload.optional(),
     imageDescriptions: imageDescriptionsPayload.optional(),
+    imageOrder: Joi.string().max(200).custom((value, helpers) =>
+      parseProductImageOrder(value) === null ? helpers.error('any.invalid') : value
+    ).messages({ 'any.invalid': 'L’ordre des photos est invalide.' }).optional(),
     imageReplacementTargets: imageStudioArrayPayload.optional(),
     imageStudioMetadata: imageStudioArrayPayload.optional(),
     removeVideo: Joi.boolean().truthy('true').falsy('false'),

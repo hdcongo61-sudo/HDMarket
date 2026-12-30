@@ -17,6 +17,13 @@ const existing = {
   price: 75000, category: 'meubles', condition: 'new', deliveryAvailable: true, pickupAvailable: true,
   images: ['/favicon.svg'], attributes: [{ name: 'Modèle', type: 'select', options: ['Petit modèle'], optionPrices: { 'petit modèle': 45000 }, optionImages: { 'petit modèle': 0 } }]
 };
+const coverFixture = params.has('cover') ? JSON.parse(sessionStorage.getItem('test-cover-product') || 'null') || {
+  ...existing, slug: 'test-product', images: ['/favicon.svg', '/faviconCop.svg'],
+  imageDescriptions: ['Vue de face', 'Vue de dos'],
+  attributes: [{ name: 'Modèle', type: 'select', options: ['Petit modèle', 'Grand modèle'],
+    optionPrices: { 'petit modèle': 45000, 'grand modèle': 90000 },
+    optionImages: { 'petit modèle': 0, 'grand modèle': 1 }, optionOutOfStock: { 'petit modèle': true } }]
+} : existing;
 const settings = {
   defaultCurrency:{code:'XAF',symbol:'FCFA'}, runtime: params.has('unknownFee') ? {} : { commission_rate: 0 }, app: { maxUploadImages: 10 }, featureFlags: {},
   getRuntimeValue: (_key, fallback) => fallback,
@@ -29,9 +36,12 @@ function Harness() {
     <CountryContext.Provider value={params.has('country') ? {country:{id:params.get('country')}} : null}><AppSettingsContext.Provider value={settings}><ToastProvider>
       <div className={embedded ? 'hd-my-flow' : undefined} style={embedded ? { height: '100dvh', display: 'flex', flexDirection: 'column' } : { padding: '16px 0' }}>
         <div style={embedded ? { flex: 1, minHeight: 0, overflowY: 'auto' } : undefined}>
-          {params.has('videos') ? <SellerProductVideos /> : <ProductForm initialValues={editing ? existing : undefined} productId={editing ? existing._id : undefined}
+          {params.has('videos') ? <SellerProductVideos /> : <ProductForm initialValues={editing ? coverFixture : undefined} productId={editing ? existing._id : undefined}
             embeddedInModal={embedded} hideHeader={embedded} onCancel={() => {}}
-            onCreated={() => { window.formSaved = true; }} onUpdated={() => { window.formSaved = true; }} />}
+            onCreated={() => { window.formSaved = true; }} onUpdated={(product) => {
+              if (params.has('cover')) sessionStorage.setItem('test-cover-product', JSON.stringify(product));
+              window.formSaved = true;
+            }} />}
         </div>
       </div>
     </ToastProvider></AppSettingsContext.Provider></CountryContext.Provider>

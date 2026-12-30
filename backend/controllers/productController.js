@@ -1,6 +1,7 @@
 import { buildSearchRegex, MAX_SEARCH_LENGTH } from '../utils/searchText.js';
 import { buildCatalogCategoryFilter } from '../services/catalogCategoryService.js';
 import { photoRatioIndex } from '../utils/productPhotoRatios.js';
+import { applyProductImageOrder, parseProductImageOrder, remapProductPhotoVariants } from '../utils/productImageOrder.js';
 import asyncHandler from 'express-async-handler';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
@@ -3356,6 +3357,11 @@ export const updateProduct = asyncHandler(async (req, res) => {
       removeSet
     );
     product.images = currentImages.filter((image) => !removeSet.has(image));
+    if (req.body?.imageOrder !== undefined && attributes === undefined) {
+      // Clients omitting attributes retain the existing variant links.
+      const retainedIndices = currentImages.flatMap((image, index) => removeSet.has(image) ? [] : [index]);
+      product.attributes = remapProductPhotoVariants(Array.from(product.attributes || []), retainedIndices);
+    }
   }
 
   const imageFiles = getUploadedFiles(req.files, 'images');
@@ -3363,6 +3369,14 @@ export const updateProduct = asyncHandler(async (req, res) => {
   const videoFiles = getUploadedFiles(req.files, 'video');
   const pdfFiles = getUploadedFiles(req.files, 'pdf');
   const hasUploads = imageFiles.length + editedImageFiles.length + videoFiles.length + pdfFiles.length > 0;
+  const imageOrder = req.body?.imageOrder === undefined ? undefined : parseProductImageOrder(
+    req.body.imageOrder, product.images.length + imageFiles.length
+  );
+  if (imageOrder === null) {
+    return res.status(409).json({
+      message: 'Les photos ont changé depuis l’ouverture de cette annonce. Actualisez-la avant de modifier la couverture.'
+    });
+  }
 
   if (hasUploads && isRestricted(seller, 'canUploadImages')) {
     return res.status(403).json({
@@ -3542,28 +3556,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
   // Sellers can reorder photos in the form regardless of upload order. The
   // payload carries the display permutation of the final images array; apply
   // it last so removals, replacements, and appended uploads stay consistent.
-  if (req.body?.imageOrder) {
-    let imageOrder = [];
-    try {
-      const parsed = JSON.parse(String(req.body.imageOrder));
-      if (Array.isArray(parsed)) imageOrder = parsed.map((value) => Number(value));
-    } catch {
-      imageOrder = [];
-    }
-    const currentImages = Array.isArray(product.images) ? product.images : [];
-    const valid = imageOrder.filter(
-      (value) => Number.isInteger(value) && value >= 0 && value < currentImages.length
-    );
-    const isPermutation =
-      valid.length === currentImages.length && new Set(valid).size === currentImages.length;
-    if (isPermutation) {
-      product.images = valid.map((index) => currentImages[index]);
-      const currentDescriptions = Array.isArray(product.imageDescriptions)
-        ? product.imageDescriptions
-        : [];
-      product.imageDescriptions = valid.map((index) => currentDescriptions[index] ?? '');
-    }
-  }
+  if (imageOrder !== undefined) applyProductImageOrder(product, imageOrder);
 
   if (product.isModified('images')) product.imageRatios = photos.ordered(product.images);
   await product.save();
@@ -3705,8 +3698,8 @@ export const updateProduct = asyncHandler(async (req, res) => {
     }
   }
 
-  // Invalidate product cache after update
-  invalidateProductCache();
+  // Invalidate product cache before the seller reloads the updated listing.
+  await invalidateProductCache();
 
   const responsePayload = withCategoryCompatibility(product);
   responsePayload.tags = await getEntityTags({ entityType: 'product', entityId: product._id, publicOnly: false });
