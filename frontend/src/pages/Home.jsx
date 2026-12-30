@@ -7,6 +7,7 @@ import ProductMasonryGrid from '../components/ProductMasonryGrid';
 import OnlineExclusiveShelf from '../components/OnlineExclusiveShelf';
 import HomeUsageGuideLink from '../components/HomeUsageGuideLink';
 import HomePwaInstallCard from '../components/HomePwaInstallCard';
+import ShopConversionInvite from '../components/ShopConversionInvite';
 import usePhotoFrame from '../hooks/usePhotoFrame';
 import { getProductCardImageUrl, getProductCardSrcSet } from '../utils/productImageUrl';
 import { discoverProducts } from '../utils/storeDiscovery';
@@ -1522,6 +1523,7 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
         {showHomeUsageGuide && <HomeUsageGuideLink />}
 
         <OnlineExclusiveShelf products={onlineExclusiveProducts} className="order-[-27]" />
+        <ShopConversionInvite user={user} enabled={getRuntimeValue('enable_shop_conversion', false)} language={language} className="order-[-22]" />
 
         {/* All Products Grid */}
         <section className="order-[-22]">
@@ -2776,6 +2778,7 @@ const formatCountdown = (endDate, nowMs = Date.now()) => {
         </div>
 
         <OnlineExclusiveShelf products={onlineExclusiveProducts} />
+        <ShopConversionInvite user={user} enabled={getRuntimeValue('enable_shop_conversion', false)} language={language} />
 
         <section aria-labelledby="desktop-discovery-title" className="rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950">
           <div className="mb-5 flex items-end justify-between gap-4">

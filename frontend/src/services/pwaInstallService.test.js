@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false } }));
-let windowStub, service;
+let windowStub, service, isRunningAsApp;
 beforeEach(async () => {
   vi.resetModules();
   windowStub = new EventTarget();
@@ -9,7 +9,7 @@ beforeEach(async () => {
   windowStub.matchMedia = () => ({ matches: false, addEventListener: () => {} });
   vi.stubGlobal('window', windowStub);
   vi.stubGlobal('document', new EventTarget());
-  service = (await import('./pwaInstallService')).default;
+  ({ default: service, isRunningAsApp } = await import('./pwaInstallService'));
   service.start();
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -39,6 +39,7 @@ describe('PWA browser install lifecycle', () => {
     expect(service.isInstalled()).toBe(false);
     windowStub.dispatchEvent(new Event('appinstalled'));
     expect(service.isInstalled()).toBe(true);
+    expect(isRunningAsApp()).toBe(false);
     expect(states.at(-1)).toBe(true);
     expect(await service.requestInstall()).toEqual({ outcome: 'installed' });
   });
@@ -49,8 +50,17 @@ describe('PWA browser install lifecycle', () => {
   });
   it('never prompts again inside an Apple standalone app', async () => {
     windowStub.navigator.standalone = true;
+    expect(isRunningAsApp()).toBe(true);
     const { prompt } = firePrompt('accepted');
     expect(await service.requestInstall()).toEqual({ outcome: 'installed' });
     expect(prompt).not.toHaveBeenCalled();
   });
+});
+
+it.each(['standalone', 'minimal-ui', 'window-controls-overlay'])('recognizes an active installed app window (%s)', mode => {
+  windowStub.matchMedia = query => ({ matches: query === `(display-mode: ${mode})` });
+  expect(isRunningAsApp()).toBe(true);
+});
+it('keeps the default temporary in Safari or Chrome browser tabs', () => {
+  expect(isRunningAsApp()).toBe(false);
 });

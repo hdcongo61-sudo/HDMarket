@@ -17,6 +17,7 @@ import {
 } from '@heroicons/react/24/outline';
 import FavoriteContext from '../../context/FavoriteContext';
 import useRecentlyViewed from '../../hooks/useRecentlyViewed';
+import ShopConversionInvite from '../ShopConversionInvite';
 
 const isDeliveryAgent = (user) => String(user?.role || '').toLowerCase() === 'delivery_agent';
 
@@ -34,6 +35,8 @@ export default function TaobaoProfileHeader({
   formatNumber,
   profileCompletionPercent,
   userShopLink,
+  shopConversionEnabled,
+  language,
   onTab
 }) {
   const { favorites } = useContext(FavoriteContext);
@@ -143,7 +146,7 @@ export default function TaobaoProfileHeader({
         </div>
 
         {/* ── Account-type primary actions ── */}
-        <div className="relative mt-4 flex gap-2">
+        <div className={`relative mt-4 flex gap-2 ${isShop ? "" : "flex-col"}`}>
           {isShop ? (
             <>
               <Link
@@ -163,15 +166,10 @@ export default function TaobaoProfileHeader({
             </>
           ) : (
             <>
-              <Link
-                to="/shop-conversion-request"
-                className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-white px-4 text-xs font-black text-[#ff3d00] shadow-sm active:scale-95"
-              >
-                <BuildingStorefrontIcon className="h-4 w-4" /> Créer ma boutique
-              </Link>
+              <ShopConversionInvite user={user} enabled={shopConversionEnabled} language={language} profile />
               <Link
                 to={isDeliveryAgent(user) ? '/delivery/dashboard' : '/delivery/apply'}
-                className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-full border border-white/50 px-4 text-xs font-black text-white active:scale-95"
+                className="inline-flex min-h-10 self-start items-center justify-center gap-1.5 rounded-full border border-white/50 px-4 text-xs font-black text-white active:scale-95"
               >
                 <TruckIcon className="h-4 w-4" />
                 {isDeliveryAgent(user) ? 'Espace livreur' : 'Devenir livreur'}

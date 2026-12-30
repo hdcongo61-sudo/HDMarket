@@ -20,6 +20,16 @@ const onInstalled = () => {
 };
 const displayModes = ['standalone', 'minimal-ui', 'window-controls-overlay'];
 
+// Active app window, not merely a browser tab in which installation was
+// completed. In particular, regular/shared browser tabs must not inherit
+// the installed application's default sign-in preference.
+export function isRunningAsApp() {
+  if (typeof window === 'undefined') return false;
+  return Capacitor.isNativePlatform() || window.navigator?.standalone === true ||
+    displayModes.some(mode => window.matchMedia?.(`(display-mode: ${mode})`)?.matches);
+}
+
+
 const pwaInstallService = {
   start() {
     if (started || typeof window === 'undefined') return;
@@ -39,8 +49,7 @@ const pwaInstallService = {
   },
   isInstalled() {
     if (typeof window === 'undefined') return false;
-    return installedThisDocument || Capacitor.isNativePlatform() ||
-      window.navigator?.standalone === true || displayModes.some(mode => window.matchMedia?.(`(display-mode: ${mode})`)?.matches);
+    return installedThisDocument || isRunningAsApp();
   },
   subscribe(listener) {
     this.start();

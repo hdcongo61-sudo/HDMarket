@@ -456,7 +456,7 @@ export default function Profile() {
   const view = profileView(user);
   const isStaff = view.kind === 'staff';
   const queryClient = useQueryClient();
-  const { cities, communes, runtime } = useAppSettings();
+  const { cities, communes, runtime, language } = useAppSettings();
   const { showToast } = useToast();
 
   // One-time nudge the first time a phone-only account opens their profile —
@@ -1823,6 +1823,8 @@ export default function Profile() {
           formatNumber={formatNumber}
           profileCompletionPercent={profileCompletionPercent}
           userShopLink={userShopLink}
+          shopConversionEnabled={runtime?.enable_shop_conversion}
+          language={language}
           onTab={setActiveTab}
         />}
 

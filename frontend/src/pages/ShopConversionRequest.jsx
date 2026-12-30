@@ -1,6 +1,6 @@
 import { hasVerifiedContact } from '../utils/normalizeUser';
 import React, { useState, useEffect, useContext, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import AuthContext from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import api from '../services/api';
@@ -279,7 +279,7 @@ export default function ShopConversionRequest() {
               </div>
               <h1 className="mt-3 text-2xl font-black tracking-tight sm:text-3xl">Devenir Boutique</h1>
               <p className="mt-2 max-w-2xl text-sm font-semibold leading-6 text-white/86">
-                Soumettez votre demande, ajoutez vos preuves et suivez la validation depuis un espace clair.
+                Créez votre vitrine en ligne, puis envoyez votre demande et suivez sa validation.
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2 text-center sm:min-w-64">
@@ -294,6 +294,28 @@ export default function ShopConversionRequest() {
             </div>
           </div>
         </section>
+
+        {!loadingRequests && !hasOpenRequest && shopConversionEnabled && (
+          <section aria-label="Avantages du compte boutique" className="rounded-2xl border border-[#e9dfd5] bg-white p-4 sm:p-5">
+            <h2 className="text-base font-extrabold">Une vitrine digitale pour votre commerce</h2>
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              {[
+                { Icon: BuildingStorefrontIcon, title: 'Votre catalogue public', description: 'Présentez vos produits et partagez le lien ou le QR code de votre boutique.' },
+                { Icon: CheckCircleIcon, title: 'Vos ventes au même endroit', description: 'Gérez vos annonces et vos commandes, avec livraison ou retrait selon vos options.' },
+                { Icon: CurrencyDollarIcon, title: 'Suivez vos performances', description: 'Retrouvez les statistiques et les outils de gestion de votre espace vendeur.' }
+              ].map(({ Icon, title, description }) => (
+                <div key={title} className="flex min-w-0 gap-2.5">
+                  <Icon className="mt-0.5 h-5 w-5 shrink-0 text-[#b54708]" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold">{title}</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-stone-600">{description}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <Link to="/plans" className="mt-3 inline-flex min-h-11 items-center text-sm font-bold text-[#b54708] underline underline-offset-2">Voir les plans et tarifs</Link>
+          </section>
+        )}
 
         {/* Existing Requests */}
         {requests.length > 0 && (

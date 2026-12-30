@@ -13,6 +13,7 @@ import AppleAuthButton from '../components/auth/AppleAuthButton';
 import { signInWithApple, signInWithGoogle } from '../services/providerAuth';
 import { resolveAuthProviderAvailability } from '../utils/authProviderAvailability';
 import { useCountry } from '../context/CountryContext';
+import { isRunningAsApp } from '../services/pwaInstallService';
 
 const SLOW_NETWORK_MS = 8000;
 
@@ -110,7 +111,10 @@ export default function Login() {
   const slowNetworkTimerRef = useRef(null);
 
   const [form, setForm] = useState({ phone: '', password: '' });
-  const [rememberMe, setRememberMe] = useState(false);
+  // Closing an installed PWA is a normal app lifecycle event, not sign-out.
+  // Keep the explicit opt-out and the existing temporary default on web.
+  const [runningAsApp] = useState(isRunningAsApp);
+  const [rememberMe, setRememberMe] = useState(runningAsApp);
   const [capsLock, setCapsLock] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -142,6 +146,9 @@ export default function Login() {
     showPassword: isFrench ? 'Afficher le mot de passe' : 'Show password',
     hidePassword: isFrench ? 'Masquer le mot de passe' : 'Hide password',
     rememberMe: isFrench ? 'Rester connecté' : 'Stay signed in',
+    rememberMeHelp: isFrench
+      ? 'Restez connecté après avoir fermé l’application. Décochez sur un appareil partagé.'
+      : 'Stay signed in after closing the app. Uncheck on a shared device.',
     forgotPassword: isFrench ? 'Oublié ?' : 'Forgot?',
     submit: isFrench ? 'Se connecter' : 'Sign in',
     submitting: isFrench ? 'Connexion...' : 'Signing in...',
@@ -506,6 +513,7 @@ export default function Login() {
                         <input
                           type="checkbox"
                           checked={rememberMe}
+                          aria-describedby={runningAsApp ? 'login-remember-help' : undefined}
                           onChange={(e) => setRememberMe(e.target.checked)}
                           className="peer sr-only"
                         />
@@ -514,6 +522,7 @@ export default function Login() {
                         </span>
                         {copy.rememberMe}
                       </label>
+                      {runningAsApp && <p id="login-remember-help" className="text-xs text-stone-500 dark:text-neutral-400">{copy.rememberMeHelp}</p>}
                     </div>
 
                     <motion.button

@@ -306,8 +306,9 @@ const TEXTAREA_CLASS =
 const SAVE_BUTTON_CLASS =
   'inline-flex min-h-10 items-center justify-center gap-1 rounded-lg border border-neutral-300 bg-neutral-50 px-3 py-2 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-100 disabled:opacity-60 dark:border-neutral-800 dark:bg-neutral-900/30 dark:text-neutral-200 sm:min-h-9';
 
-const Switch = ({ checked, onChange, disabled = false, ariaLabel }) => (
+const Switch = ({ checked, onChange, disabled = false, ariaLabel, id }) => (
   <button
+    id={id}
     type="button"
     role="switch"
     aria-checked={Boolean(checked)}
@@ -334,9 +335,9 @@ const SectionShell = ({ icon: Icon, title, description, badge, children }) => (
           <Icon className="h-4 w-4" />
         </span>
         <div className="min-w-0">
-          <h2 className="truncate text-sm font-semibold sm:text-base">{title}</h2>
+          <h2 className="break-words text-sm font-semibold sm:text-base">{title}</h2>
           {description ? (
-            <p className="truncate text-xs text-slate-500 dark:text-neutral-400">{description}</p>
+            <p className="break-words text-xs leading-relaxed text-slate-500 dark:text-neutral-400">{description}</p>
           ) : null}
         </div>
       </div>
@@ -478,7 +479,7 @@ const RuntimeFlagGroup = ({
                 <p className="text-[11px] text-slate-500 dark:text-neutral-400">
                   {tSetting(key, setting?.description || entry.fallbackDescription, 'desc')}
                 </p>
-                <p className="mt-1 text-[10px] text-slate-400 dark:text-neutral-500">
+                <p className="mt-1 break-all text-[10px] text-slate-400 dark:text-neutral-500">
                   {keyLabel}: <code className="rounded bg-white px-1 py-0.5 dark:bg-neutral-900">{key}</code>
                 </p>
               </div>
@@ -1379,31 +1380,33 @@ export default function AdminSystemSettings() {
                                   return (
                                     <div
                                       key={field.key}
-                                      className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border p-2.5 transition-colors ${
+                                      data-fee-key={field.key}
+                                      className={`grid min-w-0 grid-cols-1 gap-2.5 rounded-xl border p-2.5 transition-colors sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center ${
                                         isDirty
                                           ? 'border-[#e85d00]/40 bg-[#FFF7F0] dark:border-[#e85d00]/40 dark:bg-[#e85d00]/10'
                                           : 'border-slate-200 bg-white dark:border-neutral-800 dark:bg-neutral-900/60'
                                       }`}
                                     >
-                                      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                                      <div className="flex min-w-0 items-start gap-1.5 sm:items-center">
                                         {isDirty ? (
-                                          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#e85d00]" aria-hidden="true" />
+                                          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#e85d00] sm:mt-0" aria-hidden="true" />
                                         ) : null}
-                                        <span className="truncate text-xs font-semibold text-slate-700 dark:text-neutral-200">
+                                        <label htmlFor={`fee-${field.key}`} className="min-w-0 break-words text-sm font-semibold leading-snug text-slate-700 dark:text-neutral-200 sm:text-xs">
                                           {field.label}
-                                        </span>
+                                        </label>
                                         <span
                                           title={tooltip}
-                                          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-slate-400 hover:text-slate-600 dark:text-neutral-500 dark:hover:text-neutral-300"
+                                          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-slate-400 hover:text-slate-600 dark:text-neutral-500 dark:hover:text-neutral-300"
                                           aria-label={tooltip}
                                         >
                                           <QuestionMarkCircleIcon className="h-3 w-3" />
                                         </span>
                                       </div>
-                                      <div className="flex shrink-0 items-center gap-2">
+                                      <div className="flex min-w-0 items-center justify-between gap-2 sm:justify-end">
                                         {field.type === 'boolean' ? (
                                           <div className="flex min-h-9 items-center gap-2">
                                             <Switch
+                                              id={`fee-${field.key}`}
                                               checked={Boolean(fees[field.key])}
                                               onChange={(next) =>
                                                 setFees((prev) => ({ ...prev, [field.key]: next }))
@@ -1416,7 +1419,9 @@ export default function AdminSystemSettings() {
                                           </div>
                                         ) : (
                                           <input
+                                            id={`fee-${field.key}`}
                                             type="number"
+                                            inputMode="decimal"
                                             step={field.step || 1}
                                             value={fees[field.key] ?? 0}
                                             onChange={(e) =>
@@ -1425,7 +1430,7 @@ export default function AdminSystemSettings() {
                                                 [field.key]: Number(e.target.value || 0)
                                               }))
                                             }
-                                            className="w-28 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-950"
+                                            className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-base dark:border-neutral-700 dark:bg-neutral-950 sm:min-h-9 sm:w-28 sm:flex-none sm:px-2 sm:py-1.5 sm:text-sm"
                                           />
                                         )}
                                         <button
@@ -1433,7 +1438,7 @@ export default function AdminSystemSettings() {
                                           onClick={() => saveFee(field.key)}
                                           disabled={!isDirty || isSaving}
                                           aria-label={`Enregistrer ${field.label}`}
-                                          className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition ${
+                                          className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border transition sm:h-9 sm:w-9 ${
                                             isDirty
                                               ? 'border-[#e85d00] bg-[#e85d00] text-white hover:bg-[#d45400]'
                                               : 'border-slate-200 bg-slate-50 text-slate-300 dark:border-neutral-800 dark:bg-neutral-900/30 dark:text-neutral-600'
@@ -1555,7 +1560,7 @@ className={`h-4 w-4 transition-transform duration-300 ${otherRuntimeOpen ? 'rota
                                     >
                                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                                         <div>
-                                          <p className="text-xs font-semibold text-slate-900 dark:text-neutral-100">{key}</p>
+                                          <p className="break-all text-xs font-semibold text-slate-900 dark:text-neutral-100">{key}</p>
                                           <p className="text-[11px] text-slate-500 dark:text-neutral-400">
                                             {tSetting(key, item?.description || '', 'desc') || t('admin.noDescription', 'Sans description')}
                                           </p>
@@ -1992,7 +1997,7 @@ className={`h-4 w-4 transition-transform duration-300 ${otherRuntimeOpen ? 'rota
               <p className="truncate text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 dark:text-neutral-400">
                 Actions rapides
               </p>
-              <p className="truncate text-xs text-slate-600 dark:text-neutral-300">
+              <p className="break-words text-xs text-slate-600 dark:text-neutral-300">
                 {canQuickSave
                   ? `${quickSaveCount} modification(s) en attente`
                   : 'Aucune modification en attente'}
