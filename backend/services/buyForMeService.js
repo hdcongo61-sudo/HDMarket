@@ -1,3 +1,4 @@
+import { syncAdminQueueEvent } from './adminEventNotificationService.js';
 import mongoose from 'mongoose';
 import BuyForMeConfig from '../models/buyForMeConfigModel.js';
 import BuyForMeDispute from '../models/buyForMeDisputeModel.js';
@@ -364,6 +365,7 @@ export const createPaidBuyForMeOrder = async ({ customerId, checkoutId, amountPa
     );
     return order._id;
   });
+  void syncAdminQueueEvent('shopping-assignment', orderId);
   await notify({
     userId: customerId,
     actorId: customerId,
@@ -419,6 +421,7 @@ export const cancelBuyForMeOrder = async ({ orderId, customerId, reason = '' }) 
   await order.save({ session });
   return order;
   });
+  void syncAdminQueueEvent('shopping-assignment', order, customerId);
   if (order.driverId) {
     const driver = await DeliveryGuy.findById(order.driverId).select('userId').lean();
     await notify({ userId: driver?.userId, actorId: customerId, title: 'Course d’achat annulée', message: 'Le client a annulé cette demande.', orderId, audience: 'courier' });
@@ -496,6 +499,7 @@ export const acceptBuyForMeJob = async ({ orderId, driverId, actorId }) => {
     { new: true, runValidators: true }
   );
   if (!order) throw createHttpError('Cette mission vient d’être prise par un autre livreur.', 409);
+  void syncAdminQueueEvent('shopping-assignment', order, actorId);
   const driver = await getDriverUserId(driverId);
   await notify({
     userId: order.customerId,
@@ -519,6 +523,7 @@ export const rejectBuyForMeJob = async ({ orderId, driverId, actorId, reason = '
   order.assignmentAcceptedAt = null;
   appendTimeline(order, 'DRIVER_REJECTED', actorId, { reason: stringValue(reason, 300) });
   await order.save();
+  void syncAdminQueueEvent('shopping-assignment', order, actorId);
   await notify({
     userId: order.customerId,
     actorId,
@@ -845,8 +850,9 @@ export const openBuyForMeDispute = async ({ orderId, customerId, reason }) => {
   return result.dispute.toObject();
 };
 
-export const getAdminBuyForMeOrders = async ({ status = '', search = '', page = 1, limit = 30, user, countryId } = {}) => {
+export const getAdminBuyForMeOrders = async ({ status = '', search = '', page = 1, limit = 30, user, countryId, orderId } = {}) => {
   const filter = await shoppingAdminFilter(user, countryId);
+  if(orderId)filter._id=orderId;
   if (status && status !== 'ALL') filter.status = String(status).toUpperCase();
   const phrase = stringValue(search, 120);
   if (phrase) {
@@ -908,6 +914,7 @@ export const assignBuyForMeDriver = async ({ orderId, driverId, actorId, user })
     { new: true, runValidators: true }
   );
   if (!order) throw createHttpError('Cette demande ne peut plus être assignée.', 409);
+  void syncAdminQueueEvent('shopping-assignment', order, actorId);
   await notify({ userId: driver.userId, actorId, title: 'Nouvelle mission d’achat', message: 'Une demande Acheter Pour Moi vous a été assignée.', orderId, audience: 'courier' });
   await notify({ userId: order.customerId, actorId, title: 'Livreur assigné', message: 'Un livreur a été assigné à votre demande.', orderId });
   return (await hydrateOrder(BuyForMeOrder.findById(orderId))).toObject();
@@ -937,6 +944,7 @@ export const adminCancelBuyForMeOrder = async ({ orderId, actorId, user, reason 
   await order.save({ session });
   return order;
   });
+  void syncAdminQueueEvent('shopping-assignment', order, actorId);
   await notify({ userId: order.customerId, actorId, title: 'Demande annulée', message: reason ? `Votre demande a été annulée : ${reason}` : 'Votre demande a été annulée.', orderId });
   if (order.driverId) {
     const driver = await getDriverUserId(order.driverId);

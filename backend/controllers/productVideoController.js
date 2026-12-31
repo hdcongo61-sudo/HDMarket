@@ -1,3 +1,5 @@
+import { syncAdminQueueEvent } from '../services/adminEventNotificationService.js';
+import { requestWorkQueueScope, readWorkQueueTarget } from '../utils/adminWorkQueueScope.js';
 import crypto from 'crypto';
 import asyncHandler from 'express-async-handler';
 import fs from 'fs/promises';
@@ -129,7 +131,7 @@ const loadProductForSeller = async (productId, req) => {
     throw error;
   }
   const product = await Product.findById(productId).select(
-    '_id user title status images price discount category city listingFeeSettled payment deliveryAvailable deliveryFee wholesaleEnabled'
+    '_id user countryId title status images price discount category city listingFeeSettled payment deliveryAvailable deliveryFee wholesaleEnabled'
   );
   if (!product) {
     const error = new Error('Produit introuvable.');
@@ -637,6 +639,7 @@ export const reportProductVideo = asyncHandler(async (req, res) => {
       category: req.body.category || 'other',
       reason: String(req.body.reason || '').trim()
     });
+    void syncAdminQueueEvent('video-report', report);
     if (commentId) await ProductVideoComment.updateOne({ _id: commentId }, { $inc: { reportsCount: 1 } });
     res.status(201).json(report);
   } catch (error) {
@@ -763,6 +766,7 @@ export const completeResumableProductVideoUpload = asyncHandler(async (req, res)
   const uploadId = String(req.params.uploadId || '');
   const alreadyCompleted = await findCompletedResumableVideo(uploadId, req);
   if (alreadyCompleted) {
+    if (alreadyCompleted.status === 'pending') void syncAdminQueueEvent('video-moderation', alreadyCompleted);
     return res.json({ item: alreadyCompleted, moderationRequired: alreadyCompleted.status === 'pending', resumed: true });
   }
   const metadata = await readResumableUploadMetadata(uploadId);
@@ -817,6 +821,7 @@ export const completeResumableProductVideoUpload = asyncHandler(async (req, res)
         uploadSessionId: uploadId,
         product: product._id,
         seller: product.user,
+        countryId: product.countryId || null,
         caption: metadata.caption,
         hashtags: extractHashtags(metadata.caption),
         status
@@ -827,6 +832,7 @@ export const completeResumableProductVideoUpload = asyncHandler(async (req, res)
       if (!record) throw error;
     }
     recordSaved = true;
+    if (record.status === 'pending') void syncAdminQueueEvent('video-moderation', record);
     await removeResumableUploadFiles(uploadId, { keepMetadata: true });
     await writeResumableUploadMetadata({
       ...metadata,
@@ -883,11 +889,13 @@ export const uploadProductVideos = asyncHandler(async (req, res) => {
       ...media,
       product: product._id,
       seller: product.user,
+      countryId: product.countryId || null,
       caption,
       hashtags: extractHashtags(caption, req.body.hashtags),
       status
     }))
   );
+  if (status === 'pending') records.forEach(record => { void syncAdminQueueEvent('video-moderation', record); });
   res.status(201).json({ items: records, moderationRequired: status === 'pending' });
 });
 
@@ -938,6 +946,7 @@ export const updateSellerProductVideo = asyncHandler(async (req, res) => {
       return res.status(403).json({ message: 'Seules les boutiques peuvent publier des vidéos produit.' });
     }
   }
+  const previousStatus = video.status;
   if (req.body.caption !== undefined) {
     video.caption = String(req.body.caption || '').trim();
     video.hashtags = extractHashtags(video.caption, req.body.hashtags);
@@ -955,6 +964,7 @@ export const updateSellerProductVideo = asyncHandler(async (req, res) => {
     }
   }
   await video.save();
+  if (previousStatus !== video.status) void syncAdminQueueEvent('video-moderation', video, userId(req));
   res.json(video);
 });
 
@@ -963,13 +973,16 @@ export const deleteSellerProductVideo = asyncHandler(async (req, res) => {
   if (!video) return res.status(404).json({ message: 'Vidéo introuvable.' });
   if (!ownerOrAdmin(video, req)) return res.status(403).json({ message: 'Accès refusé.' });
   await purgeProductVideo(video);
+  void syncAdminQueueEvent('video-moderation', { _id: video._id, updatedAt: new Date() }, userId(req));
   res.json({ deleted: true });
 });
 
 export const listAdminProductVideos = asyncHandler(async (req, res) => {
   const page = clamp(req.query.page, 1, 10000, 1);
   const limit = clamp(req.query.limit, 1, 50, 20);
-  const filter = {};
+  const filter = requestWorkQueueScope(req);
+  const targetId=readWorkQueueTarget(req.query.videoId);
+  if(targetId)filter._id=targetId;
   if (req.query.status) filter.status = req.query.status;
   if (req.query.sponsored === 'true') filter.sponsored = true;
   if (req.query.featured === 'true') filter.featured = true;
@@ -1004,7 +1017,7 @@ export const getAdminProductVideoAnalytics = asyncHandler(async (_req, res) => {
 });
 
 export const moderateProductVideo = asyncHandler(async (req, res) => {
-  const video = await ProductVideo.findById(req.params.id);
+  const video = await ProductVideo.findOne({_id:req.params.id,...requestWorkQueueScope(req)});
   if (!video) return res.status(404).json({ message: 'Vidéo introuvable.' });
   const action = String(req.body.action || '');
   if (action === 'delete') {
@@ -1012,6 +1025,7 @@ export const moderateProductVideo = asyncHandler(async (req, res) => {
     const { seller, product } = video;
     const videoId = String(video._id);
     await purgeProductVideo(video);
+    void syncAdminQueueEvent('video-moderation', { _id: video._id, updatedAt: new Date() }, userId(req));
     await createNotification({
       userId: seller,
       actorId: userId(req),
@@ -1049,6 +1063,7 @@ export const moderateProductVideo = asyncHandler(async (req, res) => {
   video.moderatedBy = userId(req);
   video.moderatedAt = new Date();
   await video.save();
+  if (video.status !== 'pending') void syncAdminQueueEvent('video-moderation', video, userId(req));
   if (action === 'approve' || action === 'reject') {
     const approved = action === 'approve';
     await createNotification({
@@ -1074,7 +1089,19 @@ export const moderateProductVideo = asyncHandler(async (req, res) => {
 
 export const listAdminProductVideoReports = asyncHandler(async (req, res) => {
   const status = req.query.status || { $in: ['open', 'reviewing'] };
-  const items = await ProductVideoReport.find({ status })
+  const targetId=readWorkQueueTarget(req.query.reportId);
+  const scope=requestWorkQueueScope(req);
+  const filter=targetId?{_id:targetId}:{status};
+  // Report documents do not own countryId; derive it from their actual video,
+  // before paginating or populating reporter identity.
+  const rows=await ProductVideoReport.aggregate([
+    {$match:filter},
+    {$lookup:{from:ProductVideo.collection.name,localField:'video',foreignField:'_id',
+      pipeline:[{$match:scope},{$project:{_id:1}}],as:'scopedVideo'}},
+    {$match:{'scopedVideo.0':{$exists:true}}},
+    {$sort:{createdAt:-1}},{$limit:100},{$project:{_id:1}}
+  ]);
+  const items = await ProductVideoReport.find({_id:{$in:rows.map(row=>row._id)}})
     .populate({ path: 'video', populate: [{ path: 'product', select: 'title images' }, { path: 'seller', select: 'name shopName' }] })
     .populate('comment', 'message')
     .populate('reporter', 'name email')
@@ -1086,11 +1113,12 @@ export const listAdminProductVideoReports = asyncHandler(async (req, res) => {
 
 export const resolveAdminProductVideoReport = asyncHandler(async (req, res) => {
   const report = await ProductVideoReport.findById(req.params.reportId);
-  if (!report) return res.status(404).json({ message: 'Signalement introuvable.' });
+  if (!report || !(await ProductVideo.exists({_id:report.video,...requestWorkQueueScope(req)}))) return res.status(404).json({ message: 'Signalement introuvable.' });
   report.status = ['resolved', 'dismissed'].includes(req.body.status) ? req.body.status : 'resolved';
   report.resolution = String(req.body.resolution || '').trim();
   report.reviewedBy = userId(req);
   report.reviewedAt = new Date();
   await report.save();
+  void syncAdminQueueEvent('video-report', report, userId(req));
   res.json(report);
 });

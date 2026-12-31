@@ -1,3 +1,4 @@
+import { dispatchAdminEvent } from '../services/adminEventNotificationService.js';
 import { hasVerifiedContact } from '../utils/contactVerified.js';
 import asyncHandler from 'express-async-handler';
 import ShopConversionRequest from '../models/shopConversionRequestModel.js';
@@ -93,55 +94,7 @@ const ensureConversionAdmin = (req) => {
   throw error;
 };
 
-const notifyShopConversionManagers = async ({ request, user }) => {
-  const admins = await User.find({
-    role: { $in: ['admin', 'founder', 'manager'] }
-  })
-    .select('_id role')
-    .lean();
-  const metadata = {
-    requestId: request._id.toString(),
-    shopName: request.shopName,
-    userName: user.name,
-    userEmail: user.email,
-    userPhone: user.phone,
-    paymentAmount: request.paymentAmount,
-    paymentMethod: 'pawapay',
-    paymentStatus: request.paymentStatus,
-    operator: 'PawaPay',
-    transactionNumber: request.pawaPayCheckoutId,
-    requiredDocuments: ['shopPaper', 'shopInvoice', 'insidePhoto', 'outsidePhoto']
-  };
-
-  await Promise.all(
-    admins
-      .filter((admin) => String(admin._id) !== String(user._id))
-      .map((admin) =>
-        createNotification({
-          userId: admin._id,
-          actorId: user._id,
-          type: 'shop_conversion_request',
-          audience:
-            String(admin.role || '').toLowerCase() === 'founder'
-              ? 'FOUNDER'
-              : String(admin.role || '').toLowerCase() === 'admin'
-                ? 'ADMIN'
-                : 'ROLE_GROUP',
-          targetRole: [String(admin.role || 'ADMIN').toUpperCase()],
-          actionRequired: true,
-          actionType: 'APPROVE',
-          actionStatus: 'PENDING',
-          deepLink: `/admin/users?shopConversionRequestId=${request._id}`,
-          actionLink: `/admin/users?shopConversionRequestId=${request._id}`,
-          entityType: 'shopConversionRequest',
-          entityId: String(request._id),
-          validationType: 'shopConversion',
-          metadata,
-          allowSelf: false
-        })
-      )
-  );
-};
+const notifyShopConversionManagers = ({ request }) => dispatchAdminEvent('shop-conversion-submitted', request._id);
 
 /**
  * Create a shop conversion request (for particulier users only)

@@ -35,3 +35,21 @@ it('creates and queues an email-only welcome for a first invocation', async () =
   expect(created).toMatchObject({ channels: ['EMAIL'], type: 'welcome_email', dedupeKey: 'welcome-email:v1' });
   expect(enqueueNotificationJob).toHaveBeenCalledWith(expect.objectContaining({ notificationId: String(created._id), deliveryId: created.delivery.id, pushEnabled: false, socketEnabled: false }));
 });
+
+it('preserves read and resolved staff task, without duplicate dispatch', async () => {
+  const existing = { _id: 'b'.repeat(24), readAt: new Date(), actionRequired: true, actionStatus: 'DONE', delivery: { id: 'staff-delivery', status: 'delivered' }, save: vi.fn() };
+  vi.spyOn(Notification, 'findOne').mockReturnValue({ sort: async () => existing });
+  const result = await createNotification({
+    userId: id, actorId: id, allowSelf: true, type: 'staff_event', audience: 'FOUNDER',
+    actionRequired: true, actionStatus: 'PENDING', entityType: 'payment', entityId: 'receipt',
+    title: 'Justificatif à vérifier', message: 'Un justificatif attend votre examen.',
+    deepLink: '/admin/payment-verification?status=waiting&paymentId=receipt',
+    dedupeKey: 'staff-listing-receipt-founder', dedupeOnce: true, throwOnError: true
+  });
+  expect(result).toBe(existing);
+  expect(result.actionStatus).toBe('DONE');
+  expect(result.readAt).toBeInstanceOf(Date);
+  expect(existing.save).not.toHaveBeenCalled();
+  expect(Notification.create).not.toHaveBeenCalled();
+  expect(enqueueNotificationJob).not.toHaveBeenCalled();
+});

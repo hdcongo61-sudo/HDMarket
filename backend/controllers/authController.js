@@ -1,3 +1,4 @@
+import { dispatchAdminEvent } from '../services/adminEventNotificationService.js';
 import PushToken from '../models/pushTokenModel.js';
 import { sessionDeviceFilter } from '../services/pushSession.js';
 import asyncHandler from 'express-async-handler';
@@ -278,6 +279,7 @@ const providerRegister = async (req, res, providerName) => {
   });
   // Email delivery is separate from signup and must never delay or fail it.
   void queueWelcomeEmail(user).catch(() => console.warn('[welcome-email] unable to queue'));
+  void dispatchAdminEvent('account-verified', user._id);
 
   const token = genToken(user);
   return res.status(201).json(buildAuthResponse(user, token));
@@ -475,6 +477,7 @@ export const register = asyncHandler(async (req, res) => {
   });
   // Email delivery is separate from signup and must never delay or fail it.
   void queueWelcomeEmail(user).catch(() => console.warn('[welcome-email] unable to queue'));
+  void dispatchAdminEvent('account-verified', user._id);
 
   const token = genToken(user);
   res.status(201).json(buildAuthResponse(user, token));

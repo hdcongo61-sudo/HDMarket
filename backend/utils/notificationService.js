@@ -1,3 +1,5 @@
+import { emitNotification } from './notificationEmitter.js';
+import { emitSocketNotification } from '../sockets/notificationSocket.js';
 import { resolveNotificationTarget } from './notificationTargets.js';
 import Notification from '../models/notificationModel.js';
 import { randomUUID } from 'node:crypto';
@@ -126,7 +128,10 @@ const ENTITY_TYPES = new Set([
   'globalNotification',
   'quotation',
   'notificationCampaign',
-  'onboardingEnrollment'
+  'onboardingEnrollment',
+  'seller_payout',
+  'seller_settlement',
+  'product_video', 'video_report', 'parcel_request'
 ]);
 const ORDER_CONTEXT_NOTIFICATION_TYPES = new Set([
   'review_reminder',
@@ -454,7 +459,9 @@ export const createNotification = async ({
   actionLabel = '',
   snapshot = {},
   dedupeKey = '',
-  countryId = null
+  countryId = null,
+  dedupeOnce = false,
+  throwOnError = false
 }) => {
   if (!userId || !actorId || !type) return null;
   if (!allowSelf && String(userId) === String(actorId)) return null;
@@ -565,7 +572,7 @@ export const createNotification = async ({
     }
     // Unlike grouped notifications, these are one-time events. Preserve the
     // original delivery, read/click state and deduplication across retries.
-    if (notification && reusedDedupeExisting && ['welcome_email', 'onboarding', 'review_reminder'].includes(type)) return notification;
+    if (notification && reusedDedupeExisting && (dedupeOnce || ['welcome_email', 'onboarding', 'review_reminder'].includes(type))) return notification;
 
     let shouldIncrementTaskCounters = false;
     let shouldDecrementTaskCounters = false;
@@ -729,6 +736,7 @@ export const createNotification = async ({
   } catch (error) {
     // eslint-disable-next-line no-console
     console.error('Notification creation failed', error);
+    if (throwOnError) throw error;
     return null;
   }
 };
@@ -841,6 +849,12 @@ export const resolveValidationTaskNotifications = async ({
     await decrementTaskCounters({ roles: [role], type, delta }).catch(() => {});
   }
 
+  await Promise.all([...new Set(pending.map(item => String(item.user || '')).filter(Boolean))].map(async userId => {
+    await invalidateUserCache(userId, ['notifications']).catch(() => {});
+    const payload = { type: 'refresh', event: 'validation-task-resolved' };
+    emitNotification(userId, payload);
+    emitSocketNotification(userId, payload);
+  }));
   if (actorId) {
     await createAuditLogEntry({
       performedBy: actorId,

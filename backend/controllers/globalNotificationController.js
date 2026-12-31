@@ -1,3 +1,5 @@
+import { requestWorkQueueScope, readWorkQueueTarget } from '../utils/adminWorkQueueScope.js';
+import { dispatchAdminEvent } from '../services/adminEventNotificationService.js';
 import asyncHandler from 'express-async-handler';
 import mongoose from 'mongoose';
 import GlobalNotificationRequest, {
@@ -42,7 +44,7 @@ const sanitizePageParams = ({ page, limit } = {}) => {
 };
 
 const ensureSellerEligible = async (userId) => {
-  const seller = await User.findById(userId).select('role accountType city shopName name isBlocked');
+  const seller = await User.findById(userId).select('role accountType countryId city shopName name isBlocked');
   if (!seller) {
     const error = new Error('Utilisateur introuvable.');
     error.status = 404;
@@ -264,7 +266,7 @@ export const createGlobalNotificationRequest = asyncHandler(async (req, res) => 
   const estimatedReach = await estimateAudience({ city: audienceCity, gender: audienceGender });
 
   const request = await GlobalNotificationRequest.create({
-    sellerId,
+    sellerId, countryId: req.pawaPayCheckout?.countryId || seller.countryId || null,
     product: product?._id || null,
     title,
     message,
@@ -279,33 +281,7 @@ export const createGlobalNotificationRequest = asyncHandler(async (req, res) => 
     status: 'PENDING'
   });
 
-  const recipients = await User.find({
-    $or: [{ role: { $in: ['admin', 'founder'] } }]
-  })
-    .select('_id role')
-    .lean();
-  await Promise.all(
-    recipients.map((recipient) =>
-      createNotification({
-        userId: recipient._id,
-        actorId: sellerId,
-        type: 'validation_required',
-        audience: String(recipient.role || '').toLowerCase() === 'founder' ? 'FOUNDER' : 'ADMIN',
-        targetRole: [String(recipient.role || 'ADMIN').toUpperCase()],
-        actionRequired: true,
-        actionType: 'APPROVE',
-        actionStatus: 'PENDING',
-        validationType: 'sponsoredAds',
-        entityType: 'globalNotification',
-        entityId: String(request._id),
-        deepLink: `/admin/global-notifications?requestId=${request._id}`,
-        actionLink: `/admin/global-notifications?requestId=${request._id}`,
-        title: 'Notification globale à valider',
-        message: `${seller.shopName || seller.name || 'Un vendeur'} a payé ${price.toLocaleString('fr-FR')} FCFA pour diffuser une notification globale. Vérifiez le contenu et confirmez la diffusion.`,
-        metadata: { globalNotificationRequestId: request._id, price, estimatedReach }
-      })
-    )
-  );
+  void dispatchAdminEvent('global-notification-submitted', request._id);
 
   res.status(201).json({
     message: 'Notification globale payée avec PawaPay. En attente de validation par un administrateur.',
@@ -375,7 +351,9 @@ export const listGlobalNotificationRequestsAdmin = asyncHandler(async (req, res)
   ensureAdminOrFounder(req.user);
   const { pageNumber, pageSize, skip } = sanitizePageParams(req.query);
   const status = String(req.query?.status || '').trim().toUpperCase();
-  const filter = {};
+  const filter = requestWorkQueueScope(req);
+  const targetId=readWorkQueueTarget(req.query?.requestId);
+  if(targetId)filter._id=targetId;
   if (GLOBAL_NOTIFICATION_STATUSES.includes(status)) filter.status = status;
 
   const [items, total] = await Promise.all([
@@ -413,7 +391,7 @@ export const approveAndSendGlobalNotificationAdmin = asyncHandler(async (req, re
     return res.status(400).json({ message: 'Identifiant de demande invalide.' });
   }
 
-  const request = await GlobalNotificationRequest.findById(id).populate('product', 'slug');
+  const request = await GlobalNotificationRequest.findOne({_id:id,...requestWorkQueueScope(req)}).populate('product', 'slug');
   if (!request) return res.status(404).json({ message: 'Demande introuvable.' });
   if (request.status !== 'PENDING') {
     return res.status(409).json({ message: 'Cette demande a déjà été traitée.' });
@@ -521,7 +499,7 @@ export const rejectGlobalNotificationRequestAdmin = asyncHandler(async (req, res
     return res.status(400).json({ message: 'Identifiant de demande invalide.' });
   }
 
-  const request = await GlobalNotificationRequest.findById(id);
+  const request = await GlobalNotificationRequest.findOne({_id:id,...requestWorkQueueScope(req)});
   if (!request) return res.status(404).json({ message: 'Demande introuvable.' });
   if (request.status !== 'PENDING') {
     return res.status(409).json({ message: 'Cette demande a déjà été traitée.' });

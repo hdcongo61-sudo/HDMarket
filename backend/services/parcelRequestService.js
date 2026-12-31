@@ -1,3 +1,4 @@
+import { syncAdminQueueEvent } from './adminEventNotificationService.js';
 /**
  * Parcel pickup / errand delivery (Lalamove/FlashEx-style), standalone from
  * marketplace orders. A requester describes a pickup point, a dropoff point,
@@ -69,6 +70,7 @@ export const estimateParcelPrice = async ({
 
 export const createParcelRequest = async ({
   requesterId,
+  countryId = null,
   pickup,
   dropoff,
   parcelDescription = '',
@@ -115,7 +117,7 @@ export const createParcelRequest = async ({
   const pinCode = String(Math.floor(1000 + Math.random() * 9000));
 
   const parcelRequest = await ParcelRequest.create({
-    requesterId,
+    requesterId, countryId,
     pickup: {
       ...normalizedPickup,
       landmarkId: resolvedPickup?.landmarkId || null,
@@ -156,6 +158,7 @@ export const createParcelRequest = async ({
     finalizePromotionUsage(appliedPromotionId)
   ]);
 
+  void syncAdminQueueEvent('parcel-assignment', parcelRequest);
   const plain = parcelRequest.toObject();
   plain.deliveryPinCode = pinCode;
   return plain;
@@ -236,6 +239,7 @@ export const cancelParcelRequest = async ({ id, requesterId }) => {
   parcelRequest.cancelledBy = requesterId;
   appendTimeline(parcelRequest, { type: 'PARCEL_REQUEST_CANCELED', by: requesterId });
   await parcelRequest.save();
+  void syncAdminQueueEvent('parcel-assignment', parcelRequest);
 
   if (parcelRequest.assignedDeliveryGuyId) {
     const deliveryGuy = await DeliveryGuy.findById(parcelRequest.assignedDeliveryGuyId).select('userId').lean();
@@ -263,8 +267,8 @@ export const cancelParcelRequest = async ({ id, requesterId }) => {
 
 // ─── ADMIN ──────────────────────────────────────────────────
 
-export const adminListParcelRequests = async ({ status = '', search = '', page = 1, limit = 20 } = {}) => {
-  const filter = {};
+export const adminListParcelRequests = async ({ status = '', search = '', page = 1, limit = 20, scope = {}, requestId = null } = {}) => {
+  const filter = { ...scope, ...(requestId ? {_id:requestId} : {}) };
   const normalizedStatus = String(status || '').trim().toUpperCase();
   if (normalizedStatus && normalizedStatus !== 'ALL') {
     filter.status = normalizedStatus;
@@ -306,11 +310,11 @@ export const adminListParcelRequests = async ({ status = '', search = '', page =
   return { items, total, page: pageNumber, totalPages: Math.max(1, Math.ceil(total / pageSize)) };
 };
 
-export const getAdminParcelStats = async () => {
+export const getAdminParcelStats = async (scope = {}) => {
   const [byStatus, revenueAgg] = await Promise.all([
-    ParcelRequest.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
+    ParcelRequest.aggregate([{$match:scope},{ $group: { _id: '$status', count: { $sum: 1 } } }]),
     ParcelRequest.aggregate([
-      { $match: { status: 'DELIVERED' } },
+      { $match: { ...scope, status: 'DELIVERED' } },
       {
         $group: {
           _id: null,
@@ -340,8 +344,8 @@ export const getAdminParcelStats = async () => {
   };
 };
 
-export const adminCancelParcelRequest = async ({ id, actorId, reason = '' }) => {
-  const parcelRequest = await ParcelRequest.findById(id);
+export const adminCancelParcelRequest = async ({ id, actorId, reason = '', scope = {} }) => {
+  const parcelRequest = await ParcelRequest.findOne({_id:id,...scope});
   if (!parcelRequest) throw createHttpError('Demande introuvable.', 404);
   if (['DELIVERED', 'CANCELED', 'FAILED'].includes(parcelRequest.status)) {
     throw createHttpError('Cette demande ne peut plus être annulée.', 409);
@@ -353,6 +357,7 @@ export const adminCancelParcelRequest = async ({ id, actorId, reason = '' }) => 
   parcelRequest.cancelledBy = actorId;
   appendTimeline(parcelRequest, { type: 'PARCEL_REQUEST_CANCELED', by: actorId, meta: { reason, byAdmin: true } });
   await parcelRequest.save();
+  void syncAdminQueueEvent('parcel-assignment', parcelRequest);
 
   createNotification({
     userId: parcelRequest.requesterId,
@@ -401,13 +406,14 @@ export const adminCancelParcelRequest = async ({ id, actorId, reason = '' }) => 
   return parcelRequest;
 };
 
-export const assignCourierToParcelRequest = async ({ requestId, deliveryGuyId, actorId, courierMustAcceptAssignment = true }) => {
+export const assignCourierToParcelRequest = async ({ requestId, deliveryGuyId, actorId, courierMustAcceptAssignment = true, scope = {} }) => {
   const [parcelRequest, deliveryGuy] = await Promise.all([
-    ParcelRequest.findById(requestId),
+    ParcelRequest.findOne({_id:requestId,...scope}),
     DeliveryGuy.findById(deliveryGuyId).lean()
   ]);
   if (!parcelRequest) throw createHttpError('Demande introuvable.', 404);
   if (!deliveryGuy) throw createHttpError('Livreur introuvable.', 404);
+  if (parcelRequest.countryId && deliveryGuy.countryId && String(parcelRequest.countryId)!==String(deliveryGuy.countryId)) throw createHttpError('Ce livreur appartient à un autre pays.',403);
   if (['CANCELED', 'DELIVERED', 'FAILED'].includes(parcelRequest.status)) {
     throw createHttpError('Impossible d’assigner un livreur à une course clôturée.', 409);
   }
@@ -426,6 +432,7 @@ export const assignCourierToParcelRequest = async ({ requestId, deliveryGuyId, a
     meta: { courierId: String(deliveryGuy._id), courierName: deliveryGuy.fullName || deliveryGuy.name || '' }
   });
   await parcelRequest.save();
+  void syncAdminQueueEvent('parcel-assignment', parcelRequest);
 
   if (deliveryGuy.userId) {
     await emitNotificationBatch({

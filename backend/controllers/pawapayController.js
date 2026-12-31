@@ -1,3 +1,4 @@
+import { dispatchAdminEvent, sendStaffEvent } from '../services/adminEventNotificationService.js';
 import { getAdminCountryFilter, assertCountryRecordAccess } from '../services/countryService.js';
 import { PAWAPAY_FAILED_COMPLETION, PAWAPAY_ADMIN_PROJECTION, castPawaPayScope, normalizePawaPayQueue, stuckCheckoutFilter, buildPawaPayQueueFilter, summarizePawaPayMoney, summarizePawaPayStatus } from '../utils/adminPawaPayOverview.js';
 import crypto from 'crypto';
@@ -1174,46 +1175,18 @@ const invokeCompletionController = async ({ handler, checkout, body = {}, params
   return responsePayload;
 };
 
-const notifyPaymentCompletionToStaff = async ({ checkout, title, message, deepLink, entityId }) => {
-  const recipients = await User.find({
-    role: { $in: ['admin', 'founder'] },
-    isActive: { $ne: false }
-  })
-    .select('_id role')
-    .lean();
-  await Promise.all(
-    recipients.map((recipient) =>
-      createNotification({
-        userId: recipient._id,
-        actorId: checkout.user,
-        type: 'payment_validated',
-        allowSelf: true,
-        audience: String(recipient.role || '').toLowerCase() === 'founder' ? 'FOUNDER' : 'ADMIN',
-        targetRole: [String(recipient.role || '').toUpperCase()],
-        priority: 'HIGH',
-        actionRequired: false,
-        actionStatus: 'DONE',
-        deepLink,
-        actionLink: deepLink,
-        entityType: 'payment',
-        entityId: String(entityId || checkout.checkoutId),
-        title,
-        message,
-        actionLabel: 'Voir',
-        dedupeKey: `pawapay-completed:${checkout.checkoutId}:${recipient._id}`,
-        metadata: {
-          checkoutId: checkout.checkoutId,
-          purpose: checkout.purpose,
-          actionKind: checkout.actionContext?.kind || '',
-          amount: Number(checkout.amount || 0),
-          autoCompleted: true,
-          title,
-          message,
-          deepLink
-        }
-      })
-    )
-  );
+const notifyPaymentCompletionToStaff = async ({ checkout, deepLink }) => {
+  // These controllers already create the actionable request; the separate
+  // generic payment notice would duplicate the alert for this same event.
+  if (['BOOST_REQUEST', 'GLOBAL_NOTIFICATION_REQUEST', 'SHOP_CONVERSION_REQUEST', 'PARCEL_REQUEST_CHECKOUT', 'BUY_FOR_ME_ORDER'].includes(checkout.actionContext?.kind)) return;
+  const permission = deepLink?.startsWith('/admin/orders') ? 'manage_orders'
+    : /^\/admin\/(parcel-requests|buy-for-me)/.test(deepLink || '') ? 'manage_delivery'
+    : 'verify_payments';
+  return sendStaffEvent({
+    kind: 'pawapay-payment-completed', actorId: checkout.user, entityType: 'payment', entityId: checkout.checkoutId,
+    countryId: checkout.countryId, permission, title: 'Paiement PawaPay confirmé',
+    message: 'Un paiement a été confirmé. Consultez le dossier associé.', deepLink
+  });
 };
 
 const autoCompleteCheckoutAction = async (checkout) => {
@@ -1485,6 +1458,7 @@ const autoCompleteCheckoutAction = async (checkout) => {
       message: String(result?.message || '').slice(0, 300)
     };
     await claimed.save();
+    void dispatchAdminEvent('pawapay-finalization-resolved', claimed.checkoutId);
     if (action.kind === 'ORDER_CHECKOUT' && claimed.orderSnapshot?.orders?.[0]?.customerModel === 'GuestCheckout') {
       // Confirmation delivery must not affect committed payments.
       void GuestCheckout.findOne({ _id: claimed.user, checkoutId: claimed.checkoutId })
@@ -1512,67 +1486,14 @@ const autoCompleteCheckoutAction = async (checkout) => {
   } catch (error) {
     claimed.autoValidationState = 'FAILED';
     claimed.autoValidationError = String(error?.message || error).slice(0, 500);
-    await claimed.save().catch(() => {});
+    await claimed.save().then(() => { void dispatchAdminEvent('pawapay-finalization-failed', claimed.checkoutId); }).catch(() => {});
     throw error;
   }
 };
 
-const notifyListingPaymentValidated = async ({ checkout, payment, product, amount }) => {
-  const recipients = await User.find({
-    role: { $in: ['admin', 'founder'] },
-    isActive: { $ne: false }
-  })
-    .select('_id role')
-    .lean();
-  if (!recipients.length) return;
+const notifyListingPaymentValidated = ({ payment }) =>
+  dispatchAdminEvent('listing-payment-confirmed', payment._id);
 
-  const seller = await User.findById(checkout.user).select('name').lean();
-  const productTitle = String(product.title || '').trim();
-  const productSlug = String(product.slug || '').trim();
-  const paymentLink = `/admin/payment-verification?status=verified&paymentId=${encodeURIComponent(String(payment._id))}&productId=${encodeURIComponent(String(product._id))}`;
-  const message = `${seller?.name || 'Un vendeur'} a payé ${Number(amount || 0).toLocaleString('fr-FR')} FCFA avec PawaPay pour l’annonce${productTitle ? ` « ${productTitle} »` : ''}. ${product.status === 'disabled' ? 'Les frais sont confirmés ; l’annonce reste désactivée.' : 'L’annonce a été validée automatiquement.'}`;
-
-  await Promise.all(
-    recipients.map((recipient) =>
-      createNotification({
-        userId: recipient._id,
-        actorId: checkout.user,
-        productId: product._id,
-        type: 'payment_validated',
-        allowSelf: true,
-        audience: String(recipient.role || '').toLowerCase() === 'founder' ? 'FOUNDER' : 'ADMIN',
-        targetRole: [String(recipient.role || '').toUpperCase()],
-        priority: 'HIGH',
-        actionRequired: false,
-        actionStatus: 'DONE',
-        deepLink: paymentLink,
-        actionLink: paymentLink,
-        entityType: 'payment',
-        entityId: String(payment._id),
-        validationType: 'productValidation',
-        title: 'Paiement PawaPay confirmé',
-        message,
-        actionLabel: 'Voir le paiement',
-        dedupeKey: `pawapay-listing-approved:${checkout.checkoutId}:${recipient._id}`,
-        metadata: {
-          paymentId: String(payment._id),
-          productId: String(product._id),
-          productSlug,
-          productTitle,
-          checkoutId: checkout.checkoutId,
-          amount: Number(amount || 0),
-          paymentType: 'LISTING_FEE',
-          paymentMethod: 'PAWAPAY',
-          status: 'verified',
-          autoApproved: true,
-          deepLink: paymentLink,
-          title: 'Paiement PawaPay confirmé',
-          message
-        }
-      })
-    )
-  );
-};
 
 const assertInitialListingCompletion = (product, checkout) => {
   if (product.requiresAdditionalPayment || product.listingFeeSettled ||
@@ -1678,6 +1599,8 @@ const autoValidateListingCheckout = async (checkout) => {
         message: 'Complément confirmé, nouveau prix publié.'
       };
       await claimed.save();
+    void dispatchAdminEvent('pawapay-finalization-resolved', claimed.checkoutId);
+      void dispatchAdminEvent('topup-confirmed', adjustment._id);
       return adjustment;
     }
 
@@ -1707,7 +1630,8 @@ const autoValidateListingCheckout = async (checkout) => {
         message: product.status === 'disabled' ? 'Frais confirmés. L’annonce demeure désactivée.' : 'Annonce validée automatiquement avec PawaPay.'
       };
       await claimed.save();
-      await notifyListingPaymentValidated({ checkout: claimed, payment: existingPayment, product, amount: existingPayment.amountPaid || existingPayment.amount });
+    void dispatchAdminEvent('pawapay-finalization-resolved', claimed.checkoutId);
+      void notifyListingPaymentValidated({ payment: existingPayment });
       return existingPayment;
     }
 
@@ -1812,18 +1736,14 @@ const autoValidateListingCheckout = async (checkout) => {
       message: product.status === 'disabled' ? 'Frais confirmés. L’annonce demeure désactivée.' : 'Annonce validée automatiquement avec PawaPay.'
     };
     await claimed.save();
+    void dispatchAdminEvent('pawapay-finalization-resolved', claimed.checkoutId);
 
-    await notifyListingPaymentValidated({
-      checkout: claimed,
-      payment,
-      product,
-      amount: commission.amountPaid
-    });
+    void notifyListingPaymentValidated({ payment });
     return payment;
   } catch (error) {
     claimed.autoValidationState = 'FAILED';
     claimed.autoValidationError = String(error?.message || error).slice(0, 500);
-    await claimed.save().catch(() => {});
+    await claimed.save().then(() => { void dispatchAdminEvent('pawapay-finalization-failed', claimed.checkoutId); }).catch(() => {});
     throw error;
   }
 };

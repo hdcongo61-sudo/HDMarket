@@ -1,7 +1,5 @@
 import Payment from '../models/paymentModel.js';
-import Product from '../models/productModel.js';
-import User from '../models/userModel.js';
-import { createNotification } from '../utils/notificationService.js';
+import { processAdminEvent } from './adminEventNotificationService.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -12,33 +10,6 @@ const HOUR_MS = 60 * 60 * 1000;
 const STALE_AFTER_HOURS = Number(process.env.LISTING_MODERATION_STALE_HOURS || 24);
 const REMINDER_COOLDOWN_HOURS = Number(process.env.LISTING_MODERATION_REMINDER_COOLDOWN_HOURS || 12);
 const MAX_REMINDERS = Number(process.env.LISTING_MODERATION_MAX_REMINDERS || 3);
-
-const PAYMENT_VERIFICATION_LINK = '/admin/payment-verification?status=waiting';
-
-const getModeratorRecipients = async () =>
-  User.find({
-    $or: [
-      { role: { $in: ['admin', 'founder', 'manager'] } },
-      { canVerifyPayments: true },
-      { permissions: 'verify_payments' }
-    ],
-    isActive: { $ne: false }
-  })
-    .select('_id role canVerifyPayments permissions')
-    .lean();
-
-const resolveAudience = (moderator) => {
-  const role = String(moderator.role || '').toLowerCase();
-  const hasVerifyPermission =
-    Array.isArray(moderator.permissions) && moderator.permissions.includes('verify_payments');
-  const isVerifier =
-    (Boolean(moderator.canVerifyPayments) || hasVerifyPermission) &&
-    !['admin', 'founder', 'manager'].includes(role);
-  if (isVerifier) return 'ROLE_GROUP';
-  if (role === 'founder') return 'FOUNDER';
-  if (role === 'admin') return 'ADMIN';
-  return 'ROLE_GROUP';
-};
 
 /**
  * Sweep for paid listing-fee payments whose annonce has been awaiting moderator
@@ -71,8 +42,6 @@ export const runStaleListingReminderSweep = async ({ limit = 200, source = 'sche
     return { source, scanned: 0, remindedListings: 0, notificationsSent: 0 };
   }
 
-  const moderators = await getModeratorRecipients();
-
   let remindedListings = 0;
   let notificationsSent = 0;
 
@@ -85,53 +54,7 @@ export const runStaleListingReminderSweep = async ({ limit = 200, source = 'sche
     const sellerId = product.user || payment.user;
     if (!sellerId) continue;
 
-    const ageHours = Math.floor((now - new Date(payment.createdAt).getTime()) / HOUR_MS);
-    const reminderRound = Number(payment.moderationReminderCount || 0) + 1;
-    const productTitle = product.title || '';
-
-    const metadata = {
-      paymentId: String(payment._id),
-      productId: String(product._id),
-      productSlug: product.slug || '',
-      productTitle,
-      amount: Number(payment.amount || 0),
-      paymentType: 'LISTING_FEE',
-      operator: payment.operator || '',
-      payerName: payment.payerName || '',
-      reminder: true,
-      reminderRound,
-      ageHours,
-      deepLink: PAYMENT_VERIFICATION_LINK,
-      message: `Rappel : l'annonce${
-        productTitle ? ` "${productTitle}"` : ''
-      } est payée depuis ${ageHours}h et attend toujours une vérification. Vérifiez le paiement et validez ou refusez l'annonce.`
-    };
-
-    const recipients = moderators.filter((moderator) => String(moderator._id) !== String(sellerId));
-
-    const results = await Promise.all(
-      recipients.map((moderator) =>
-        createNotification({
-          userId: moderator._id,
-          actorId: sellerId,
-          productId: product._id,
-          type: 'payment_pending',
-          audience: resolveAudience(moderator),
-          targetRole: [String(moderator.role || '').toUpperCase()],
-          actionRequired: true,
-          actionType: 'VERIFY',
-          actionStatus: 'PENDING',
-          deepLink: PAYMENT_VERIFICATION_LINK,
-          actionLink: PAYMENT_VERIFICATION_LINK,
-          entityType: 'payment',
-          entityId: String(payment._id),
-          validationType: 'productValidation',
-          metadata
-        }).catch(() => null)
-      )
-    );
-
-    const sent = results.filter(Boolean).length;
+    const sent = Number(await processAdminEvent({ kind: 'listing-payment-submitted', recordId: String(payment._id), reminder: true })) || 0;
     notificationsSent += sent;
 
     await Payment.updateOne(

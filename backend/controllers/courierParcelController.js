@@ -1,3 +1,4 @@
+import { syncAdminQueueEvent } from '../services/adminEventNotificationService.js';
 /**
  * Courier-side endpoints for standalone parcel-pickup requests (see
  * services/parcelRequestService.js). Mirrors the accept/reject/stage/proof
@@ -248,6 +249,7 @@ export const acceptCourierParcelAssignment = asyncHandler(async (req, res) => {
     await assignment.save();
   }
 
+  void syncAdminQueueEvent('parcel-assignment', assignment, req.user.id);
   await emitNotificationBatch({
     actorId: req.user.id,
     recipients: [String(assignment.requesterId)],
@@ -308,6 +310,7 @@ export const rejectCourierParcelAssignment = asyncHandler(async (req, res) => {
     meta: { courierId: String(deliveryGuy._id), reason }
   });
   await assignment.save();
+  void syncAdminQueueEvent('parcel-assignment', assignment, req.user.id);
 
   await emitNotificationBatch({
     actorId: req.user.id,

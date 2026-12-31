@@ -120,6 +120,7 @@ import { processShoppingTransfers } from './services/buyForMeTransferService.js'
 import { blockLegacyShoppingReceipts } from './controllers/buyForMeMediaController.js';
 import { reconcilePendingPawaPayCheckouts } from './controllers/pawapayController.js';
 import { cleanupStagedProductPhotos } from './services/stagedProductPhotoService.js';
+import { runAdminWorkQueueReminderSweep, workQueueReminderDay } from './services/adminWorkQueueReminderService.js';
 import { cleanupAbandonedShopConversionRequests, reconcilePendingShopConversionRefunds } from './controllers/shopConversionController.js';
 import {
   processSellerSettlements,
@@ -799,6 +800,25 @@ httpServer.listen(port, () => {
   const runStagedPhotoCleanup=async()=>{if(stagedPhotoCleanupRunning)return;stagedPhotoCleanupRunning=true;try{await cleanupStagedProductPhotos();}catch(error){console.error('[staged-photos] cleanup failed:',error?.message);}finally{stagedPhotoCleanupRunning=false;}};
   setTimeout(runStagedPhotoCleanup,75000);
   setInterval(runStagedPhotoCleanup,3600000);
+  // Morning admin digest: bounded to one per user/day by a durable
+  // notification dedupe key. Reuse existing services; no new worker/service.
+  let lastAdminQueueReminderDay = '';
+  let adminQueueReminderRunning = false;
+  const runAdminQueueReminder = async () => {
+    const now = new Date(), day = workQueueReminderDay(now);
+    if (!day || day === lastAdminQueueReminderDay || adminQueueReminderRunning) return;
+    adminQueueReminderRunning = true;
+    try {
+      const result = await runAdminWorkQueueReminderSweep({ now });
+      if (!result.failed) lastAdminQueueReminderDay = day;
+    } catch {
+      console.error('[admin-work-queue] reminder sweep failed');
+    } finally {
+      adminQueueReminderRunning = false;
+    }
+  };
+  setTimeout(runAdminQueueReminder, 10 * 60 * 1000);
+  setInterval(runAdminQueueReminder, 15 * 60 * 1000);
   let escrowReleaseRunning = false;
   const runEscrowReleasePass = async () => {
     if (escrowReleaseRunning) return;

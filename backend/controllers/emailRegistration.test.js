@@ -4,6 +4,7 @@ import User from '../models/userModel.js';
 import PhoneBlacklist from '../models/phoneBlacklistModel.js';
 import { checkVerificationCode, consumeEmailRegistrationProof, sendVerificationCode } from '../utils/firebaseVerification.js';
 import { getFirebaseAdminAuth } from '../utils/firebaseAdmin.js';
+import { dispatchAdminEvent } from '../services/adminEventNotificationService.js';
 import { queueWelcomeEmail } from '../services/welcomeEmailService.js';
 import { LEGAL_VERSION } from '../config/legalPolicy.js';
 
@@ -23,6 +24,7 @@ vi.mock('../services/configService.js', async original => ({
 vi.mock('../services/referralService.js', async original => ({
   ...await original(), resolveReferrerForRegistration: async () => null
 }));
+vi.mock('../services/adminEventNotificationService.js', () => ({ dispatchAdminEvent: vi.fn(async () => null) }));
 vi.mock('../services/welcomeEmailService.js', () => ({ queueWelcomeEmail: vi.fn(async () => null) }));
 vi.mock('../services/onboardingService.js', async original => ({
   ...await original(), enrollUserIfEligible: async () => {}
@@ -63,6 +65,7 @@ it('creates a verified email account but never marks the unverified phone as ver
   expect(result.status).toBe(201);
   expect(consumeEmailRegistrationProof).toHaveBeenCalledWith('buyer@example.com', input.registrationProof);
   expect(User.create).toHaveBeenCalledWith(expect.objectContaining({ email: 'buyer@example.com', emailVerified: true, phoneVerified: false }));
+  expect(dispatchAdminEvent).toHaveBeenCalledExactlyOnceWith('account-verified', 'b'.repeat(24));
   expect(queueWelcomeEmail).toHaveBeenCalledTimes(1);
   expect(queueWelcomeEmail).toHaveBeenCalledWith(expect.objectContaining({ email: 'buyer@example.com', emailVerified: true }));
 });
@@ -72,6 +75,7 @@ it('rejects missing, expired, reused or mismatched proof and does not create an 
   expect((await invoke(register, { ...input, email: 'other@example.com' })).data.code).toBe('EMAIL_NOT_VERIFIED');
   expect(User.create).not.toHaveBeenCalled();
   expect(queueWelcomeEmail).not.toHaveBeenCalled();
+  expect(dispatchAdminEvent).not.toHaveBeenCalled();
 });
 it('retires password signup SMS without sending anything', async () => {
   expect((await invoke(sendRegisterPhoneCode, { phone: input.phone })).status).toBe(410);
@@ -97,6 +101,7 @@ it.each([
   expect(result.status).toBe(201);
   expect(User.create).toHaveBeenCalledWith(expect.objectContaining({ email: 'social@example.invalid', emailVerified: true }));
   expect(queueWelcomeEmail).toHaveBeenCalledWith(expect.objectContaining({ email: 'social@example.invalid', emailVerified: true }));
+  expect(dispatchAdminEvent).toHaveBeenCalledExactlyOnceWith('account-verified', 'b'.repeat(24));
 });
 it('does not queue welcome from an unverified provider credential', async () => {
   getFirebaseAdminAuth.mockReturnValue({ verifyIdToken: vi.fn().mockResolvedValue({
@@ -109,4 +114,5 @@ it('does not queue welcome from an unverified provider credential', async () => 
   expect(next).toHaveBeenCalledWith(expect.objectContaining({ code: 'PROVIDER_EMAIL_NOT_VERIFIED' }));
   expect(User.create).not.toHaveBeenCalled();
   expect(queueWelcomeEmail).not.toHaveBeenCalled();
+  expect(dispatchAdminEvent).not.toHaveBeenCalled();
 });

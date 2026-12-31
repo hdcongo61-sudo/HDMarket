@@ -1,3 +1,4 @@
+import { processAdminEvent } from './adminEventNotificationService.js';
 import DeliveryLog from '../models/deliveryLogModel.js';
 import Order from '../models/orderModel.js';
 import Payment from '../models/paymentModel.js';
@@ -117,44 +118,8 @@ const recalculateSalesCounts = async (productIds = []) => {
   }
 };
 
-const processPaymentSubmission = async (data = {}) => {
-  const [moderators, waitingCount] = await Promise.all([
-    User.find({ role: { $in: ['admin', 'founder', 'manager'] } }).select('_id role').lean(),
-    Payment.countDocuments({ status: 'waiting' })
-  ]);
-
-  const actorId = data.actorId || null;
-  const notifications = moderators
-    .filter((moderator) => String(moderator._id) !== String(actorId))
-    .map((moderator) => ({
-      userId: moderator._id,
-      actorId,
-      productId: data.productId,
-      type: 'payment_pending',
-      audience:
-        String(moderator.role || '').toLowerCase() === 'founder'
-          ? 'FOUNDER'
-          : String(moderator.role || '').toLowerCase() === 'admin'
-          ? 'ADMIN'
-          : 'ROLE_GROUP',
-      targetRole: [String(moderator.role || '').toUpperCase()],
-      actionRequired: true,
-      actionType: 'VERIFY',
-      actionStatus: 'PENDING',
-      deepLink: '/admin/payment-verification?status=waiting',
-      actionLink: '/admin/payment-verification?status=waiting',
-      entityType: 'payment',
-      entityId: String(data.paymentId || ''),
-      validationType: 'productValidation',
-      metadata: {
-        ...(data.metadata || {}),
-        paymentType: data.metadata?.paymentType || 'LISTING_FEE',
-        waitingCount
-      }
-    }));
-
-  await createNotifications(notifications);
-};
+const processPaymentSubmission = (data = {}) =>
+  processAdminEvent({ kind: 'listing-payment-submitted', recordId: data.paymentId });
 
 const processPaymentReview = async (data = {}) => {
   await safeAsync(() => invalidateProductCache(), { label: 'side_effect_payment_review_invalidate_product_cache' });
@@ -229,6 +194,8 @@ const processOrderLifecycle = async (data = {}) => {
 
 export const processSideEffectJob = async ({ name, data }) => {
   switch (String(name || '')) {
+    case 'admin-event':
+      return processAdminEvent(data);
     case 'payment-submission':
       return processPaymentSubmission(data);
     case 'payment-review':

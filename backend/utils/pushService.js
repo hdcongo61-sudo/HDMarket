@@ -372,7 +372,7 @@ const shouldSendForPreference = (user, type) => {
   return true;
 };
 
-const buildPushPayload = ({ notification, actorName, productTitle, shopName }) => {
+export const buildPushPayload = ({ notification, actorName, productTitle, shopName }) => {
   const metadata = notification?.metadata || {};
   const safeProductTitle = productTitle || metadata.productTitle || '';
   const safeShopName = shopName || metadata.shopName || '';
@@ -833,6 +833,8 @@ const buildPushPayload = ({ notification, actorName, productTitle, shopName }) =
         : `Votre demande de conversion en boutique n'a pas été acceptée. Contactez le support pour plus d'informations.`;
       break;
     }
+    case 'staff_event':
+    case 'seller_payout_update':
     case 'validation_required': {
       title =
         metadata.title && String(metadata.title).trim()

@@ -1,3 +1,5 @@
+import { requestWorkQueueScope, assertWorkQueueRecordCountry } from '../utils/adminWorkQueueScope.js';
+import { syncAdminQueueEvent } from '../services/adminEventNotificationService.js';
 import asyncHandler from 'express-async-handler';
 import crypto from 'crypto';
 import DeliveryGuy from '../models/deliveryGuyModel.js';
@@ -257,21 +259,6 @@ const getOrderItemsForSeller = (order, sellerId) => {
   });
 };
 
-const getDeliveryManagerRecipients = async (runtime) => {
-  const roles = Array.isArray(runtime?.managerRoles) ? runtime.managerRoles : [];
-  const query = {
-    $or: [
-      { permissions: 'manage_delivery' },
-      { canManageDelivery: true }
-    ]
-  };
-  if (roles.length) {
-    query.$or.unshift({ role: { $in: roles } });
-  }
-  const users = await User.find(query).select('_id').lean();
-  return users.map((entry) => String(entry._id));
-};
-
 const appendTimeline = (requestDoc, event) => {
   const timeline = Array.isArray(requestDoc.timeline) ? requestDoc.timeline : [];
   timeline.push({
@@ -515,7 +502,7 @@ export const requestPlatformDeliveryForOrder = asyncHandler(async (req, res) => 
   }
 
   const order = await Order.findById(orderId).select(
-    '_id customer items status deliveryMode deliveryAddress deliveryCity shippingAddressSnapshot totalAmount deliveryFeeTotal'
+    '_id countryId customer items status deliveryMode deliveryAddress deliveryCity shippingAddressSnapshot totalAmount deliveryFeeTotal'
   );
   if (!order) {
     return res.status(404).json({ message: 'Commande introuvable.' });
@@ -561,7 +548,7 @@ export const requestPlatformDeliveryForOrder = asyncHandler(async (req, res) => 
   }
 
   const [seller, buyer] = await Promise.all([
-    User.findById(sellerId).select('_id name shopName phone city commune shopAddress address shopLocation freeDeliveryEnabled').lean(),
+    User.findById(sellerId).select('_id countryId name shopName phone city commune shopAddress address shopLocation freeDeliveryEnabled').lean(),
     User.findById(order.customer).select('_id name phone city commune address location').lean()
   ]);
   if (!seller || !buyer) {
@@ -653,6 +640,7 @@ export const requestPlatformDeliveryForOrder = asyncHandler(async (req, res) => 
 
   const payload = {
     orderId: order._id,
+    countryId: order.countryId || seller.countryId || null,
     sellerId,
     buyerId: buyer._id,
     shopId: seller._id,
@@ -740,29 +728,7 @@ export const requestPlatformDeliveryForOrder = asyncHandler(async (req, res) => 
     platformDeliveryPriceSource: pricing.deliveryPriceSource || 'UNKNOWN'
   });
 
-  const managerRecipients = await getDeliveryManagerRecipients(runtime);
-    await emitDeliveryNotifications({
-    actorId,
-    orderId: order._id,
-    deliveryRequestId: deliveryRequest._id,
-    pickupCommuneId: payload.pickup.communeId,
-    dropoffCommuneId: payload.dropoff.communeId,
-    recipients: managerRecipients,
-    type: 'delivery_request_created',
-    extraMetadata: {
-      sellerId,
-      buyerId: String(buyer._id),
-      status: 'PENDING'
-    },
-    priority: 'HIGH',
-    audience: 'ROLE_GROUP',
-    targetRole: ['ADMIN', 'FOUNDER', 'DELIVERY_MANAGER'],
-    actionRequired: true,
-    actionType: 'REVIEW',
-    actionStatus: 'PENDING',
-    deepLink: `/admin/delivery-requests?status=PENDING&requestId=${deliveryRequest._id}`,
-    validationType: 'deliveryOps'
-  });
+  void syncAdminQueueEvent('delivery-assignment', deliveryRequest, actorId);
 
   await emitDeliveryNotifications({
     actorId,
@@ -1054,7 +1020,7 @@ export const listAdminDeliveryRequests = asyncHandler(async (req, res) => {
     }
     filter._id = req.query.requestId;
   }
-  const countryFilter = getAdminCountryFilter(req.user, { countryId: req.query?.countryId });
+  const countryFilter = requestWorkQueueScope(req);
   if (countryFilter) Object.assign(filter, countryFilter);
 
   const pageNumber = Math.max(1, Number(page) || 1);
@@ -1147,7 +1113,7 @@ export const createDeliveryRequestForOrderAdmin = asyncHandler(async (req, res) 
   }
 
   const order = await Order.findById(orderId).select(
-    '_id customer items status deliveryMode deliveryAddress deliveryCity shippingAddressSnapshot totalAmount deliveryFeeTotal platformDeliveryStatus platformDeliveryRequestId'
+    '_id countryId customer items status deliveryMode deliveryAddress deliveryCity shippingAddressSnapshot totalAmount deliveryFeeTotal platformDeliveryStatus platformDeliveryRequestId'
   );
   if (!order) {
     return res.status(404).json({ message: 'Commande introuvable.' });
@@ -1176,7 +1142,7 @@ export const createDeliveryRequestForOrderAdmin = asyncHandler(async (req, res) 
   }
 
   const [seller, buyer] = await Promise.all([
-    User.findById(sellerId).select('_id name shopName phone city commune shopAddress address shopLocation freeDeliveryEnabled').lean(),
+    User.findById(sellerId).select('_id countryId name shopName phone city commune shopAddress address shopLocation freeDeliveryEnabled').lean(),
     User.findById(order.customer).select('_id name phone city commune address location').lean()
   ]);
   if (!seller || !buyer) {
@@ -1251,6 +1217,7 @@ export const createDeliveryRequestForOrderAdmin = asyncHandler(async (req, res) 
 
   const payload = {
     orderId: order._id,
+    countryId: order.countryId || seller.countryId || null,
     sellerId,
     buyerId: buyer._id,
     shopId: seller._id,
@@ -1303,6 +1270,7 @@ export const createDeliveryRequestForOrderAdmin = asyncHandler(async (req, res) 
   };
 
   const deliveryRequest = await DeliveryRequest.create(payload);
+  void syncAdminQueueEvent('delivery-assignment', deliveryRequest, req.user.id);
 
   await updateOrderPlatformDeliveryState({
     orderId: order._id,
@@ -1340,6 +1308,7 @@ export const acceptAdminDeliveryRequest = asyncHandler(async (req, res) => {
   if (!deliveryRequest) {
     return res.status(404).json({ message: 'Demande de livraison introuvable.' });
   }
+  assertWorkQueueRecordCountry(req,deliveryRequest);
   if (['REJECTED', 'CANCELED', 'DELIVERED', 'FAILED'].includes(deliveryRequest.status)) {
     return res.status(409).json({ message: 'Impossible d’accepter une demande déjà clôturée.' });
   }
@@ -1393,6 +1362,7 @@ export const acceptAdminDeliveryRequest = asyncHandler(async (req, res) => {
     });
   }
   await deliveryRequest.save();
+  void syncAdminQueueEvent('delivery-assignment', deliveryRequest, req.user.id);
 
   await updateOrderPlatformDeliveryState({
     orderId: deliveryRequest.orderId,
@@ -1416,14 +1386,6 @@ export const acceptAdminDeliveryRequest = asyncHandler(async (req, res) => {
     },
     priority: 'HIGH'
   });
-
-  await resolveValidationTaskNotifications({
-    entityType: 'deliveryRequest',
-    entityId: String(deliveryRequest._id),
-    actionStatus: 'DONE',
-    actorId: req.user.id,
-    validationType: 'deliveryOps'
-  }).catch(() => {});
 
   if (deliveryGuy?.userId) {
     await emitDeliveryNotifications({
@@ -1489,6 +1451,7 @@ export const rejectAdminDeliveryRequest = asyncHandler(async (req, res) => {
   if (!deliveryRequest) {
     return res.status(404).json({ message: 'Demande de livraison introuvable.' });
   }
+  assertWorkQueueRecordCountry(req,deliveryRequest);
   if (['REJECTED', 'CANCELED', 'DELIVERED', 'FAILED'].includes(deliveryRequest.status)) {
     return res.status(409).json({ message: 'Cette demande est déjà clôturée.' });
   }
@@ -1504,6 +1467,7 @@ export const rejectAdminDeliveryRequest = asyncHandler(async (req, res) => {
     meta: { reason }
   });
   await deliveryRequest.save();
+  void syncAdminQueueEvent('delivery-assignment', deliveryRequest, req.user.id);
 
   await updateOrderPlatformDeliveryState({
     orderId: deliveryRequest.orderId,
@@ -1584,6 +1548,7 @@ export const assignAdminDeliveryRequest = asyncHandler(async (req, res) => {
   if (!deliveryRequest) {
     return res.status(404).json({ message: 'Demande de livraison introuvable.' });
   }
+  assertWorkQueueRecordCountry(req,deliveryRequest);
   if (!deliveryGuy) {
     return res.status(404).json({ message: 'Livreur introuvable.' });
   }
@@ -1607,6 +1572,7 @@ export const assignAdminDeliveryRequest = asyncHandler(async (req, res) => {
     runtime
   });
 
+  void syncAdminQueueEvent('delivery-assignment', deliveryRequest, req.user.id);
   await emitDeliveryNotifications({
     actorId: req.user.id,
     orderId: deliveryRequest.orderId,
@@ -1665,6 +1631,7 @@ export const unassignAdminDeliveryRequest = asyncHandler(async (req, res) => {
   if (!deliveryRequest) {
     return res.status(404).json({ message: 'Demande de livraison introuvable.' });
   }
+  assertWorkQueueRecordCountry(req,deliveryRequest);
   if (['REJECTED', 'CANCELED', 'DELIVERED', 'FAILED'].includes(String(deliveryRequest.status || ''))) {
     return res.status(409).json({ message: 'Impossible de retirer un livreur d’une demande clôturée.' });
   }
@@ -1703,6 +1670,7 @@ export const unassignAdminDeliveryRequest = asyncHandler(async (req, res) => {
     }
   });
   await deliveryRequest.save();
+  void syncAdminQueueEvent('delivery-assignment', deliveryRequest, req.user.id);
 
   await updateOrderPlatformDeliveryState({
     orderId: deliveryRequest.orderId,
@@ -1772,6 +1740,7 @@ export const updateAdminDeliveryRequestPrice = asyncHandler(async (req, res) => 
   if (!deliveryRequest) {
     return res.status(404).json({ message: 'Demande de livraison introuvable.' });
   }
+  assertWorkQueueRecordCountry(req,deliveryRequest);
   if (['REJECTED', 'CANCELED', 'DELIVERED', 'FAILED'].includes(String(deliveryRequest.status || ''))) {
     return res.status(409).json({ message: 'Impossible de modifier le prix sur une demande clôturée.' });
   }
@@ -1913,6 +1882,7 @@ export const updateAdminDeliveryRequestCoordinates = asyncHandler(async (req, re
   if (!deliveryRequest) {
     return res.status(404).json({ message: 'Demande de livraison introuvable.' });
   }
+  assertWorkQueueRecordCountry(req,deliveryRequest);
 
   const { pickup: pickupCoords, dropoff: dropoffCoords } = req.body || {};
 
@@ -1969,6 +1939,7 @@ export const submitPickupProofAdmin = asyncHandler(async (req, res) => {
   if (!deliveryRequest) {
     return res.status(404).json({ message: 'Demande de livraison introuvable.' });
   }
+  assertWorkQueueRecordCountry(req,deliveryRequest);
   if (['REJECTED', 'CANCELED', 'DELIVERED', 'FAILED'].includes(String(deliveryRequest.status || ''))) {
     return res.status(409).json({ message: 'Impossible de déposer une preuve pour une demande clôturée.' });
   }
@@ -2073,6 +2044,7 @@ export const submitDeliveryProofAdmin = asyncHandler(async (req, res) => {
   if (!deliveryRequest) {
     return res.status(404).json({ message: 'Demande de livraison introuvable.' });
   }
+  assertWorkQueueRecordCountry(req,deliveryRequest);
   if (['REJECTED', 'CANCELED'].includes(String(deliveryRequest.status || ''))) {
     return res.status(409).json({ message: 'Impossible de déposer une preuve pour une demande clôturée.' });
   }

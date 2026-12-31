@@ -1,3 +1,4 @@
+import { dispatchAdminEvent } from '../services/adminEventNotificationService.js';
 import asyncHandler from 'express-async-handler';
 import ListingFeePayment from '../models/listingFeePaymentModel.js';
 import Product from '../models/productModel.js';
@@ -86,6 +87,7 @@ export const submitListingFeePayment = asyncHandler(async (req, res) => {
     if (payment.transactionReference !== transactionReference) {
       return res.status(409).json({ message: 'Ce complément de frais attend déjà une validation.' });
     }
+    void dispatchAdminEvent('topup-submitted', payment._id);
     return res.status(200).json({
       ...payment.toObject(),
       alreadySubmitted: true,
@@ -121,5 +123,6 @@ export const submitListingFeePayment = asyncHandler(async (req, res) => {
     throw error;
   }
 
+  void dispatchAdminEvent('topup-submitted', payment._id);
   return res.status(201).json(payment);
 });

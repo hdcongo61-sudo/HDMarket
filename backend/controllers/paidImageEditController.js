@@ -1,3 +1,4 @@
+import { requestWorkQueueScope, readWorkQueueTarget } from '../utils/adminWorkQueueScope.js';
 import crypto from 'node:crypto';
 import asyncHandler from 'express-async-handler';
 import mongoose from 'mongoose';
@@ -55,9 +56,10 @@ export const runImageEditJob = asyncHandler(async (req, res) => {
   res.status(202).json({ job: await viewJob(claimed) });
 });
 
-const adminScope = req => req.user.role === 'founder' ? {} : { countryId: req.countryContext.countryId };
+const adminScope = req => requestWorkQueueScope(req);
 export const adminImageEditJobs = asyncHandler(async (req, res) => {
-  const jobs = await ImageEditJob.find(adminScope(req)).sort({ createdAt: -1 }).limit(100);
+  const jobId=readWorkQueueTarget(req.query?.jobId);
+  const jobs = await ImageEditJob.find({...adminScope(req),...(jobId?{_id:jobId}:{})}).sort({ createdAt: -1 }).limit(100);
   res.json({ jobs: await Promise.all(jobs.map(viewJob)) });
 });
 export const recoverImageEditJob = asyncHandler(async (req, res) => {

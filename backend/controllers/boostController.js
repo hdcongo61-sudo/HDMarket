@@ -1,3 +1,5 @@
+import { requestWorkQueueScope, readWorkQueueTarget } from '../utils/adminWorkQueueScope.js';
+import { dispatchAdminEvent } from '../services/adminEventNotificationService.js';
 import asyncHandler from 'express-async-handler';
 import mongoose from 'mongoose';
 import BoostPricing from '../models/boostPricingModel.js';
@@ -78,7 +80,7 @@ const sanitizePageParams = ({ page = 1, limit = DEFAULT_PAGE_SIZE }) => {
 
 const ensureSellerEligible = async (userId) => {
   const seller = await User.findById(userId).select(
-    'role accountType city shopName shopVerified isBlocked restrictions'
+    'role accountType countryId city shopName shopVerified isBlocked restrictions'
   );
   if (!seller) {
     const error = new Error('Vendeur introuvable.');
@@ -167,44 +169,8 @@ const buildPricingBreakdown = ({
   totalPrice: Number(computed.totalPrice || 0)
 });
 
-const notifyBoostManagers = async ({ actorId, message, metadata = {} }) => {
-  const recipients = await User.find({
-    $or: [{ role: { $in: ['admin', 'founder'] } }, { canManageBoosts: true }]
-  })
-    .select('_id role')
-    .lean();
-  await Promise.all(
-    recipients.map((recipient) =>
-      createNotification({
-        userId: recipient._id,
-        actorId,
-        type: 'validation_required',
-        audience:
-          String(recipient.role || '').toLowerCase() === 'founder'
-            ? 'FOUNDER'
-            : String(recipient.role || '').toLowerCase() === 'admin'
-            ? 'ADMIN'
-            : 'ROLE_GROUP',
-        targetRole: [String(recipient.role || 'ADMIN').toUpperCase()],
-        actionRequired: true,
-        actionType: 'APPROVE',
-        actionStatus: 'PENDING',
-        deepLink: metadata?.deepLink || '/admin/product-boosts?status=PENDING',
-        actionLink: metadata?.deepLink || '/admin/product-boosts?status=PENDING',
-        entityType: 'boost',
-        entityId: String(metadata?.boostRequestId || ''),
-        validationType: 'boostApproval',
-        metadata: {
-          title: 'Validation boost requise',
-          message,
-          ...metadata
-        },
-        allowSelf: true,
-        priority: 'HIGH'
-      })
-    )
-  );
-};
+
+
 
 const applyLegacyBoostFlagsOnActivation = async ({ request, now }) => {
   if (!request) return;
@@ -499,7 +465,7 @@ export const createBoostRequest = asyncHandler(async (req, res) => {
 
   const paymentProofImage = req.file ? await uploadPaymentProofImage(req.file) : undefined;
   const boostRequest = await BoostRequest.create({
-    sellerId,
+    sellerId, countryId: req.pawaPayCheckout?.countryId || seller.countryId || null,
     boostType,
     productIds: ownedProducts.map((item) => item._id),
     city,
@@ -521,19 +487,7 @@ export const createBoostRequest = asyncHandler(async (req, res) => {
     status: BOOST_REQUEST_STATUSES.PENDING
   });
 
-  await notifyBoostManagers({
-    actorId: sellerId,
-    message: `${seller.shopName || seller.name || 'Un vendeur'} a payé ${Number(computed.totalPrice || 0).toLocaleString('fr-FR')} FCFA pour une demande de boost ${boostType}. Vérifiez la preuve et activez ou refusez le boost.`,
-    metadata: {
-      boostRequestId: boostRequest._id,
-      boostType,
-      sellerId,
-      totalPrice: computed.totalPrice,
-      paymentMethod,
-      paymentOperator: resolvedPaymentOperator,
-      deepLink: `/admin/product-boosts?status=PENDING&requestId=${boostRequest._id}`
-    }
-  });
+  void dispatchAdminEvent('boost-submitted', boostRequest._id);
 
   return res.status(201).json({
     message:
@@ -911,9 +865,9 @@ export const listBoostRequestsAdmin = asyncHandler(async (req, res) => {
     ? new mongoose.Types.ObjectId(req.query.sellerId)
     : null;
 
-  const filter = {};
-  const countryFilter = getAdminCountryFilter(req.user, { countryId: req.query?.countryId });
-  if (countryFilter) Object.assign(filter, countryFilter);
+  const filter = requestWorkQueueScope(req);
+  const requestId=readWorkQueueTarget(req.query?.requestId);
+  if(requestId)filter._id=requestId;
   if (Object.values(BOOST_REQUEST_STATUSES).includes(status)) filter.status = status;
   if (boostType) filter.boostType = boostType;
   if (city) filter.city = city;
@@ -968,7 +922,7 @@ export const updateBoostRequestStatusAdmin = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: 'Statut cible invalide.' });
   }
 
-  const request = await BoostRequest.findById(id);
+  const request = await BoostRequest.findOne({_id:id,...requestWorkQueueScope(req)});
   if (!request) return res.status(404).json({ message: 'Demande de boost introuvable.' });
 
   if (request.status === BOOST_REQUEST_STATUSES.EXPIRED && nextStatus !== BOOST_REQUEST_STATUSES.ACTIVE) {

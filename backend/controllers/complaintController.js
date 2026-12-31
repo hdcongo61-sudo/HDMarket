@@ -1,8 +1,8 @@
 import asyncHandler from 'express-async-handler';
 import Complaint from '../models/complaintModel.js';
-import User from '../models/userModel.js';
+import { dispatchAdminEvent } from '../services/adminEventNotificationService.js';
 import { createNotification } from '../utils/notificationService.js';
-import { getAdminCountryFilter } from '../services/countryService.js';
+import { getAdminCountryFilter, assertCountryRecordAccess } from '../services/countryService.js';
 
 const ALLOWED_STATUSES = new Set(['pending', 'in_review', 'resolved']);
 
@@ -28,28 +28,7 @@ export const createComplaint = asyncHandler(async (req, res) => {
     attachments
   });
 
-  // Notify admins, managers, and users with complaint access
-  const recipients = await User.find({
-    $or: [
-      { role: 'admin' },
-      { role: 'manager' },
-      { canManageComplaints: true }
-    ]
-  })
-    .select('_id')
-    .lean();
-  const actorId = req.user.id;
-  const metadata = { complaintId: complaint._id, subject: subject || '' };
-  for (const r of recipients) {
-    const recipientId = r._id.toString();
-    if (recipientId === actorId) continue;
-    await createNotification({
-      userId: r._id,
-      actorId,
-      type: 'complaint_created',
-      metadata
-    });
-  }
+  void dispatchAdminEvent('complaint-created', complaint._id);
 
   res.status(201).json(complaint);
 });
@@ -79,6 +58,8 @@ export const updateComplaintStatus = asyncHandler(async (req, res) => {
   if (!complaint) {
     return res.status(404).json({ message: 'Réclamation introuvable.' });
   }
+  assertCountryRecordAccess(complaint, req);
+  const wasResolved = complaint.status === 'resolved';
   complaint.status = status;
   if (typeof note === 'string') {
     complaint.adminNote = note.trim();
@@ -93,15 +74,18 @@ export const updateComplaintStatus = asyncHandler(async (req, res) => {
   });
 
   if (complaint.status === 'resolved') {
-    await createNotification({
+    void dispatchAdminEvent('complaint-resolved', complaint._id, { actorId: req.user.id });
+    if (!wasResolved) void createNotification({
       userId: complaint.user,
       actorId: req.user.id,
       type: 'complaint_resolved',
-      metadata: {
-        complaintId: complaint._id,
-        subject: complaint.subject || ''
-      }
-    });
+      countryId: complaint.countryId,
+      entityType: 'complaint', entityId: String(complaint._id),
+      deepLink: '/reclamations?complaintId=' + complaint._id,
+      dedupeKey: 'complaint-resolved-' + complaint._id + '-' + complaint.user,
+      dedupeOnce: true,
+      metadata: { complaintId: complaint._id }
+    }).catch(() => {});
   }
 });
 

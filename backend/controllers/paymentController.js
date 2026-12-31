@@ -1,3 +1,5 @@
+import { assertWorkQueueRecordCountry } from '../utils/adminWorkQueueScope.js';
+import { dispatchAdminEvent } from '../services/adminEventNotificationService.js';
 import asyncHandler from 'express-async-handler';
 import Payment from '../models/paymentModel.js';
 import PawaPayCheckout from '../models/pawapayCheckoutModel.js';
@@ -47,6 +49,7 @@ export const createPayment = asyncHandler(async (req, res) => {
     .select('_id status product user transactionNumber amount expectedAmount createdAt')
     .lean();
   if (existingPayment) {
+    void dispatchAdminEvent('listing-payment-submitted', existingPayment._id);
     return res.status(200).json({
       ...existingPayment,
       alreadySubmitted: true,
@@ -169,7 +172,10 @@ export const createPayment = asyncHandler(async (req, res) => {
     if (Number(error?.code) === 11000) {
       const existing = await Payment.findOne({ product: product._id, status: { $in: ['waiting', 'verified', 'VERIFIED', 'SUBMITTED', 'UNDER_REVIEW'] } })
         .select('_id status product user transactionNumber amount expectedAmount createdAt').lean();
-      if (existing) return res.status(200).json({ ...existing, alreadySubmitted: true, message: 'Paiement déjà enregistré. Il attend une validation.' });
+      if (existing) {
+        void dispatchAdminEvent('listing-payment-submitted', existing._id);
+        return res.status(200).json({ ...existing, alreadySubmitted: true, message: 'Paiement déjà enregistré. Il attend une validation.' });
+      }
       return res.status(409).json({ message: TRANSACTION_CODE_REUSED_MESSAGE });
     }
     throw error;
@@ -209,6 +215,7 @@ export const createPayment = asyncHandler(async (req, res) => {
     }
   }
 
+  void dispatchAdminEvent('listing-payment-submitted', payment._id);
   const attached = await Product.updateOne({
     _id: product._id, ...receiptGuard, status: { $in: ['pending', 'rejected', 'disabled'] }, listingFeeStatus: 'UNDER_REVIEW'
   }, { $set: { payment: payment._id } });
@@ -219,87 +226,7 @@ export const createPayment = asyncHandler(async (req, res) => {
 
   res.status(201).json(payment);
 
-  const moderatorNotificationMetadata = {
-    paymentId: payment._id,
-    productId: product._id,
-    productTitle: product.title || '',
-    amount: received,
-    paymentType: 'LISTING_FEE',
-    commissionBaseAmount: Number(commission.baseAmount || 0),
-    commissionDiscountAmount: Number(commission.discountAmount || 0),
-    commissionDueAmount: Number(commission.dueAmount || 0),
-    promoCode: payment.promoCodeValue || '',
-    operator: payment.operator,
-    payerName: payment.payerName
-  };
 
-  void dispatchSideEffect(
-    'payment-submission',
-    {
-      actorId: req.user.id,
-      paymentId: payment._id,
-      productId: product._id,
-      metadata: moderatorNotificationMetadata
-    },
-    async () => {
-      const [moderators, waitingCount] = await Promise.all([
-        User.find({
-          $or: [
-            { role: { $in: ['admin', 'founder', 'manager'] } },
-            { canVerifyPayments: true },
-            { permissions: 'verify_payments' }
-          ],
-          isActive: { $ne: false }
-        })
-          .select('_id role canVerifyPayments permissions')
-          .lean(),
-        Payment.countDocuments({ status: 'waiting' })
-      ]);
-
-      if (moderators.length) {
-        const metadata = {
-          ...moderatorNotificationMetadata,
-          waitingCount
-        };
-
-        const notifications = moderators
-          .filter((moderator) => String(moderator._id) !== String(req.user.id))
-          .map((moderator) => {
-            const role = String(moderator.role || '').toLowerCase();
-            const hasVerifyPermission = Array.isArray(moderator.permissions) && moderator.permissions.includes('verify_payments');
-            const isVerifier = (Boolean(moderator.canVerifyPayments) || hasVerifyPermission) && !['admin', 'founder', 'manager'].includes(role);
-            return createNotification({
-              userId: moderator._id,
-              actorId: req.user.id,
-              productId: product._id,
-              type: 'payment_pending',
-              audience: isVerifier
-                ? 'ROLE_GROUP'
-                : role === 'founder'
-                ? 'FOUNDER'
-                : role === 'admin'
-                ? 'ADMIN'
-                : 'ROLE_GROUP',
-              targetRole: [String(moderator.role || '').toUpperCase()],
-              actionRequired: true,
-              actionType: 'VERIFY',
-              actionStatus: 'PENDING',
-              deepLink: '/admin/payment-verification?status=waiting',
-              actionLink: '/admin/payment-verification?status=waiting',
-              entityType: 'payment',
-              entityId: String(payment._id),
-              validationType: 'productValidation',
-              metadata
-            });
-          });
-
-        if (notifications.length) {
-          await Promise.all(notifications);
-        }
-      }
-    },
-    { label: 'payment_submission_notify_moderators' }
-  );
 });
 
 export const verifyTransactionCodeAvailability = asyncHandler(async (req, res) => {
@@ -336,12 +263,19 @@ export const getMyPayments = asyncHandler(async (req, res) => {
 });
 
 export const listPaymentsAdmin = asyncHandler(async (req, res) => {
-  const { status, search, startDate, endDate, operator, paymentMethod, sort } = req.query;
+  const { status, search, startDate, endDate, operator, paymentMethod, sort, paymentId } = req.query;
   const countryFilter = { $and: [
     buildCountryDataFilter(req.countryContext),
     getAdminCountryFilter(req.user, { countryId: String(req.countryContext?.countryId || '') }) || {}
   ] };
+  if (paymentId !== undefined && (typeof paymentId !== 'string' || !/^[0-9a-f]{24}$/i.test(paymentId))) {
+    return res.status(400).json({message:'Identifiant paiement invalide.'});
+  }
+  if (paymentId && !['admin','founder'].includes(req.user.role) && String(req.countryContext?.countryId||'') !== String(req.user.countryId||'')) {
+    return res.status(403).json({message:'Accès pays refusé.'});
+  }
   const query = { $and: [countryFilter, listingPaymentMatch], ...(status ? { status: { $in: listingPaymentStatuses[status] || [status] } } : {}) };
+  if (paymentId) query._id = paymentId;
   const productFilter = { ...countryFilter };
 
   const allowedOperators = new Set(['MTN_MONEY', 'AIRTEL_MONEY', 'ORANGE_MONEY', 'OTHER']);
@@ -401,7 +335,14 @@ export const listPaymentsAdmin = asyncHandler(async (req, res) => {
     submittedAt: { $ne: null },
     ...(reconciliationStatus ? { status: reconciliationStatus } : {})
   };
-  const productsInCountry = query.product?.$in || (await Product.find(productFilter).select('_id')).map((product) => product._id);
+  let productsInCountry;
+  if (paymentId) {
+    reconciliationQuery._id = paymentId;
+    const targeted = await ListingFeePayment.findById(paymentId).select('productId').lean();
+    productsInCountry = targeted && await Product.exists({ ...productFilter, _id:targeted.productId }) ? [targeted.productId] : [];
+  } else {
+    productsInCountry = query.product?.$in || (await Product.find(productFilter).select('_id')).map((product) => product._id);
+  }
   reconciliationQuery.productId = { $in: productsInCountry };
   if (query.createdAt) {
     reconciliationQuery.submittedAt = { ...query.createdAt, $ne: null };
@@ -476,6 +417,7 @@ export const listPaymentsAdmin = asyncHandler(async (req, res) => {
 
 export const approveListingFeeReconciliation = async ({ payment, reviewerId, productSnapshot = payment.productId }) => {
   if (payment.status === 'APPROVED') {
+    void dispatchAdminEvent('topup-resolved', payment._id, { actorId: reviewerId });
     return { message: 'Complément déjà validé, nouveau prix déjà publié.' };
   }
   if (payment.status !== 'PENDING' || !payment.submittedAt) {
@@ -556,11 +498,13 @@ export const approveListingFeeReconciliation = async ({ payment, reviewerId, pro
   await payment.save();
   invalidateVerifiedProductCache();
   await invalidateProductCache();
+  void dispatchAdminEvent('topup-resolved', payment._id, { actorId: reviewerId });
   return { message: 'Complément validé, nouveau prix publié.' };
 };
 
 const rejectListingFeeReconciliation = async ({ payment, reviewerId }) => {
   if (payment.status === 'REJECTED') {
+    void dispatchAdminEvent('topup-resolved', payment._id, { actorId: reviewerId });
     return { message: 'Complément déjà rejeté.' };
   }
   if (payment.status !== 'PENDING' || payment.pawaPayCheckoutId || !payment.submittedAt) {
@@ -592,6 +536,7 @@ const rejectListingFeeReconciliation = async ({ payment, reviewerId }) => {
   payment.validatedBy = reviewerId;
   payment.validatedAt = now;
   await payment.save();
+  void dispatchAdminEvent('topup-resolved', payment._id, { actorId: reviewerId });
   return { message: 'Complément rejeté; l’ancien prix reste publié.' };
 };
 
@@ -603,6 +548,7 @@ export const verifyPayment = asyncHandler(async (req, res) => {
       select: '+pendingPrice +pendingPriceBeforeDiscount +pendingDiscount +pendingListingAttributes +listingPriceVersion'
     });
     if (!reconciliation) return res.status(404).json({ message: 'Payment not found' });
+    assertWorkQueueRecordCountry(req,reconciliation.productId?.countryId?reconciliation.productId:reconciliation);
     const result = await approveListingFeeReconciliation({
       payment: reconciliation,
       reviewerId: req.user.id
@@ -611,13 +557,18 @@ export const verifyPayment = asyncHandler(async (req, res) => {
   }
 
   if (!isListingPayment(payment)) return res.status(409).json({ message: 'Ce paiement n’est pas un paiement de publication.' });
+  assertWorkQueueRecordCountry(req,payment.product?.countryId?payment.product:payment);
   const product = await Product.findById(payment.product?._id || payment.product)
     .select('+listingFeePaid +listingFeeRequired +listingPriceVersion +listingFeeCheckoutId');
   if (!product) return res.status(404).json({ message: 'Product not found' });
+  assertWorkQueueRecordCountry(req,product.countryId?product:payment);
   const currentReceipt = String(product.payment || '') === String(payment._id);
   const alreadyApplied = currentReceipt && product.listingFeeSettled;
   if (isVerifiedListingPayment(payment)) {
-    if (alreadyApplied || currentReceipt) return res.json({ message: 'Ce paiement est déjà validé.' });
+    if (alreadyApplied || currentReceipt) {
+      void dispatchAdminEvent('listing-payment-resolved', payment._id, { actorId: req.user.id });
+      return res.json({ message: 'Ce paiement est déjà validé.' });
+    }
     return res.status(409).json({ message: 'Ce paiement est déjà validé mais n’est plus le justificatif actuel.' });
   }
   if (!isWaitingListingPayment(payment) || payment.paymentMethod === 'pawapay' || payment.verificationMethod === 'WEBHOOK') {
@@ -713,6 +664,7 @@ export const rejectPayment = asyncHandler(async (req, res) => {
       select: '+pendingPrice +pendingPriceBeforeDiscount +pendingDiscount +pendingListingAttributes +listingPriceVersion'
     });
     if (!reconciliation) return res.status(404).json({ message: 'Payment not found' });
+    assertWorkQueueRecordCountry(req,reconciliation.productId?.countryId?reconciliation.productId:reconciliation);
     const result = await rejectListingFeeReconciliation({
       payment: reconciliation,
       reviewerId: req.user.id
@@ -721,10 +673,15 @@ export const rejectPayment = asyncHandler(async (req, res) => {
   }
 
   if (!isListingPayment(payment)) return res.status(409).json({ message: 'Ce paiement n’est pas un paiement de publication.' });
-  if (isRejectedListingPayment(payment)) return res.json({ message: 'Ce paiement est déjà rejeté.' });
+  assertWorkQueueRecordCountry(req,payment.product?.countryId?payment.product:payment);
+  if (isRejectedListingPayment(payment)) {
+    void dispatchAdminEvent('listing-payment-resolved', payment._id, { actorId: req.user.id });
+    return res.json({ message: 'Ce paiement est déjà rejeté.' });
+  }
   if (!isWaitingListingPayment(payment) || payment.paymentMethod === 'pawapay' || payment.verificationMethod === 'WEBHOOK') return res.status(409).json({ message: 'Ce paiement ne peut plus être rejeté.' });
   const product = await Product.findById(payment.product?._id || payment.product).select('+listingPriceVersion +listingFeeCheckoutId +listingFeeRemaining');
   if (!product) return res.status(404).json({ message: 'Product not found' });
+  assertWorkQueueRecordCountry(req,product.countryId?product:payment);
   const currentReceipt = String(product.payment || '') === String(payment._id);
   if (!currentReceipt || product.listingFeeSettled || product.listingFeeCheckoutId ||
       String(payment.seller || payment.user || '') !== String(product.user || '')) throw listingPriceConflict('Ce justificatif ne correspond plus à l’état actuel de l’annonce.');

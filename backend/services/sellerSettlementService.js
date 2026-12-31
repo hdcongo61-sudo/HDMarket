@@ -10,6 +10,7 @@ import {
 } from './pawapayService.js';
 import { getManyRuntimeConfigs } from './configService.js';
 import { createNotification } from '../utils/notificationService.js';
+import { dispatchAdminEvent } from './adminEventNotificationService.js';
 import { invalidateAdminCache, invalidateSellerCache, invalidateUserCache } from '../utils/cache.js';
 
 const ACTIVE_PAYOUT_STATUSES = ['CREATED', 'PROCESSING', 'ENQUEUED', 'NEEDS_ATTENTION'];
@@ -154,28 +155,17 @@ const updateOrderSettlement = async (settlement, patch = {}) => {
 const notifySeller = (sellerId, metadata) =>
   createNotification({
     userId: sellerId,
-    type: 'admin_broadcast',
+    actorId: sellerId,
+    type: 'seller_payout_update',
     allowSelf: true,
     deepLink: '/my/settlements',
     entityType: 'seller_settlement',
-    entityId: String(metadata.payoutId || metadata.orderId || sellerId),
+    entityId: String(metadata.orderId || sellerId),
+    dedupeKey: 'seller-settlement-account-' + String(metadata.orderId || sellerId),
+    dedupeOnce: true,
     metadata
   }).catch(() => {});
 
-const notifySettlementStaff = async (metadata) => {
-  const staff = await User.find({
-    $or: [{ role: 'founder' }, { role: 'admin' }, { canVerifyPayments: true }]
-  }).select('_id').lean();
-  await Promise.all(staff.map((user) => createNotification({
-    userId: user._id,
-    type: 'admin_broadcast',
-    allowSelf: true,
-    deepLink: '/admin/seller-payouts',
-    entityType: 'seller_payout',
-    entityId: String(metadata.payoutId || ''),
-    metadata
-  }).catch(() => {})));
-};
 
 export const ensureSellerSettlementForOrder = async (orderOrId) => {
   const order = typeof orderOrId === 'object' && orderOrId?._id
@@ -316,15 +306,10 @@ const refreshSettlementState = async (settlement, now = new Date(), configOverri
   await settlement.save();
   await updateOrderSettlement(settlement);
   if (settlement.status === 'BLOCKED' && !wasAlreadyBlocked && settlement.failureReason.includes('limite de versement')) {
-    await notifySettlementStaff({
-      title: 'Versement vendeur bloqué — plafond dépassé',
-      message: settlement.failureReason,
-      orderId: String(settlement.order),
-      settlementStatus: 'BLOCKED',
-      amount: settlement.netAmount
-    });
+    void dispatchAdminEvent('settlement-blocked', settlement.order);
+  } else if (settlement.status !== 'BLOCKED' && wasAlreadyBlocked) {
+    void dispatchAdminEvent('settlement-unblocked', settlement.order);
   }
-  return settlement;
 };
 
 const initiateSellerPayoutBatch = async (sellerId, readySettlements, minimumPayout) => {
@@ -424,15 +409,10 @@ const initiateSellerPayoutBatch = async (sellerId, readySettlements, minimumPayo
         { _id: { $in: readySettlements.map((item) => item.order) } },
         { $set: { settlementStatus: 'failed', settlementFailureReason: failureText(error?.message) } }
       );
-      await notifySeller(sellerId, {
-        title: 'Versement PawaPay échoué',
-        message: 'Le versement de vos ventes a échoué. HDMarket a été averti.',
-        payoutId: payout.payoutId,
-        payoutStatus: 'FAILED',
-        amount
-      });
+
     }
     await payout.save();
+    void dispatchAdminEvent('payout-updated', payout.payoutId, { expectedStatus: payout.status });
   }
   return payout;
 };
@@ -446,7 +426,7 @@ export const reconcileSellerPayout = async (payoutId, payload) => {
   const currency = String(data.currency || payload?.currency || '').toUpperCase();
   const receivedPhone = normalizePayoutPhone(data.recipient?.accountDetails?.phoneNumber);
   const receivedProvider = String(data.recipient?.accountDetails?.provider || '');
-  const wasTerminal = ['COMPLETED', 'FAILED', 'CANCELLED'].includes(payout.status);
+  const previousStatus = payout.status;
   const mismatch =
     (Number.isFinite(receivedAmount) && Math.abs(receivedAmount - payout.amount) > 0.01) ||
     (currency && currency !== payout.currency) ||
@@ -487,17 +467,7 @@ export const reconcileSellerPayout = async (payoutId, payload) => {
         }
       }
     );
-    if (!wasTerminal) {
-      const metadata = {
-        title: 'Versement vendeur confirmé',
-        message: `${Number(payout.amount).toLocaleString('fr-FR')} FCFA ont été envoyés sur le compte Mobile Money du vendeur.`,
-        payoutId: payout.payoutId,
-        payoutStatus: 'COMPLETED',
-        amount: payout.amount,
-        providerTransactionId: payout.providerTransactionId
-      };
-      await Promise.all([notifySeller(payout.seller, metadata), notifySettlementStaff(metadata)]);
-    }
+
   } else if (payout.status === 'FAILED') {
     const reason = failureText(data.failureReason) || 'Le versement PawaPay a échoué.';
     await SellerSettlement.updateMany(
@@ -508,16 +478,10 @@ export const reconcileSellerPayout = async (payoutId, payload) => {
       { settlementPayoutId: payout.payoutId },
       { $set: { settlementStatus: 'failed', settlementFailureReason: reason } }
     );
-    if (!wasTerminal) {
-      const metadata = {
-        title: 'Versement vendeur échoué',
-        message: 'Le versement PawaPay n’a pas abouti et nécessite une intervention.',
-        payoutId: payout.payoutId,
-        payoutStatus: 'FAILED',
-        amount: payout.amount
-      };
-      await Promise.all([notifySeller(payout.seller, metadata), notifySettlementStaff(metadata)]);
-    }
+
+  }
+  if (['COMPLETED','FAILED','NEEDS_ATTENTION'].includes(payout.status) || ['FAILED','NEEDS_ATTENTION'].includes(previousStatus)) {
+    void dispatchAdminEvent('payout-updated', payout.payoutId, { expectedStatus: payout.status });
   }
   await Promise.allSettled([
     invalidateSellerCache(payout.seller, ['orders', 'dashboard', 'notifications']),
@@ -574,13 +538,7 @@ export const processSellerSettlements = async ({ limit = 100 } = {}) => {
       await settlement.save();
       await updateOrderSettlement(settlement);
       if (!wasAlreadyBlocked) {
-        await notifySettlementStaff({
-          title: 'Versement vendeur bloqué — plafond dépassé',
-          message: settlement.failureReason,
-          orderId: String(settlement.order),
-          settlementStatus: 'BLOCKED',
-          amount: settlement.netAmount
-        });
+        void dispatchAdminEvent('settlement-blocked', settlement.order);
       }
     }
 
@@ -623,6 +581,7 @@ export const retryFailedSellerPayout = async (payoutId) => {
   payout.batchKey = `${payout.batchKey}:retry:${Date.now()}`;
   payout.status = 'CANCELLED';
   await payout.save();
+  void dispatchAdminEvent('payout-updated', payout.payoutId, { expectedStatus: 'CANCELLED' });
   return processSellerSettlements();
 };
 

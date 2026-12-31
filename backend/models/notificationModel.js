@@ -128,7 +128,9 @@ const notificationSchema = new mongoose.Schema(
       'quotation_order_created',
       'admin_campaign',
       'onboarding',
-      'welcome_email'
+      'welcome_email',
+      'staff_event',
+      'seller_payout_update'
     ],
       required: true
     },
@@ -183,7 +185,7 @@ const notificationSchema = new mongoose.Schema(
     },
     entityType: {
       type: String,
-      enum: ['', 'conversation', 'complaint', 'shopping_order', 'shopping_dispute', 'order', 'product', 'shop', 'boost', 'deliveryRequest', 'dispute', 'user', 'payment', 'refund', 'shopConversionRequest', 'globalNotification', 'quotation', 'notificationCampaign', 'onboardingEnrollment'],
+      enum: ['', 'conversation', 'complaint', 'shopping_order', 'shopping_dispute', 'order', 'product', 'shop', 'boost', 'deliveryRequest', 'dispute', 'user', 'payment', 'refund', 'shopConversionRequest', 'globalNotification', 'quotation', 'notificationCampaign', 'onboardingEnrollment', 'seller_payout', 'seller_settlement', 'product_video', 'video_report', 'parcel_request'],
       default: '',
       index: true
     },

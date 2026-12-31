@@ -1,3 +1,5 @@
+import { requestWorkQueueScope, readWorkQueueTarget } from '../utils/adminWorkQueueScope.js';
+import { dispatchAdminEvent } from '../services/adminEventNotificationService.js';
 import { hasVerifiedContact } from '../utils/contactVerified.js';
 import asyncHandler from 'express-async-handler';
 import mongoose from 'mongoose';
@@ -42,40 +44,7 @@ const uploadApplicationFiles = async (files, userId) => {
   return Object.fromEntries(entries);
 };
 
-const notifyReviewers = async ({ application, applicant }) => {
-  const reviewers = await User.find({
-    $or: [
-      { role: { $in: ['admin', 'founder'] } },
-      { canManageDelivery: true }
-    ],
-    isActive: { $ne: false }
-  }).select('_id role').lean();
-
-  await Promise.all(reviewers.map((reviewer) => createNotification({
-    userId: reviewer._id,
-    actorId: applicant._id,
-    type: 'validation_required',
-    audience: String(reviewer.role).toLowerCase() === 'founder' ? 'FOUNDER' : 'ADMIN',
-    targetRole: [String(reviewer.role || 'ADMIN').toUpperCase()],
-    actionRequired: true,
-    actionType: 'REVIEW',
-    actionStatus: 'PENDING',
-    validationType: 'deliveryOps',
-    deepLink: `/admin/delivery-guys?applicationId=${application._id}`,
-    actionLink: `/admin/delivery-guys?applicationId=${application._id}`,
-    entityType: 'user',
-    entityId: String(application._id),
-    title: 'Nouvelle candidature livreur',
-    message: `${applicant.name || application.fullName} a envoyé ses justificatifs pour devenir livreur.`,
-    actionLabel: 'Examiner le dossier',
-    metadata: {
-      applicationId: String(application._id),
-      applicantName: application.fullName,
-      phone: application.phone,
-      plateNumber: application.plateNumber
-    }
-  })));
-};
+const notifyReviewers = ({ application }) => dispatchAdminEvent('delivery-application-submitted', application._id);
 
 export const getMyDeliveryGuyApplication = asyncHandler(async (req, res) => {
   const [application, driverLicenseRequired] = await Promise.all([
@@ -221,6 +190,7 @@ export const createDeliveryGuyApplication = asyncHandler(async (req, res) => {
   const application = await DeliveryGuyApplication.create({
     user: user._id,
     ...fields,
+    countryId: user.countryId || null,
     serviceCityId: serviceLocation.cityId,
     serviceCommuneId: serviceLocation.communeId,
     serviceCity: serviceLocation.cityName,
@@ -240,7 +210,7 @@ export const createDeliveryGuyApplication = asyncHandler(async (req, res) => {
       urls.driverLicensePhoto ||
       (submittedIdentityType === 'driver_license' ? urls.identityFront : '')
   });
-  await notifyReviewers({ application, applicant: user });
+  void notifyReviewers({ application, applicant: user });
   res.status(201).json({
     message: 'Votre candidature a été envoyée. Vous serez notifié après vérification.',
     application
@@ -251,7 +221,8 @@ export const listDeliveryGuyApplicationsAdmin = asyncHandler(async (req, res) =>
   const status = ['pending', 'approved', 'rejected'].includes(clean(req.query.status))
     ? clean(req.query.status)
     : 'pending';
-  const applications = await DeliveryGuyApplication.find({ status })
+  const targetId=readWorkQueueTarget(req.query.applicationId);
+  const applications = await DeliveryGuyApplication.find({...requestWorkQueueScope(req),...(targetId?{_id:targetId}:{status})})
     .populate('user', 'name email phone profileImage role')
     .populate('emergencyContactUser', 'name email phone profileImage')
     .populate('reviewedBy', 'name')
@@ -275,7 +246,7 @@ export const reviewDeliveryGuyApplicationAdmin = asyncHandler(async (req, res) =
     return res.status(400).json({ message: 'Expliquez la raison du refus.' });
   }
 
-  const application = await DeliveryGuyApplication.findById(id);
+  const application = await DeliveryGuyApplication.findOne({_id:id,...requestWorkQueueScope(req)});
   if (!application) return res.status(404).json({ message: 'Candidature introuvable.' });
   if (application.status !== 'pending') {
     return res.status(409).json({ message: 'Cette candidature a déjà été traitée.' });

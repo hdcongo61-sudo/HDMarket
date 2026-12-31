@@ -1,3 +1,4 @@
+import { readWorkQueueTarget } from '../utils/adminWorkQueueScope.js';
 import asyncHandler from 'express-async-handler';
 import mongoose from 'mongoose';
 import { canManageDeliveryRequests, getPlatformDeliveryRuntime } from '../services/platformDeliveryService.js';
@@ -238,12 +239,12 @@ export const patchAdminBuyForMeConfig = asyncHandler(async (req, res) => {
 
 export const getAdminBuyForMeOrders = asyncHandler(async (req, res) => {
   if (!(await requireBuyForMeAdmin(req, res))) return;
-  return res.json(await getAdminBuyForMeOrdersService({ status: req.query?.status, search: req.query?.search, page: req.query?.page, limit: req.query?.limit, user: req.user, countryId: req.query?.countryId || req.headers?.['x-admin-country-id'] }));
+  return res.json(await getAdminBuyForMeOrdersService({ status: req.query?.status, search: req.query?.search, page: req.query?.page, limit: req.query?.limit, user: req.user, countryId: req.query?.countryId || req.headers?.['x-admin-country-id'] || req.headers?.['x-country-id'], orderId:readWorkQueueTarget(req.query?.orderId) }));
 });
 
 export const getAdminBuyForMeStats = asyncHandler(async (req, res) => {
   if (!(await requireBuyForMeAdmin(req, res))) return;
-  return res.json(await getAdminBuyForMeStatsService({ user: req.user, countryId: req.query?.countryId || req.headers?.['x-admin-country-id'] }));
+  return res.json(await getAdminBuyForMeStatsService({ user: req.user, countryId: req.query?.countryId || req.headers?.['x-admin-country-id'] || req.headers?.['x-country-id'] }));
 });
 
 export const assignAdminBuyForMeDriver = asyncHandler(async (req, res) => {

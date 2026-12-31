@@ -1,3 +1,4 @@
+import { requestWorkQueueScope, readWorkQueueTarget } from '../utils/adminWorkQueueScope.js';
 import asyncHandler from 'express-async-handler';
 import mongoose from 'mongoose';
 import {
@@ -72,6 +73,7 @@ export const postCreateParcelRequest = asyncHandler(async (req, res) => {
     });
     const parcelRequest = await createParcelRequest({
       requesterId: req.user.id || req.user._id,
+      countryId: req.pawaPayCheckout?.countryId || req.user.countryId || null,
       pickup,
       dropoff,
       parcelDescription: req.body?.parcelDescription,
@@ -127,6 +129,7 @@ export const pawaPayCreateParcelRequest = asyncHandler(async (req, res) => {
     }
     const parcelRequest = await createParcelRequest({
       requesterId: req.user.id || req.user._id,
+      countryId: req.pawaPayCheckout?.countryId || req.user.countryId || null,
       pickup,
       dropoff,
       parcelDescription: req.body?.parcelDescription,
@@ -240,7 +243,9 @@ export const getAdminParcelRequests = asyncHandler(async (req, res) => {
     status: req.query?.status,
     search: req.query?.search,
     page: req.query?.page,
-    limit: req.query?.limit
+    limit: req.query?.limit,
+    scope: requestWorkQueueScope(req),
+    requestId: readWorkQueueTarget(req.query?.requestId)
   });
   return res.json(result);
 });
@@ -250,7 +255,7 @@ export const getAdminParcelRequestStats = asyncHandler(async (req, res) => {
   if (!canManageDeliveryRequests(req.user, runtime)) {
     return res.status(403).json({ message: 'Accès refusé.' });
   }
-  const stats = await getAdminParcelStats();
+  const stats = await getAdminParcelStats(requestWorkQueueScope(req));
   return res.json(stats);
 });
 
@@ -265,6 +270,7 @@ export const postAdminCancelParcelRequest = asyncHandler(async (req, res) => {
   }
   try {
     const parcelRequest = await adminCancelParcelRequest({
+      scope:requestWorkQueueScope(req),
       id,
       actorId: req.user.id || req.user._id,
       reason: req.body?.reason
@@ -290,6 +296,7 @@ export const postAdminAssignParcelCourier = asyncHandler(async (req, res) => {
   });
   try {
     const parcelRequest = await assignCourierToParcelRequest({
+      scope:requestWorkQueueScope(req),
       requestId: id,
       deliveryGuyId,
       actorId: req.user.id || req.user._id,

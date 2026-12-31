@@ -17,6 +17,19 @@ const mockReview = (listing, payment) => {
   return vi.spyOn(Payment, 'updateOne').mockResolvedValue({ matchedCount: 1 });
 };
 describe('listing proof and price integrity', () => {
+  it('blocks an otherwise valid listing receipt from another market before a write', async () => {
+    const market='551111111111111111111111',foreign='552222222222222222222222';
+    const listing={...paidListing,countryId:foreign,save:vi.fn()};
+    const write=mockReview(listing,{...receipt,countryId:foreign,product:{_id:'listing',countryId:foreign}});
+    const scoped={...request,user:{id:'reviewer',role:'admin',adminCountryIds:[market]}};
+    const next=vi.fn();
+    await verifyPayment(scoped,response(),next);
+    expect(next.mock.calls[0][0]).toMatchObject({status:403});
+    await rejectPayment(scoped,response(),next);
+    expect(next.mock.calls[1][0]).toMatchObject({status:403});
+    expect(listing.save).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
   it('blocks stale manual receipts before either mutation', async () => {
     const listing = { ...paidListing, price: 390000, listingPriceVersion: 3, save: vi.fn() };
     const write = mockReview(listing, { ...receipt });

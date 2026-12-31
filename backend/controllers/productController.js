@@ -1,3 +1,4 @@
+import { dispatchAdminEvent } from '../services/adminEventNotificationService.js';
 import BoostRequest from '../models/boostRequestModel.js';
 import { MANUAL_BOOST_STATES, manualBoostStatus, manualBoostFilter, countManualBoosts, prepareManualBoostUpdate, paidBoostTargetFilter, protectedPaidBoostIds } from '../utils/adminBoostStatus.js';
 import { buildSearchRegex, MAX_SEARCH_LENGTH } from '../utils/searchText.js';
@@ -965,6 +966,7 @@ export const createProduct = asyncHandler(async (req, res) => {
       creationRequestId
     });
     if (existingForRequest) {
+      void dispatchAdminEvent('listing-created', existingForRequest._id);
       return res.status(200).json({
         ...withCategoryCompatibility(existingForRequest),
         alreadyCreated: true
@@ -1310,6 +1312,7 @@ export const createProduct = asyncHandler(async (req, res) => {
         creationRequestId
       });
       if (existingForRequest) {
+        void dispatchAdminEvent('listing-created', existingForRequest._id);
         return res.status(200).json({
           ...withCategoryCompatibility(existingForRequest),
           alreadyCreated: true
@@ -1319,6 +1322,7 @@ export const createProduct = asyncHandler(async (req, res) => {
     throw error;
   }
 
+  void dispatchAdminEvent('listing-created', product._id);
   await markPhotosAttached(stagedRecords);
   await logProductAction({
     productId: product._id,
@@ -2775,6 +2779,7 @@ export const listAdminProducts = asyncHandler(async (req, res) => {
     category,
     certified,
     search,
+    productId,
     sort = 'recent'
   } = req.query;
 
@@ -2782,6 +2787,14 @@ export const listAdminProducts = asyncHandler(async (req, res) => {
   // Country admins only see their market's products.
   const countryFilter = getAdminCountryFilter(req.user, { countryId: req.query?.countryId });
   if (countryFilter) Object.assign(filter, countryFilter);
+  if (productId !== undefined) {
+    if (typeof productId !== 'string' || !mongoose.isObjectIdOrHexString(productId)) return res.status(400).json({message:'Identifiant annonce invalide.'});
+    filter._id = productId;
+    if (req.user.role === 'manager') {
+      if (!req.user.countryId) return res.status(403).json({message:'Aucun pays autorisé.'});
+      filter.countryId = req.user.countryId;
+    }
+  }
   if (status) filter.status = status;
   if (category) filter.category = new RegExp(`^${category.trim()}$`, 'i');
   if (certified === 'true') filter.certified = true;

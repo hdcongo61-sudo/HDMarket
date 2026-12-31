@@ -1,3 +1,5 @@
+import { requestWorkQueueScope, readWorkQueueTarget } from '../utils/adminWorkQueueScope.js';
+import { dispatchAdminEvent, findStaffEventRecipients } from '../services/adminEventNotificationService.js';
 import asyncHandler from 'express-async-handler';
 import mongoose from 'mongoose';
 import Dispute, {
@@ -174,14 +176,8 @@ const buildAbuseSignals = async ({ clientId, sellerId, now = new Date(), thresho
   };
 };
 
-const getAdminRecipients = async () => {
-  const recipients = await User.find({
-    $or: [{ role: 'admin' }, { role: 'manager' }, { canManageComplaints: true }]
-  })
-    .select('_id')
-    .lean();
-  return recipients.map((entry) => String(entry._id));
-};
+const getAdminRecipients = async countryId =>
+  (await findStaffEventRecipients('manage_complaints', countryId)).map(user => String(user._id));
 
 const logDisputeAction = async ({ disputeId, orderId, actorId = null, actorRole, action, metadata = {} }) => {
   await DisputeActionLog.create({
@@ -195,36 +191,13 @@ const logDisputeAction = async ({ disputeId, orderId, actorId = null, actorRole,
 };
 
 const sendDisputeCreatedNotifications = async ({ dispute, actorId }) => {
-  const adminIds = await getAdminRecipients();
-  const notifications = [
-    createNotification({
-      userId: dispute.sellerId,
-      actorId,
-      type: 'dispute_created',
-      metadata: { disputeId: dispute._id, orderId: dispute.orderId, reason: dispute.reason }
-    })
-  ];
-  adminIds.forEach((adminId) => {
-    notifications.push(
-      createNotification({
-        userId: adminId,
-        actorId,
-        type: 'dispute_created',
-        audience: 'ROLE_GROUP',
-        targetRole: ['ADMIN', 'FOUNDER', 'MANAGER'],
-        actionRequired: true,
-        actionType: 'REVIEW',
-        actionStatus: 'PENDING',
-        deepLink: `/admin/complaints?disputeId=${dispute._id}`,
-        actionLink: `/admin/complaints?disputeId=${dispute._id}`,
-        entityType: 'dispute',
-        entityId: String(dispute._id),
-        validationType: 'disputes',
-        metadata: { disputeId: dispute._id, orderId: dispute.orderId, reason: dispute.reason }
-      })
-    );
+  void dispatchAdminEvent('dispute-created', dispute._id);
+  await createNotification({
+    userId: dispute.sellerId,
+    actorId,
+    type: 'dispute_created',
+    metadata: { disputeId: dispute._id, orderId: dispute.orderId, reason: dispute.reason }
   });
-  await Promise.allSettled(notifications);
 };
 
 const processDisputeDeadlines = async (thresholds = null) => {
@@ -293,27 +266,9 @@ const processDisputeDeadlines = async (thresholds = null) => {
       type: 'dispute_under_review',
       metadata: { disputeId: updated._id, orderId: updated.orderId }
     });
-    const adminIds = await getAdminRecipients();
-    await Promise.allSettled(
-      adminIds.map((adminId) =>
-        createNotification({
-          userId: adminId,
-          actorId: updated.clientId,
-          type: 'dispute_under_review',
-          audience: 'ROLE_GROUP',
-          targetRole: ['ADMIN', 'FOUNDER', 'MANAGER'],
-          actionRequired: true,
-          actionType: 'REVIEW',
-          actionStatus: 'PENDING',
-          deepLink: `/admin/complaints?disputeId=${updated._id}`,
-          actionLink: `/admin/complaints?disputeId=${updated._id}`,
-          entityType: 'dispute',
-          entityId: String(updated._id),
-          validationType: 'disputes',
-          metadata: { disputeId: updated._id, orderId: updated.orderId }
-        })
-      )
-    );
+    // Refresh the existing action, not a second notification row.
+    void dispatchAdminEvent('dispute-created', updated._id);
+
   }
 };
 
@@ -608,13 +563,19 @@ export const respondSellerDispute = asyncHandler(async (req, res) => {
       metadata: { disputeId: dispute._id, orderId: dispute.orderId }
     }),
     ...(
-      await getAdminRecipients()
+      await getAdminRecipients(dispute.countryId)
     ).map((adminId) =>
       createNotification({
         userId: adminId,
         actorId: req.user.id,
-        type: 'dispute_seller_responded',
-        metadata: { disputeId: dispute._id, orderId: dispute.orderId }
+        type: 'staff_event',
+        audience: 'ROLE_GROUP',
+        countryId: dispute.countryId,
+        entityType: 'dispute', entityId: String(dispute._id),
+        deepLink: '/admin/complaints?disputeId=' + dispute._id,
+        title: 'Réponse vendeur reçue', message: 'Une nouvelle réponse est disponible dans un litige.',
+        metadata: { title: 'Réponse vendeur reçue', message: 'Une nouvelle réponse est disponible dans un litige.' },
+        dedupeKey: 'staff-dispute-response-' + dispute._id + '-' + adminId, dedupeOnce: true
       })
     )
   ]);
@@ -628,7 +589,9 @@ export const respondSellerDispute = asyncHandler(async (req, res) => {
 export const listAdminDisputes = asyncHandler(async (req, res) => {
   await processDisputeDeadlines();
   const { status, q } = req.query;
-  const filter = {};
+  const filter = requestWorkQueueScope(req);
+  const targetId=readWorkQueueTarget(req.query?.disputeId);
+  if(targetId)filter._id=targetId;
   if (status && DISPUTE_STATUSES.includes(status)) {
     filter.status = status;
   }

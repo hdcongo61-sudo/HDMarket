@@ -1194,6 +1194,7 @@ const paginatedUserDirectory = async (req,res,countryFilter) => {
   const pendingUserIds = canViewConversions && needsPendingIds
     ? await ShopConversionRequest.distinct('user',conversionScope) : [];
   const query = buildAdminDirectoryFilter(req.query,scope,{now,pendingUserIds,canViewConversions});
+  if (req.query.userId) query._id = req.query.userId;
   const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0,200) : '';
   if (/^\+?[\d\s().-]+$/.test(search)) {
     const searchClause = query.$and.find(clause => clause.$or?.some(part => part.name instanceof RegExp));
@@ -1231,6 +1232,11 @@ export const listUsers = asyncHandler(async (req, res) => {
   // sees everyone or one country via ?countryId=.
   const countryFilter = getAdminCountryFilter(req.user, { countryId: req.query?.countryId });
   if (countryFilter) Object.assign(query, countryFilter);
+  if (req.query.userId !== undefined) {
+    if (typeof req.query.userId !== 'string' || !mongoose.isObjectIdOrHexString(req.query.userId)) return res.status(400).json({message:'Identifiant utilisateur invalide.'});
+    if (!hasPermission(req.user,'manage_users')) return res.status(403).json({message:'Accès refusé.'});
+    query._id = req.query.userId;
+  }
   if (req.query.paginated === 'true' || req.query.paginated === '1') return paginatedUserDirectory(req,res,countryFilter);
   if (accountType && ['person', 'shop'].includes(accountType)) {
     query.accountType = accountType;

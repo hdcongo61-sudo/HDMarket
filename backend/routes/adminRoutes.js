@@ -1,6 +1,7 @@
 import express from 'express';
 import Joi from 'joi';
 import { protect } from '../middlewares/authMiddleware.js';
+import { getAdminWorkQueue, getAdminWorkQueueItems } from '../controllers/adminWorkQueueController.js';
 import { requireRole, requireAnyPermission, requireFeedbackAccess, requirePaymentVerification, requireBoostManagement, requireComplaintAccess, requireDeliveryAccess } from '../middlewares/roleMiddleware.js';
 import { validate, schemas } from '../middlewares/validate.js';
 import { cacheMiddleware } from '../utils/cache.js';
@@ -230,6 +231,8 @@ router.get('/realtime-monitoring', protect, (req, res, next) => {
 
 // Cache stats - admin/founder only (ensureAdminRole inside controller)
 router.get('/cache/stats', protect, requireRole(['admin', 'founder']), getCacheStatsAdmin);
+router.get('/work-queue', getAdminWorkQueue);
+router.get('/work-queue/items', getAdminWorkQueueItems);
 router.get('/tasks/summary', protect, getAdminTaskSummary);
 router.get('/tasks/validation', protect, listRoleValidationTasks);
 router.patch(

@@ -1,3 +1,4 @@
+import { findStaffEventRecipients, syncAdminQueueEvent } from '../services/adminEventNotificationService.js';
 import asyncHandler from 'express-async-handler';
 import crypto from 'crypto';
 import DeliveryRequest from '../models/deliveryRequestModel.js';
@@ -188,17 +189,8 @@ export const hasProofContent = (proof = {}) => {
   );
 };
 
-const getManagerRecipients = async (runtime) => {
-  const roles = Array.isArray(runtime?.managerRoles) ? runtime.managerRoles : [];
-  const query = {
-    $or: [{ permissions: 'manage_delivery' }, { canManageDelivery: true }]
-  };
-  if (roles.length) {
-    query.$or.unshift({ role: { $in: roles } });
-  }
-  const list = await User.find(query).select('_id').lean();
-  return list.map((entry) => String(entry._id));
-};
+const getManagerRecipients = async countryId =>
+  (await findStaffEventRecipients('manage_delivery', countryId)).map(user => String(user._id));
 
 export const emitNotificationBatch = async ({
   actorId,
@@ -1124,7 +1116,8 @@ export const acceptCourierAssignment = asyncHandler(async (req, res) => {
     priority: 'HIGH'
   });
 
-  const managerRecipients = await getManagerRecipients(runtime);
+  void syncAdminQueueEvent('delivery-assignment', assignment, req.user.id);
+  const managerRecipients = await getManagerRecipients(assignment.countryId);
   await emitNotificationBatch({
     actorId: req.user.id,
     recipients: managerRecipients,
@@ -1134,7 +1127,6 @@ export const acceptCourierAssignment = asyncHandler(async (req, res) => {
       deliveryRequestId: assignment._id,
       status: 'ACCEPTED',
       assignmentStatus: 'ACCEPTED',
-      courierName: deliveryGuy.fullName || deliveryGuy.name || '',
       forAdmin: true
     },
     priority: 'HIGH'
@@ -1218,22 +1210,7 @@ export const rejectCourierAssignment = asyncHandler(async (req, res) => {
     updatedBy: req.user.id
   });
 
-  const managerRecipients = await getManagerRecipients(runtime);
-  await emitNotificationBatch({
-    actorId: req.user.id,
-    recipients: managerRecipients,
-    type: 'delivery_request_rejected',
-    metadata: {
-      orderId: assignment.orderId?._id || assignment.orderId,
-      deliveryRequestId: assignment._id,
-      status: 'PENDING',
-      assignmentStatus: 'REJECTED',
-      rejectionReason: reason,
-      rejectedByCourier: true,
-      forAdmin: true
-    },
-    priority: 'HIGH'
-  });
+  void syncAdminQueueEvent('delivery-assignment', assignment, req.user.id);
 
   await emitNotificationBatch({
     actorId: req.user.id,
@@ -1525,7 +1502,7 @@ export const uploadCourierProof = asyncHandler(async (req, res) => {
     priority: 'HIGH'
   });
 
-  const managerRecipients = await getManagerRecipients(runtime);
+  const managerRecipients = await getManagerRecipients(assignment.countryId);
   await emitNotificationBatch({
     actorId: req.user.id,
     recipients: managerRecipients,
