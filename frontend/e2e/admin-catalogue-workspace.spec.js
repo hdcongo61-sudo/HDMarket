@@ -12,13 +12,13 @@ async function setup(page,width,path) {
     localStorage.setItem('hd_country_confirmed','true');
   },{founder,token});
   await page.route('https://**',r=>r.abort());
-  const reads={managers:0,analytics:0,reports:0,tagAnalytics:0,tagCategories:0,patches:0};
+  const reads={managers:0,analytics:0,reports:0,tagAnalytics:0,tagCategories:0,patches:0,productReads:[]};
   await page.route('**/api/**',async route=>{
     const u=new URL(route.request().url()),p=u.pathname;
     if(route.request().method()==='PATCH') reads.patches++;
     if(p.endsWith('/users/profile')) return route.fulfill({json:founder});
     if(p.includes('/settings/')) return route.fulfill({json:{featureFlags:{product_videos:true}}});
-    if(p.endsWith('/admin/products')) return route.fulfill({json:{items:[product],pagination:{total:u.searchParams.get('status')?3:42,pages:1},stats:{totalProducts:42,statusCounts:{pending:3,approved:30,disabled:9},certifiedCount:12,uncertifiedCount:30}}});
+    if(p.endsWith('/admin/products')) {reads.productReads.push(Object.fromEntries(u.searchParams));return route.fulfill({json:{items:[u.searchParams.get('productId')?{...product,status:'approved'}:product],pagination:{total:u.searchParams.get('productId')?1:u.searchParams.get('status')?3:42,pages:1},stats:{totalProducts:42,statusCounts:{pending:3,approved:30,disabled:9},certifiedCount:12,uncertifiedCount:30}}});}
     if(p.endsWith('/admin/product-managers')) {reads.managers++;return route.fulfill({json:{managers:[]}});}
     if(p.endsWith('/product-videos/admin')) return route.fulfill({json:{items:[video],total:3,pages:1}});
     if(p.endsWith('/product-videos/admin/analytics')) {reads.analytics++;return route.fulfill({json:{videos:11,pending:3,reports:7,views:100}});}
@@ -73,3 +73,13 @@ for (const width of [320,390,1366]){
     await expect(shell.getByText('20',{exact:true})).toBeVisible();
   });
 }
+
+test('old moderation link opens the actual approved product and can return to pending queue',async({page})=>{
+ const reads=await setup(page,390,'/admin/products?status=pending&productId='+product._id);
+ await expect(page.getByRole('dialog',{name:'Détail produit'})).toBeVisible({timeout:20000});
+ expect(reads.productReads.find(item=>item.productId===product._id)).not.toHaveProperty('status');
+ await page.getByRole('dialog',{name:'Détail produit'}).getByRole('button',{name:/Fermer/}).first().click();
+ await expect(page).not.toHaveURL(/productId=/);
+ await expect.poll(()=>reads.productReads.some(item=>item.status==='pending'&&!item.productId)).toBe(true);
+ expect(reads.patches).toBe(0);
+});

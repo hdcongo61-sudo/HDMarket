@@ -13,6 +13,7 @@ import AuthContext from "../context/AuthContext";
 import CartContext from "../context/CartContext";
 import FavoriteContext from "../context/FavoriteContext";
 import useAdminCounts from "../hooks/useAdminCounts";
+import {canAccessAdminWorkQueue} from "../utils/adminWorkQueue";
 import useUserNotifications, { triggerNotificationsRefresh } from "../hooks/useUserNotifications";
 import api from "../services/api";
 import storage from "../utils/storage";
@@ -212,30 +213,12 @@ export default function Navbar({ hideMobileTabBar = false, pageSearch = false, h
       ? t('nav.founder', 'Founder')
       : t('nav.admin', 'Admin');
 
-  // /admin/stats backend rule is permission-based (view_admin_dashboard)
-  const shouldLoadAdminCounts = canViewAdminDashboard;
-  const { counts } = useAdminCounts(shouldLoadAdminCounts);
-  const waitingPayments = counts.waitingPayments || 0;
-  const unreadFeedback = counts.unreadFeedback || 0;
-  const pendingAdminTasks = Number(counts.pendingTasks || 0);
-  const hasAdminMenuAccess = Boolean(
-    canAccessBackOffice ||
-      canManageProducts ||
-      canManageDelivery ||
-      canManageChatTemplates ||
-      isAdminLike ||
-      canReadFeedback ||
-      canVerifyPayments ||
-      canManageComplaints ||
-      canManageBoosts
-  );
-  // Sum of every unconfirmed admin queue (payments awaiting verification, unread
-  // feedback, and the task-center's own pending items — boosts, product/shop
-  // validation, delivery ops, disputes, refunds, shop conversions, sponsored ads).
-  // These three counters never overlap, so a plain sum is safe.
-  const adminPendingTotal = hasAdminMenuAccess
-    ? waitingPayments + unreadFeedback + pendingAdminTasks
-    : 0;
+  const {counts}=useAdminCounts(canAccessAdminWorkQueue(user));
+  const waitingPayments=counts.waitingPayments;
+  const unreadFeedback=counts.unreadFeedback;
+  // Authoritative business total only; neither unread notifications nor
+  // individual payments are added a second time.
+  const adminPendingTotal=counts.pendingTasks??0;
   const { counts: userNotifications } = useUserNotifications();
   useEffect(() => {
     if (!user || navigator.connection?.saveData) return;
@@ -4880,11 +4863,6 @@ className={`h-4 w-4 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate
                   >
                     <Cog6ToothIcon className="h-5 w-5" />
                     {isManager ? t('nav.managerArea', 'Espace gestionnaire') : t('nav.administration', 'Administration')}
-                    {waitingPayments > 0 && (
-                      <span className="ml-auto bg-neutral-400 text-black text-xs font-bold px-2 py-1 rounded-full">
-                        {waitingPayments}
-                      </span>
-                    )}
                   </NavLink>
                       {isAdminLike && (
                         <>

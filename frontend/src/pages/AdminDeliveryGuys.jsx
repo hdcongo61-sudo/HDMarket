@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { AdminOpsShell, AdminOpsMetrics, AdminOpsPriority, AdminOpsTabs, AdminOpsButton } from '../components/admin/AdminOperationsSurface';
 import '../components/admin/adminLogistics.css';
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
@@ -25,7 +26,10 @@ export default function AdminDeliveryGuys() {
     vehicleType: '',
     notes: ''
   });
-  const [section, setSection] = useState('couriers');
+  const [params,setParams] = useSearchParams();
+  const applicationIdFromUrl=params.get('applicationId')||'';
+  const [section, setSection] = useState((params.get('tab')==='applications'||applicationIdFromUrl)?'applications':'couriers');
+  useEffect(()=>{if(params.get('tab')==='applications'||applicationIdFromUrl)setSection('applications')},[params,applicationIdFromUrl]);
   const [editingId, setEditingId] = useState(null);
   const [searchDraft, setSearchDraft] = useState('');
   const [searchValue, setSearchValue] = useState('');
@@ -41,6 +45,7 @@ export default function AdminDeliveryGuys() {
   const [managerMessage, setManagerMessage] = useState('');
   const [managerBusyId, setManagerBusyId] = useState('');
   const [applications, setApplications] = useState([]);
+  useEffect(()=>{if(applicationIdFromUrl&&applications.length)document.getElementById('application-'+applicationIdFromUrl)?.scrollIntoView({block:'center'})},[applicationIdFromUrl,applications]);
   const [applicationsLoading, setApplicationsLoading] = useState(false);
   const [applicationBusyId, setApplicationBusyId] = useState('');
   const [reviewNotes, setReviewNotes] = useState({});
@@ -149,7 +154,7 @@ export default function AdminDeliveryGuys() {
   const loadApplications = useCallback(async () => {
     setApplicationsLoading(true);
     try {
-      const { data } = await api.get('/admin/delivery-guy-applications?status=pending');
+      const { data } = await api.get('/admin/delivery-guy-applications',{skipCache:true,params:applicationIdFromUrl?{applicationId:applicationIdFromUrl}:{status:'pending'}});
       setApplications(Array.isArray(data?.applications) ? data.applications : []);
     } catch (err) {
       setError(err.response?.data?.message || 'Impossible de charger les candidatures livreur.');
@@ -157,7 +162,7 @@ export default function AdminDeliveryGuys() {
     } finally {
       setApplicationsLoading(false);
     }
-  }, []);
+  }, [applicationIdFromUrl]);
 
   useEffect(() => {
     loadApplications();
@@ -327,6 +332,7 @@ export default function AdminDeliveryGuys() {
       <AdminOpsTabs label="Gestion des livreurs" value={section} onChange={setSection} items={[
         {value:'couriers',label:'Livreurs'},{value:'applications',label:'Candidatures'},{value:'form',label:editingId?'Modifier':'Ajouter'}, ...(isAdmin?[{value:'access',label:'Accès gestion'}]:[])
       ]}/>
+      {section==='applications'&&applicationIdFromUrl&&<button className="min-h-11 text-sm font-semibold text-orange-700" onClick={()=>setParams(prev=>{const next=new URLSearchParams(prev);next.delete('applicationId');return next},{replace:true})}>Retour aux candidatures</button>}
       {section==='applications' && (
       <section className="rounded-2xl border border-orange-100 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -364,7 +370,7 @@ export default function AdminDeliveryGuys() {
                 ['Permis', application.driverLicensePhotoUrl]
               ].filter(([, url]) => Boolean(url));
               return (
-                <article key={applicationId} className="rounded-2xl border border-gray-200 p-4">
+                <article id={'application-'+applicationId} key={applicationId} className={'rounded-2xl border border-gray-200 p-4 '+(applicationIdFromUrl===applicationId?'ring-2 ring-orange-500':'')}>
                   <div className="flex flex-wrap justify-between gap-3">
                     <div>
                       <p className="font-black text-gray-950">{application.fullName}</p>

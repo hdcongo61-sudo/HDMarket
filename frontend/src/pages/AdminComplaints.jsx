@@ -1,3 +1,4 @@
+import { Link,useSearchParams } from 'react-router-dom';
 import { AdminOpsShell, AdminOpsHeader, AdminOpsMetrics, AdminOpsPriority, AdminOpsTabs, AdminOpsButton, AdminOpsRefresh } from '../components/admin/AdminOperationsSurface';
 import '../components/admin/adminLogistics.css';
 import useDisputeTarget from '../hooks/useDisputeTarget';
@@ -67,6 +68,7 @@ const getDeliveryProofLabel = (order = {}) =>
 
 export default function AdminComplaints() {
   const { disputeId, targetProps } = useDisputeTarget();
+  const [,setSearchParams]=useSearchParams();
   const { showToast } = useToast();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -131,7 +133,8 @@ export default function AdminComplaints() {
       const params = {};
       if (statusFilter) params.status = statusFilter;
       if (query.trim()) params.q = query.trim();
-      const { data } = await api.get('/disputes/admin', { params });
+      if(disputeId){delete params.status;delete params.q;params.disputeId=disputeId;}
+      const { data } = await api.get('/disputes/admin', { params,skipCache:true });
       const list = Array.isArray(data) ? data : [];
       setItems(list.map(normalizeDispute));
     } catch (err) {
@@ -140,7 +143,7 @@ export default function AdminComplaints() {
     } finally {
       setLoading(false);
     }
-  }, [normalizeDispute, query, statusFilter]);
+  }, [normalizeDispute, query, statusFilter,disputeId]);
 
   useEffect(() => {
     loadDisputes();
@@ -248,7 +251,7 @@ export default function AdminComplaints() {
 
   return (
     <AdminOpsShell page="complaints" className="admin-logistics">
-        <AdminOpsHeader title="Réclamations & litiges" description="Examiner les preuves et rendre une décision traçable." actions={<><AdminOpsButton onClick={triggerDeadlineCheck} disabled={refreshingDeadlines}>Vérifier les échéances</AdminOpsButton><AdminOpsRefresh onClick={loadDisputes} loading={loading}/></>}/>
+        <AdminOpsHeader title="Réclamations & litiges" description="Examiner les preuves et rendre une décision traçable." actions={<><Link to="/admin/dashboard?tab=complaints" className="admin-ops-button">Signalements</Link><AdminOpsButton onClick={triggerDeadlineCheck} disabled={refreshingDeadlines}>Vérifier les échéances</AdminOpsButton><AdminOpsRefresh onClick={loadDisputes} loading={loading}/></>}/>
         <AdminOpsMetrics items={[
           {label:'Affichés',value:loading||error?'—':items.length,detail:'Résultats du filtre'},
           {label:'Actifs',value:loading||error?'—':activeCount,detail:'Dans les résultats',tone:'amber'},
@@ -258,6 +261,7 @@ export default function AdminComplaints() {
         {activeCount > 0 && <AdminOpsPriority title="Dossiers actifs" description="Consultez la réponse du vendeur et les preuves avant toute décision." />}
         <section className="rounded-2xl border border-neutral-200 bg-white p-3 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
           <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-center">
+            {disputeId&&<button className="min-h-11 text-sm font-semibold text-orange-700" onClick={()=>setSearchParams(prev=>{const next=new URLSearchParams(prev);next.delete('disputeId');return next},{replace:true})}>Retour à la file</button>}
             <AdminOpsTabs
               label="Statut des litiges"
               items={statusOptions}

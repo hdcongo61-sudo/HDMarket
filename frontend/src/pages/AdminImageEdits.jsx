@@ -1,6 +1,6 @@
 import '../components/admin/adminToolsWorkspace.css';
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link,useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import { AdminOpsShell, AdminOpsMetrics, AdminOpsTabs, AdminOpsPanel, AdminOpsButton, AdminOpsRefresh, AdminOpsEmpty, AdminOpsPriority } from '../components/admin/AdminOperationsSurface';
 
@@ -16,15 +16,17 @@ export default function AdminImageEdits() {
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [confirm, setConfirm] = useState('');
-  const [filter, setFilter] = useState('ALL');
+  const [params,setParams]=useSearchParams();
+  const jobId=/^[a-f0-9]{24}$/i.test(params.get('jobId')||'')?params.get('jobId'):'';
+  const [filter, setFilter] = useState(jobId?'ALL':'SUPPORT');
   const [search, setSearch] = useState('');
   async function refresh() {
     setLoading(true);
-    try { const { data } = await api.get('/image-studio/paid/admin/jobs', { skipCache: true }); setJobs(data.jobs || []); setError(''); setLoaded(true); }
+    try { const { data } = await api.get('/image-studio/paid/admin/jobs', { skipCache: true,params:jobId?{jobId}:undefined }); setJobs(data.jobs || []); setError(''); setLoaded(true); }
     catch { setError('Impossible de charger les retouches.'); }
     finally { setLoading(false); }
   }
-  useEffect(() => { refresh(); }, []);
+  useEffect(() => { refresh(); }, [jobId]);
   async function recover(id) {
     setBusy(true); setError('');
     try { await api.post(`/image-studio/paid/admin/jobs/${id}/recover`); setConfirm(''); await refresh(); }
@@ -33,12 +35,13 @@ export default function AdminImageEdits() {
   }
   const matches = (job, key) => key === 'ALL' || (key === 'SUPPORT' ? canRecover(job) : key === 'UNPAID' ? !job.paid : job.state === key);
   const tabs = [['ALL', 'Toutes'], ['SUPPORT', 'À vérifier'], ['UNPAID', 'Non payées'], ['PROCESSING', 'En cours'], ['COMPLETED', 'Terminées']];
-  const visible = jobs.filter(job => matches(job, filter) && [job.id, job.operation, job.prompt].some(value => String(value || '').toLowerCase().includes(search.trim().toLowerCase())));
+  const visible = jobs.filter(job => (!jobId || String(job.id)===jobId) && matches(job, filter) && [job.id, job.operation, job.prompt].some(value => String(value || '').toLowerCase().includes(search.trim().toLowerCase())));
   const tabsCounts = tabs.map(([value, label]) => ({ value, label, count: loaded ? jobs.filter(job => matches(job, value)).length : undefined }));
   return <AdminOpsShell page="image-edits" title="Retouches IA payantes" description="Suivez les paiements et les traitements des 100 dernières demandes du marché autorisé." actions={<AdminOpsRefresh onClick={refresh} loading={loading}/>}>
     <AdminOpsMetrics items={tabsCounts.filter(({value}) => ['ALL', 'SUPPORT', 'UNPAID', 'COMPLETED'].includes(value)).map(({ value,label,count }) => ({ label, value: count, detail: 'Dans les demandes récentes', active: filter === value, onClick: () => {setFilter(value); setConfirm('');}, tone: value === 'SUPPORT' ? 'amber' : undefined }))}/>
     {loaded && jobs.some(canRecover) && <AdminOpsPriority title="Des retouches payées nécessitent une vérification" description="Une reprise peut générer de nouveaux frais OpenAI. Vérifiez d’abord le paiement et le traitement." action="Voir à vérifier" onClick={() => setFilter('SUPPORT')}/>}
     <AdminOpsPanel title="Demandes récentes" description={loaded ? `${visible.length} demande(s) affichée(s) sur ${jobs.length} reçue(s)` : undefined}>
+      {jobId&&<button className="min-h-11 text-sm font-semibold text-orange-700" onClick={()=>setParams(prev=>{const next=new URLSearchParams(prev);next.delete('jobId');return next},{replace:true})}>Retour à la file</button>}
       <AdminOpsTabs items={tabsCounts} value={filter} onChange={key => {setFilter(key); setConfirm('');}} label="Filtrer les retouches"/>
       <input className="mt-3 w-full rounded-xl border border-neutral-300 bg-white px-3 py-3 text-sm dark:border-neutral-700 dark:bg-neutral-900" aria-label="Rechercher une retouche" placeholder="Référence, opération ou demande" value={search} onChange={e => setSearch(e.target.value)}/>
       {error && <p role="alert" className="my-3 rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">{error}</p>}

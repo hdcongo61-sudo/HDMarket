@@ -44,18 +44,19 @@ export default function AdminBoostManagement() {
   const [seasonalItems, setSeasonalItems] = useState([]);
   const { user } = useContext(AuthContext);
   const requestStatus = ['PENDING','APPROVED','ACTIVE','EXPIRED','REJECTED'].includes(params.get('status')) ? params.get('status') : '';
+  const requestId=/^[a-f0-9]{24}$/i.test(params.get('requestId')||'')?params.get('requestId'):'';
   const requestPage = Math.max(1, Math.floor(Number(params.get('page')) || 1));
   const setRequestParams = (status, page = 1) => setParams(prev => {
     const next = new URLSearchParams(prev);
     if (status) next.set('status', status); else next.delete('status');
-    next.set('page', String(page));
+    next.set('page', String(page));next.delete('requestId');
     return next;
   }, { replace: true });
   const requestQuery = useQuery({
-    queryKey: ['admin','paid-boost-requests',user?._id || user?.id,user?.role,requestStatus,requestPage],
+    queryKey: ['admin','paid-boost-requests',user?._id || user?.id,user?.role,requestStatus,requestPage,requestId],
     enabled: activeTab === 'requests',
     queryFn: async ({ signal }) => (await api.get('/admin/boost-requests', {
-      signal, params: { status: requestStatus || undefined, page: requestPage, limit: 30 }
+      signal,skipCache:true,params:requestId?{requestId,page:1,limit:30}:{status:requestStatus||undefined,page:requestPage,limit:30}
     })).data,
     staleTime: 30_000,
     meta: { silentGlobalError: true }
@@ -438,6 +439,7 @@ export default function AdminBoostManagement() {
               <h2 className="text-base font-bold text-gray-900">Demandes de boost</h2>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="flex flex-wrap items-center gap-2 text-sm font-semibold text-gray-700">Statut
+                  {requestId&&<button className="min-h-11 text-sm font-semibold text-orange-700" onClick={()=>setRequestParams(requestStatus)}>Retour à la file</button>}
                   <select aria-label="Statut des demandes" value={requestStatus} onChange={event => setRequestParams(event.target.value)} className="min-h-[44px] rounded-lg border border-gray-200 bg-white px-3 text-sm">
                     <option value="">Toutes</option><option value="PENDING">En attente</option><option value="APPROVED">Approuvées</option><option value="ACTIVE">Actives</option><option value="EXPIRED">Expirées</option><option value="REJECTED">Rejetées</option>
                   </select>

@@ -1,7 +1,7 @@
 import MobileCommerce from '../components/admin/MobileCommerce';
 import { useQueryClient } from '@tanstack/react-query';
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { formatPriceWithStoredSettings } from "../utils/priceFormatter";
 import {
   LineChart,
@@ -28,6 +28,7 @@ import FloatingGlassButton from '../components/ui/FloatingGlassButton';
 import BaseModal, { ModalBody, ModalHeader } from '../components/modals/BaseModal';
 import { ArrowPathIcon, ArrowTrendingUpIcon, ArrowUpRightIcon, BuildingStorefrontIcon, ChartBarIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, ChevronRightIcon, ClipboardDocumentListIcon, ClockIcon, ComputerDesktopIcon, CubeIcon, CurrencyDollarIcon, DevicePhoneMobileIcon, DeviceTabletIcon, DocumentTextIcon, ExclamationCircleIcon, GiftIcon, MapPinIcon, PaperAirplaneIcon, PaperClipIcon, PhoneIcon, QuestionMarkCircleIcon, ShieldCheckIcon, ShoppingBagIcon, ShoppingCartIcon, SparklesIcon, Square3Stack3DIcon, StarIcon, TrophyIcon, TruckIcon, UsersIcon, WifiIcon, WrenchIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import useAdminCounts from '../hooks/useAdminCounts';
+import {ADMIN_QUEUE_TYPES,taskCenterQueueLink} from '../utils/adminWorkQueue';
 import { useAppSettings } from '../context/AppSettingsContext';
 import { useCountry } from '../context/CountryContext';
 import { formatMoneyTotals, formatRecordedMoney } from '../utils/moneyTotals';
@@ -413,10 +414,13 @@ export default function AdminDashboard() {
   const [verifyingShopId, setVerifyingShopId] = useState('');
   const [updatingUserId, setUpdatingUserId] = useState('');
   const [editingUser, setEditingUser] = useState(null);
+  const [workParams,setWorkParams]=useSearchParams();
+  const requestedComplaintId=/^[a-f0-9]{24}$/i.test(workParams.get('complaintId')||'') ? workParams.get('complaintId') : '';
+  const requestedAdminTab=workParams.get('tab');
   const [complaints, setComplaints] = useState([]);
   const [complaintsLoading, setComplaintsLoading] = useState(false);
   const [complaintsError, setComplaintsError] = useState('');
-  const [complaintsFilter, setComplaintsFilter] = useState('pending');
+  const [complaintsFilter, setComplaintsFilter] = useState(requestedComplaintId?'':'pending');
   const [complaintActionMessage, setComplaintActionMessage] = useState('');
   const [complaintActionError, setComplaintActionError] = useState('');
   const [complaintActioningId, setComplaintActioningId] = useState('');
@@ -427,7 +431,7 @@ export default function AdminDashboard() {
     if (typeof window === 'undefined') return true;
     return window.innerWidth < 1024;
   });
-  const [activeAdminTab, setActiveAdminTab] = useState('overview');
+  const [activeAdminTab, setActiveAdminTab] = useState(requestedAdminTab==='complaints'||requestedComplaintId?'complaints':'overview');
   const externalLinkProps = useDesktopExternalLink();
   const [remindersOpen, setRemindersOpen] = useState(false);
   const [reminderOrders, setReminderOrders] = useState([]);
@@ -459,7 +463,8 @@ export default function AdminDashboard() {
   const { showToast } = useToast();
 
   const { user: authUser } = useContext(AuthContext);
-  const { counts: adminTaskCounts } = useAdminCounts(Boolean(authUser));
+  const adminQueue=useAdminCounts(Boolean(authUser));
+  const adminTaskCounts=adminQueue.counts;
   const normalizedRole = String(authUser?.role || '').toLowerCase();
   const isAdmin = normalizedRole === 'admin';
   const isManager = normalizedRole === 'manager';
@@ -514,6 +519,16 @@ export default function AdminDashboard() {
     if (canManageUsers) tabs.push({ key: 'users', label: t('admin.dashboard.users', 'Utilisateurs') });
     return tabs;
   }, [canAccessBackOffice, canViewStats, canManageUsers, canManagePayments, canManageComplaints, t]);
+  useEffect(()=>{
+    if(canManageComplaints&&(requestedAdminTab==='complaints'||requestedComplaintId)){
+      setActiveAdminTab('complaints');if(requestedComplaintId)setComplaintsFilter('');
+    }
+  },[requestedAdminTab,requestedComplaintId,canManageComplaints]);
+  const changeAdminTab=key=>{
+    setActiveAdminTab(key);
+    if(requestedAdminTab||requestedComplaintId)setWorkParams(previous=>{const next=new URLSearchParams(previous);next.delete('tab');next.delete('complaintId');return next;},{replace:true});
+  };
+  const clearComplaintFocus=()=>setWorkParams(previous=>{const next=new URLSearchParams(previous);next.delete('complaintId');next.set('tab','complaints');return next;},{replace:true});
   const adminTabMeta = useMemo(
     () => ({
       overview: { icon: ChartBarIcon, helper: 'Vue globale' },
@@ -900,8 +915,10 @@ export default function AdminDashboard() {
     setComplaintsError('');
     try {
       const params = {};
-      if (complaintsFilter) params.status = complaintsFilter;
-      const { data } = await api.get('/admin/complaints', { params });
+      const countryId=String(country?.id||country?._id||'');
+      if(countryId)params.countryId=countryId;
+      if (complaintsFilter&&!requestedComplaintId) params.status = complaintsFilter;
+      const { data } = await api.get('/admin/complaints', { params, skipCache:true });
       const normalized = Array.isArray(data)
         ? data.map((item) => ({
             ...item,
@@ -911,7 +928,7 @@ export default function AdminDashboard() {
             }))
           }))
         : [];
-      setComplaints(normalized);
+      setComplaints(requestedComplaintId?normalized.filter(item=>String(item._id)===requestedComplaintId):normalized);
     } catch (e) {
       setComplaintsError(
         e.response?.data?.message || e.message || 'Erreur lors du chargement des réclamations.'
@@ -919,7 +936,7 @@ export default function AdminDashboard() {
     } finally {
       setComplaintsLoading(false);
     }
-  }, [canManageComplaints, complaintsFilter, normalizeUrl]);
+  }, [canManageComplaints, complaintsFilter, normalizeUrl,requestedComplaintId,country?.id,country?._id]);
 
   const sendBroadcast = useCallback(async () => {
     const msg = broadcastMessage.trim();
@@ -1524,7 +1541,7 @@ export default function AdminDashboard() {
     {
       key: 'payments',
       label: t('admin.dashboard.paymentsPending', 'Paiements en attente'),
-      value: formatNumber(stats?.payments?.waiting),
+      value: adminTaskCounts.waitingPayments==null?'—':formatNumber(adminTaskCounts.waitingPayments),
       helper: `${formatNumber(stats?.payments?.verified)} ${t('admin.dashboard.verified', 'vérifiés')}`,
       icon: CurrencyDollarIcon,
       tone: 'green'
@@ -1532,7 +1549,7 @@ export default function AdminDashboard() {
     {
       key: 'complaints',
       label: t('admin.dashboard.complaints', 'Réclamations'),
-      value: formatNumber(pendingComplaintsCount),
+      value: adminTaskCounts.queueCounts.complaints==null?'—':formatNumber(adminTaskCounts.queueCounts.complaints),
       helper: complaintsLoading ? t('common.loading', 'Chargement...') : `${formatNumber(complaints.length)} ${t('admin.dashboard.total', 'total')}`,
       icon: ExclamationCircleIcon,
       tone: 'orange'
@@ -1540,59 +1557,11 @@ export default function AdminDashboard() {
   ];
 
   // ── Workbench (style Taobao/Qianniu) : file d'attente "À traiter" + accès rapide ──
-  const pendingTasksByType = adminTaskCounts?.pendingTasksByType || {};
-  const pendingQueueTiles = [
-    {
-      key: 'payments',
-      label: t('admin.dashboard.paymentsVerify', 'Paiements à vérifier'),
-      count: Number(stats?.payments?.waiting || 0),
-      to: '/admin/payment-verification',
-      icon: CurrencyDollarIcon,
-      show: canManagePayments
-    },
-    {
-      key: 'productValidation',
-      label: t('admin.dashboard.productsValidate', 'Produits à valider'),
-      count: Number(pendingTasksByType.productValidation || 0),
-      to: '/admin/payment-verification',
-      icon: CubeIcon,
-      show: canManagePayments
-    },
-    {
-      key: 'boostApproval',
-      label: t('admin.dashboard.boostsApprove', 'Boosts à approuver'),
-      count: Number(pendingTasksByType.boostApproval || 0),
-      to: '/admin/product-boosts',
-      icon: SparklesIcon,
-      show: isAdmin || isFounder
-    },
-    {
-      key: 'disputes',
-      label: t('admin.dashboard.disputes', 'Litiges & réclamations'),
-      count: Math.max(Number(pendingTasksByType.disputes || 0), Number(pendingComplaintsCount || 0)),
-      to: '/admin/complaints',
-      icon: ExclamationCircleIcon,
-      show: canManageComplaints
-    },
-    {
-      key: 'deliveryOps',
-      label: t('admin.dashboard.deliveries', 'Livraisons à traiter'),
-      count: Number(pendingTasksByType.deliveryOps || 0),
-      to: '/admin/delivery-requests',
-      icon: TruckIcon,
-      show: Number(pendingTasksByType.deliveryOps || 0) > 0
-    },
-    {
-      key: 'feedback',
-      label: t('admin.dashboard.unreadFeedback', 'Avis non lus'),
-      count: Number(adminTaskCounts?.unreadFeedback || 0),
-      to: '/admin/feedback',
-      icon: ChatBubbleLeftRightIcon,
-      show: isAdmin || isFounder
-    }
-  ].filter((tile) => tile.show);
-  const pendingQueueTotal = pendingQueueTiles.reduce((sum, tile) => sum + tile.count, 0);
-
+  const pendingQueueTiles=ADMIN_QUEUE_TYPES
+    .filter(item=>Object.hasOwn(adminTaskCounts.queueCounts,item.key))
+    .map(item=>({...item,count:adminTaskCounts.queueCounts[item.key],to:taskCenterQueueLink(item.key)}))
+    .sort((a,b)=>(b.count??-1)-(a.count??-1));
+  const pendingQueueTotal=adminTaskCounts.pendingTasks;
   const { overdueReminderOrders, regularReminderOrders } = useMemo(() => {
     if (!reminderOrders.length) {
       return { overdueReminderOrders: [], regularReminderOrders: [] };
@@ -1731,6 +1700,7 @@ export default function AdminDashboard() {
                   type="button"
                   onClick={() => {
                     if (compact) queryClient.invalidateQueries({ queryKey: ['admin-commerce'] });
+                    void adminQueue.refresh();
                     refreshAll();
                   }}
                   disabled={refreshing}
@@ -1751,21 +1721,18 @@ export default function AdminDashboard() {
               </div>
             </div>
 
-            {!compact && <>
             {/* À traiter : la file d'attente du jour, chiffres d'abord */}
             <div>
               <div className="mb-2 flex items-baseline justify-between">
                 <h2 className="text-[13px] font-black text-[#231f1b] dark:text-white">
                   {t('admin.dashboard.today', 'À traiter aujourd’hui')}
                 </h2>
-                <span className={`text-xs font-bold ${pendingQueueTotal > 0 ? 'text-[#e85d00]' : 'text-emerald-600'}`}>
-                  {pendingQueueTotal > 0
-                    ? `${formatNumber(pendingQueueTotal)} ${t(pendingQueueTotal > 1 ? 'admin.dashboard.pendingActions' : 'admin.dashboard.pendingAction', pendingQueueTotal > 1 ? 'actions en attente' : 'action en attente')}`
-                    : t('admin.dashboard.nothingPending', 'Rien à traiter')}
+                <span className={`text-xs font-bold ${pendingQueueTotal>0?'text-[#e85d00]':pendingQueueTotal===0?'text-emerald-600':'text-neutral-500'}`}>
+                  {pendingQueueTotal==null?(adminQueue.loading?'Synchronisation…':'Compteurs indisponibles'):pendingQueueTotal>0?`${formatNumber(pendingQueueTotal)} action(s) en attente`:'Rien à traiter'}
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-                {pendingQueueTiles.map((tile) => {
+                {(compact?pendingQueueTiles.slice(0,6):pendingQueueTiles).map((tile) => {
                   const hasWork = tile.count > 0;
                   return (
                     <Link
@@ -1776,16 +1743,18 @@ export default function AdminDashboard() {
                         : 'border-[#eee8e0] bg-white dark:border-neutral-800 dark:bg-neutral-900'}`}
                     >
                       <p className={`text-lg font-black leading-none ${hasWork ? 'text-[#c2410c]' : 'text-[#8a8378] dark:text-neutral-500'}`}>
-                        {formatNumber(tile.count)}
+                        {tile.count==null?'—':formatNumber(tile.count)}
                       </p>
-                      <p className="mt-2 truncate text-[11px] font-bold text-[#6b6459] dark:text-neutral-300">{tile.label}</p>
+                      <p className="mt-2 text-[11px] font-bold text-[#6b6459] dark:text-neutral-300">{tile.label}</p>
                     </Link>
                   );
                 })}
               </div>
+              {compact&&pendingQueueTiles.length>6&&<Link to="/admin/task-center" className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-orange-700 dark:text-orange-300">Voir toutes les files</Link>}
+              {adminQueue.error&&<p role="alert" className="mt-2 text-xs text-amber-800 dark:text-amber-300">Les compteurs n’ont pas pu être actualisés.</p>}
             </div>
 
-            <div className="overflow-x-auto rounded-[14px] border border-[#eee8e0]">
+            {!compact && <><div className="overflow-x-auto rounded-[14px] border border-[#eee8e0]">
               <div className="grid min-w-[620px] grid-cols-4 gap-0 [&>*]:rounded-none [&>*]:border-0 [&>*]:border-r [&>*]:shadow-none">
                 {heroQuickKpis.map((kpi) => (
                   <AdminQuickKpiCard
@@ -1810,10 +1779,10 @@ export default function AdminDashboard() {
                 const active = activeAdminTab === tab.key;
                 const tabBadge =
                   tab.key === 'payments'
-                    ? Number(stats?.payments?.waiting || 0)
+                    ? adminTaskCounts.queueCounts.payments
                     : tab.key === 'complaints'
-                      ? Number(pendingComplaintsCount || 0)
-                      : 0;
+                      ? adminTaskCounts.queueCounts.complaints
+                      : tab.key==='orders'?adminTaskCounts.queueCounts.orders:tab.key==='users'?adminTaskCounts.queueCounts.users:undefined;
                 const tabClassName = `inline-flex min-h-11 flex-shrink-0 items-center gap-2 rounded-xl px-3.5 text-sm font-bold transition-all ${
                   active
                     ? 'bg-[#f5f2ee] text-[#231f1b]'
@@ -1838,7 +1807,7 @@ export default function AdminDashboard() {
                   <button
                     key={tab.key}
                     type="button"
-                    onClick={() => setActiveAdminTab(tab.key)}
+                    onClick={() => changeAdminTab(tab.key)}
                     className={tabClassName}
                   >
                     {tabContent}
@@ -1851,7 +1820,7 @@ export default function AdminDashboard() {
 
       {mobileOverview && (compact ? (
         <MobileCommerce countryId={countryId} market={country?.name} preferredCurrency={country?.currency?.code} userId={authUser?._id || authUser?.id}
-          tasks={pendingQueueTiles} stats={stats} online={onlineStats} traffic={realtimeMonitoring?.totals}
+          stats={stats} online={onlineStats} traffic={realtimeMonitoring?.totals}
           minutes={realtimeWindowMinutes} onDetails={() => {
             setFullDashboard(true);
             window.scrollTo(0, 0);
@@ -4061,6 +4030,7 @@ export default function AdminDashboard() {
           <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
             <div>
               <h2 className="text-lg font-semibold text-gray-900 dark:text-slate-100">Réclamations</h2>
+              {requestedComplaintId&&<button type="button" className="min-h-11 text-sm font-semibold text-orange-700 dark:text-orange-300" onClick={clearComplaintFocus}>← Voir toutes les réclamations</button>}
               <p className="text-xs text-gray-500 dark:text-slate-400">
                 Consultez les plaintes déposées par les utilisateurs et attribuez un statut adapté.
               </p>
@@ -4068,6 +4038,7 @@ export default function AdminDashboard() {
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
               <select
                 value={complaintsFilter}
+                disabled={Boolean(requestedComplaintId)}
                 onChange={(e) => setComplaintsFilter(e.target.value)}
                 className="rounded border px-3 py-2 text-sm focus:border-neutral-500 focus:outline-none focus:ring-1 focus:ring-neutral-500"
               >

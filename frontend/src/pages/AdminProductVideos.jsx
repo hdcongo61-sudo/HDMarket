@@ -1,3 +1,4 @@
+import {useSearchParams} from 'react-router-dom';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PlayIcon } from '@heroicons/react/24/outline';
 import api from '../services/api';
@@ -19,8 +20,12 @@ export default function AdminProductVideos() {
   const [items, setItems] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [reports, setReports] = useState(null);
+  const [params,setParams]=useSearchParams();
+  const videoId=/^[a-f0-9]{24}$/i.test(params.get('videoId')||'')?params.get('videoId'):'';
+  const reportId=/^[a-f0-9]{24}$/i.test(params.get('reportId')||'')?params.get('reportId'):'';
   const [filter, setFilter] = useState('pending');
-  const [tab, setTab] = useState('videos');
+  const [tab, setTab] = useState(params.get('tab')==='reports'?'reports':'videos');
+  const clearTarget=()=>setParams(prev=>{const next=new URLSearchParams(prev);next.delete('videoId');next.delete('reportId');return next},{replace:true});
   const [loading, setLoading] = useState(true);
   const [auxLoading, setAuxLoading] = useState(false);
   const [error, setError] = useState('');
@@ -32,7 +37,7 @@ export default function AdminProductVideos() {
     setLoading(true);
     setError('');
     try {
-      const { data } = await api.get('/product-videos/admin', { ...options, params: { status: filter || undefined, limit: 50, page } });
+      const { data } = await api.get('/product-videos/admin', { ...options, params:videoId?{videoId,limit:50,page:1}:{status:filter||undefined,limit:50,page} });
       if (token !== sequence.current) return;
       setItems(data?.items || []);
       setTotal(data?.total ?? null);
@@ -44,23 +49,23 @@ export default function AdminProductVideos() {
     } finally {
       if (token === sequence.current) setLoading(false);
     }
-  }, [filter, page]);
+  }, [filter, page,videoId]);
   useEffect(() => { load(); return () => { sequence.current++; }; }, [load]);
 
   const loadAux = useCallback(async (section) => {
     if (section === 'videos') return;
     setAuxLoading(true);
     try {
-      const { data } = await api.get(section === 'reports' ? '/product-videos/admin/reports' : '/product-videos/admin/analytics', options);
+      const { data } = await api.get(section === 'reports' ? '/product-videos/admin/reports' : '/product-videos/admin/analytics', {...options,params:section==='reports'&&reportId?{reportId}:undefined});
       if (section === 'reports') setReports(data?.items || []);
       else setAnalytics(data || {});
     } catch (err) {
       showToast(err.response?.data?.message || 'Impossible de charger cette section.', { variant: 'error' });
     } finally { setAuxLoading(false); }
-  }, [showToast]);
+  }, [showToast,reportId]);
   useEffect(() => { if (tab === 'reports' && reports === null) loadAux(tab); if (tab === 'analytics' && analytics === null) loadAux(tab); }, [tab, reports, analytics, loadAux]);
 
-  const changeFilter = (value) => { setPage(1); setFilter(value); setTab('videos'); };
+  const changeFilter = (value) => { if(videoId||reportId)clearTarget();setPage(1); setFilter(value); setTab('videos'); };
   const moderate = async (video, action, reason = '') => {
     if (busyId) return false;
     if (action === 'ban_seller' && !(await appConfirm('Suspendre ce vendeur et masquer la vidéo ?'))) return false;
@@ -111,6 +116,7 @@ export default function AdminProductVideos() {
       {label:'Signalements ouverts',value:count(analytics?.reports),onClick:()=>setTab('reports')}
     ]}/>
     {filter==='pending' && total>0 && <AdminOpsPriority title={`${total} vidéo(s) à examiner`} description="Vérifiez le contenu avant de le publier."/>}
+    {(videoId||reportId)&&<button className="min-h-11 text-sm font-semibold text-orange-700" onClick={()=>{clearTarget();setReports(null)}}>Retour à la file</button>}
     <AdminOpsTabs items={[{value:'videos',label:'Vidéos'},{value:'reports',label:'Signalements',count:analytics?.reports},{value:'analytics',label:'Performance'}]} value={tab} onChange={setTab}/>
     {tab==='videos' && <AdminOpsPanel title="File de modération" description={total==null?'Chargement…':`${total} résultat(s)`}>
       <AdminOpsTabs label="Statut vidéo" items={Object.entries(LABELS).map(([value,label])=>({value,label}))} value={filter} onChange={changeFilter}/>

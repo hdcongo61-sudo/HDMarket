@@ -897,6 +897,12 @@ api.interceptors.response.use(
       success: true,
       retried: Number(config.__retryCount || 0)
     });
+    // Canonical queue refresh after successful back-office mutations.
+    const mutationPath=normalizeUrl(config).split('?')[0].replace(/^\/api(?=\/)/,'');
+    if (typeof window !== 'undefined' && MUTATION_METHODS.has(String(config.method||'').toLowerCase()) &&
+      (/^\/admin(?:\/|$)/.test(mutationPath)||/\/admin(?:\/|$)/.test(mutationPath)||/^\/products\/[^/]+\/(?:enable|disable)$/.test(mutationPath))) {
+      window.dispatchEvent(new Event('hdmarket:admin-counts-refresh'));
+    }
     return response;
   },
   async (error) => {

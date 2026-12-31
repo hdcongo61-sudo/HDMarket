@@ -8,6 +8,7 @@ import VerifiedBadge from '../components/VerifiedBadge';
 import BaseModal from '../components/modals/BaseModal';
 import { formatPriceWithStoredSettings } from '../utils/priceFormatter';
 import AuthContext from '../context/AuthContext';
+import CountryContext from '../context/CountryContext';
 import { appConfirm, appPrompt } from '../utils/appDialog';
 import { hasAnyPermission } from '../utils/permissions';
 import { resolveUserProfileImage } from '../utils/userAvatar';
@@ -216,6 +217,11 @@ const conversionFilterOptions = [
 export default function AdminUsers() {
   const { user: authUser } = useContext(AuthContext);
   const [searchParams, setSearchParams] = useSearchParams();
+  const selectedCountry = useContext(CountryContext)?.country;
+  const countryId=String(selectedCountry?._id||selectedCountry?.id||authUser?.selectedCountryId||'');
+  const targetUserId=/^[a-f0-9]{24}$/i.test(searchParams.get('userId')||'')?searchParams.get('userId'):'';
+  const openedTarget=useRef('');
+  const clearTarget=()=>setSearchParams(prev=>{const next=new URLSearchParams(prev);next.delete('userId');return next},{replace:true});
   const queryClient = useQueryClient();
   const [actionError, setActionError] = useState('');
   const [actionSuccess, setActionSuccess] = useState('');
@@ -261,7 +267,7 @@ export default function AdminUsers() {
   const canLockAccounts = !isScopedCountryAdmin && hasAnyPermission(authUser, ['lock_accounts']);
   const canViewLogs = hasAnyPermission(authUser, ['view_logs']);
   const directoryScope = JSON.stringify([
-    authUser?.id || authUser?._id || '', authUser?.role, authUser?.permissionMode,
+    authUser?.id || authUser?._id || '', authUser?.role, authUser?.permissionMode,countryId,
     (Array.isArray(authUser?.adminCountryIds) ? authUser.adminCountryIds : []).map(String).sort(), (Array.isArray(authUser?.permissions) ? authUser.permissions : []).slice().sort()
   ]);
 
@@ -347,9 +353,11 @@ export default function AdminUsers() {
   }, [searchParams]);
 
   const directoryQuery=useQuery({
-    queryKey:['admin','users-directory',directoryScope,page,searchTerm,accountTypeFilter,statusFilter,roleFilter,restrictionFilter,conversionFilter,reviewFilter,recentFilter],
+    queryKey:['admin','users-directory',directoryScope,targetUserId,page,searchTerm,accountTypeFilter,statusFilter,roleFilter,restrictionFilter,conversionFilter,reviewFilter,recentFilter],
     queryFn:async({signal})=>{
-      const {data}=await api.get('/admin/users',{signal,params:{paginated:true,page,limit:USERS_PER_PAGE,search:searchTerm||undefined,accountType:accountTypeFilter,status:statusFilter,role:roleFilter,restriction:restrictionFilter,conversion:conversionFilter,review:reviewFilter,recent:recentFilter}});
+      const params=targetUserId ? {paginated:true,page:1,limit:USERS_PER_PAGE,userId:targetUserId,status:'all'} : {paginated:true,page,limit:USERS_PER_PAGE,search:searchTerm||undefined,accountType:accountTypeFilter,status:statusFilter,role:roleFilter,restriction:restrictionFilter,conversion:conversionFilter,review:reviewFilter,recent:recentFilter};
+      if(countryId)params.countryId=countryId;
+      const {data}=await api.get('/admin/users',{signal,skipCache:true,params});
       if(!Array.isArray(data?.items)||!data?.pagination||!data?.summary)throw new Error('Le répertoire paginé est indisponible. Actualisez la page.');
       return data;
     },
@@ -383,6 +391,9 @@ export default function AdminUsers() {
     conversionRequestSequence.current++;
     return ()=>{conversionRequestSequence.current++;};
   },[directoryScope]);
+  useEffect(()=>{openedTarget.current='';setDetailUser(null)},[targetUserId,directoryScope]);
+  useEffect(()=>{if(targetUserId&&openedTarget.current!==targetUserId&&users.some(user=>user.id===targetUserId)){openedTarget.current=targetUserId;setDetailUser(targetUserId);}},[targetUserId,users,directoryScope]);
+  const closeUserDetail=()=>{setDetailUser(null);if(targetUserId)clearTarget()};
   useEffect(()=>{
     if(!actionSuccess)return;
     const timer=setTimeout(()=>setActionSuccess(''),5000);
@@ -1637,6 +1648,7 @@ export default function AdminUsers() {
         </section>
       )}
 
+      {targetUserId&&<button onClick={clearTarget} className="min-h-11 text-left text-sm font-semibold text-orange-700">Retour à la file des utilisateurs</button>}
       <section className={surface}>
         <nav aria-label="Catégories de comptes" className="flex flex-wrap border-b border-neutral-200 px-2 dark:border-neutral-700 sm:px-4">
           {[['all','Tous'], ['person','Particuliers'], ['shop','Boutiques'], ['attention','À examiner']].map(([value, label]) => (
@@ -1744,13 +1756,13 @@ export default function AdminUsers() {
       </section>
 
       {displayedDetail && (
-        <BaseModal isOpen onClose={() => setDetailUser(null)} size="lg" ariaLabel={`Détails de ${displayName(displayedDetail)}`} panelClassName="max-h-[90dvh] p-0">
+        <BaseModal isOpen onClose={closeUserDetail} size="lg" ariaLabel={`Détails de ${displayName(displayedDetail)}`} panelClassName="max-h-[90dvh] p-0">
           <div className="flex shrink-0 items-center justify-between gap-2 border-b border-neutral-200 p-4 dark:border-neutral-700">
             <div className="min-w-0">
               <h2 className="break-words text-lg font-bold">{displayName(displayedDetail)}</h2>
               <p className="text-xs text-neutral-500">Fiche du compte · {formatRoleLabel(displayedDetail.role)}</p>{getUserConversionRequest(displayedDetail.id) && !canOpenConversion && <p className="mt-1 text-xs text-amber-700">Demande boutique en attente · consultation limitée.</p>}
             </div>
-            <button type="button" aria-label="Fermer la fiche utilisateur" className="grid h-11 w-11 touch-target shrink-0 place-items-center text-neutral-500" onClick={() => setDetailUser(null)}><XMarkIcon className="h-5 w-5" /></button>
+            <button type="button" aria-label="Fermer la fiche utilisateur" className="grid h-11 w-11 touch-target shrink-0 place-items-center text-neutral-500" onClick={closeUserDetail}><XMarkIcon className="h-5 w-5" /></button>
           </div>
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
             {actionError && <p role="alert" className="text-sm text-red-700">{actionError}</p>}

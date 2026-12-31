@@ -96,7 +96,7 @@ function Performance({ data, market, preferredCurrency }) {
   </>;
 }
 
-export default function MobileCommerce({ countryId, market, preferredCurrency, userId, tasks, online, traffic, minutes, stats, onDetails }) {
+export default function MobileCommerce({ countryId, market, preferredCurrency, userId, online, traffic, minutes, stats, onDetails }) {
   const report = useQuery({
     queryKey: ['admin-commerce', userId, countryId],
     queryFn: async ({ signal }) => (await api.get('/admin/commerce-overview', {
@@ -110,15 +110,6 @@ export default function MobileCommerce({ countryId, market, preferredCurrency, u
     </div>}
     {report.isPending && <div role="status" className={panel}>Chargement des ventes…</div>}
     {!report.isError && report.data && <Performance preferredCurrency={preferredCurrency} key={countryId} data={report.data} market={market} />}
-    <section className={panel}>
-      <h2 className="font-black">À traiter</h2>
-      {[...tasks].sort((a, b) => b.count - a.count).map(({ key, label, count, to, icon: Icon }) =>
-        <Link key={key} to={to} className="flex min-h-12 items-center gap-3 border-b border-stone-100 text-sm last:border-0 dark:border-neutral-800">
-          <Icon className="h-5 w-5 shrink-0 text-orange-600" />{label}
-          <strong className={'ml-auto rounded-lg px-2 py-1 ' + (count ? 'bg-orange-100 text-orange-900' : '')}>{number(count)}</strong>
-          <span aria-hidden="true">›</span>
-        </Link>)}
-    </section>
     <section className={panel}>
       <h2 className="font-black">Activité de l’application</h2>
       <div className="mt-3 grid grid-cols-2 gap-3">

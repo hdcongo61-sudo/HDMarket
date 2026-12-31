@@ -384,6 +384,7 @@ export const resolveNotificationLink = (alert, user = null) => {
   const deepLink = normalizeNotificationLink(
     alert?.actionLink || alert?.deepLink || alert?.metadata?.deepLink || ''
   );
+  if ((type==='staff_event'||type==='seller_payout_update')&&deepLink) return deepLink;
   if (type.startsWith('sponsorship_')) {
     return '/sponsorships';
   }

@@ -402,6 +402,7 @@ export function useNotificationStore({ enabled, scope, token, countryId, country
       source.onmessage = event => {
         try { if (JSON.parse(event.data)?.type === 'connected') return; } catch {}
         scheduleRefresh();
+        window.dispatchEvent(new Event('hdmarket:admin-counts-refresh'));
       };
       // Native EventSource retries automatically when the connection drops.
     };
@@ -410,9 +411,10 @@ export function useNotificationStore({ enabled, scope, token, countryId, country
       closeSse();
       scheduleRefresh(false);
     });
-    socket.on('notification', () => scheduleRefresh());
+    socket.on('notification', () => { scheduleRefresh(); window.dispatchEvent(new Event('hdmarket:admin-counts-refresh')); });
     socket.on('notifications:refresh', payload => {
       scheduleRefresh();
+      window.dispatchEvent(new Event('hdmarket:admin-counts-refresh'));
       if (shouldRefreshOrdersFromNotification(payload?.event)) window.dispatchEvent(new Event('hdmarket:orders-refresh'));
     });
     socket.on('connect_error', startSse);

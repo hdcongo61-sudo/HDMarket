@@ -1,10 +1,11 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { formatPriceWithStoredSettings } from '../utils/priceFormatter';
 import { ArrowLeftIcon, ArrowPathIcon, ArrowTrendingUpIcon, CalendarIcon, ChartBarIcon, CheckCircleIcon, ChevronRightIcon, ClockIcon, Cog6ToothIcon, CubeIcon, CurrencyDollarIcon, EnvelopeIcon, ExclamationCircleIcon, EyeIcon, FunnelIcon, MagnifyingGlassIcon, PhoneIcon, PhotoIcon, ShieldCheckIcon, SparklesIcon, TagIcon, UserIcon, UserMinusIcon, UserPlusIcon, UsersIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import api from '../services/api';
 import useCategories from '../hooks/useCategories';
 import AuthContext from '../context/AuthContext';
+import CountryContext from '../context/CountryContext';
 import BaseModal, { ModalBody, ModalFooter, ModalHeader } from '../components/modals/BaseModal';
 
 import { AdminOpsShell, AdminOpsMetrics, AdminOpsPriority, AdminOpsTabs, AdminOpsPanel, AdminOpsRefresh, AdminOpsButton } from '../components/admin/AdminOperationsSurface';
@@ -160,6 +161,18 @@ export default function AdminProducts() {
     }))
   ), [categoryGroups]);
   const { user } = useContext(AuthContext);
+  const country = useContext(CountryContext)?.country;
+  const countryId = String(country?._id || country?.id || user?.selectedCountryId || '');
+  const [searchParams,setSearchParams] = useSearchParams();
+  const targetProductId = /^[a-f0-9]{24}$/i.test(searchParams.get('productId') || '') ? searchParams.get('productId') : '';
+  const requestedStatus = searchParams.get('status') || '';
+  const openedTarget = useRef('');
+  const clearTarget = useCallback((status) => setSearchParams(prev => {
+    const next = new URLSearchParams(prev);
+    next.delete('productId');
+    if (typeof status === 'string') {if(status)next.set('status',status);else next.delete('status');}
+    return next;
+  },{replace:true}),[setSearchParams]);
   const isAdminUser = user?.role === 'admin' || user?.role === 'founder';
   const canManageProducts =
     user?.role === 'admin' ||
@@ -176,7 +189,8 @@ export default function AdminProducts() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalProducts, setTotalProducts] = useState(0);
-  const [statusFilter, setStatusFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState(STATUS_LABELS[requestedStatus] ? requestedStatus : '');
+  useEffect(()=>{setStatusFilter(STATUS_LABELS[requestedStatus] ? requestedStatus : '');setPage(1);},[requestedStatus]);
   const [categoryFilter, setCategoryFilter] = useState('');
   const [certifiedFilter, setCertifiedFilter] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
@@ -199,6 +213,7 @@ export default function AdminProducts() {
   const [managerMessage, setManagerMessage] = useState('');
   const [managerBusyId, setManagerBusyId] = useState('');
 
+  useEffect(()=>{openedTarget.current='';setSelectedProduct(null);setProducts([]);},[targetProductId,countryId,user?._id,user?.id]);
   const fetchProducts = useCallback(async () => {
     const sequence = ++requestSequence.current;
     setLoading(true);
@@ -213,9 +228,16 @@ export default function AdminProducts() {
       if (categoryFilter) params.category = categoryFilter;
       if (certifiedFilter) params.certified = certifiedFilter;
       if (searchTerm) params.search = searchTerm.trim();
-      const { data } = await api.get('/admin/products', { params });
+      if(countryId)params.countryId=countryId;
+      if(targetProductId){for(const key of ['status','category','certified','search'])delete params[key];params.productId=targetProductId;params.page=1;}
+      const { data } = await api.get('/admin/products', { params, skipCache:true });
       if (sequence !== requestSequence.current) return;
-      setProducts(Array.isArray(data?.items) ? data.items : []);
+      const items=Array.isArray(data?.items) ? data.items : [];
+      setProducts(items);
+      if(targetProductId && openedTarget.current!==targetProductId){
+        const target=items.find(item=>String(item._id)===targetProductId);
+        if(target){openedTarget.current=targetProductId;setSelectedProduct(target);}
+      }
       setTotalPages(data?.pagination?.pages || 1);
       setTotalProducts(data?.pagination?.total || 0);
       setStats(data?.stats || null);
@@ -226,7 +248,7 @@ export default function AdminProducts() {
     } finally {
       if (sequence === requestSequence.current) setLoading(false);
     }
-  }, [page, statusFilter, categoryFilter, certifiedFilter, searchTerm, sortBy]);
+  }, [page, statusFilter, categoryFilter, certifiedFilter, searchTerm, sortBy, targetProductId, countryId, user?._id, user?.id]);
 
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -262,8 +284,10 @@ export default function AdminProducts() {
     loadHistory(identifier);
   }, [loadHistory, selectedProduct]);
 
-  const resetFilters = () => {
-    setStatusFilter('');
+  const resetFilters = (status='') => {
+    const nextStatus=typeof status==='string'?status:'';
+    if(targetProductId||requestedStatus||nextStatus)clearTarget(nextStatus);
+    setStatusFilter(nextStatus);
     setCategoryFilter('');
     setCertifiedFilter('');
     setSearchTerm('');
@@ -275,7 +299,8 @@ export default function AdminProducts() {
     setSelectedProduct(null);
     setDetailMessage('');
     setDetailError('');
-  }, []);
+    if(targetProductId)clearTarget();
+  }, [targetProductId,clearTarget]);
 
   const handleCertificationToggle = async () => {
     if (!selectedProduct || detailBusy || !canManageProducts) return;
@@ -493,15 +518,16 @@ export default function AdminProducts() {
     <AdminOpsShell page="products" title="Gestion des produits" description="Consultez les annonces, leur statut et leur certification." actions={<><AdminOpsRefresh loading={loading} onClick={fetchProducts}/><Link to="/admin/product-boosts" className="admin-ops-button">Boosts</Link><Link to="/admin" className="admin-ops-button">Tableau de bord</Link></>}>
         <AdminOpsMetrics items={[
           {label:'Catalogue',value:stats?.totalProducts,detail:'Toutes les annonces',onClick:()=>{resetFilters();setSection('products');}},
-          {label:'En attente',value:stats?.statusCounts?.pending,tone:'amber',onClick:()=>{resetFilters();setStatusFilter('pending');setSection('products');}},
+          {label:'En attente',value:stats?.statusCounts?.pending,tone:'amber',onClick:()=>{resetFilters('pending');setSection('products');}},
           {label:'Certifiés',value:stats?.certifiedCount,onClick:()=>{resetFilters();setCertifiedFilter('true');setSection('products');}},
-          {label:'Désactivés',value:stats?.statusCounts?.disabled,onClick:()=>{resetFilters();setStatusFilter('disabled');setSection('products');}}
+          {label:'Désactivés',value:stats?.statusCounts?.disabled,onClick:()=>{resetFilters('disabled');setSection('products');}}
         ]}/>
-        {stats?.statusCounts?.pending > 0 && <AdminOpsPriority title={`${stats.statusCounts.pending} annonces en attente`} description="Vérifiez les annonces avant leur publication." action="Voir les annonces" onClick={()=>{resetFilters();setStatusFilter('pending');setSection('products');}}/>}
+        {stats?.statusCounts?.pending > 0 && <AdminOpsPriority title={`${stats.statusCounts.pending} annonces en attente`} description="Vérifiez les annonces avant leur publication." action="Voir les annonces" onClick={()=>{resetFilters('pending');setSection('products');}}/>}
         <AdminOpsTabs items={[{value:'products',label:'Annonces'},{value:'categories',label:'Catégories'},...(isAdminUser?[{value:'managers',label:'Accès gestion'}]:[])]} value={section} onChange={setSection}/>
         {section === 'products' && <>
-        <AdminOpsPanel title="Annonces" description={`${totalProducts} résultat(s) pour les filtres actuels`} actions={<AdminOpsButton onClick={resetFilters}>Réinitialiser</AdminOpsButton>}>
-            <AdminOpsTabs label="Statut" value={statusFilter} onChange={value=>{setStatusFilter(value);setPage(1);}} items={[
+        <AdminOpsPanel title="Annonces" description={targetProductId?'Annonce liée · statut actuel':`${totalProducts} résultat(s) pour les filtres actuels`} actions={<AdminOpsButton onClick={resetFilters}>Réinitialiser</AdminOpsButton>}>
+            {targetProductId&&<button className="min-h-11 text-sm font-semibold text-orange-700" onClick={()=>clearTarget()}>Retour à la file</button>}
+            <AdminOpsTabs label="Statut" value={statusFilter} onChange={value=>{setStatusFilter(value);setPage(1);clearTarget(value);}} items={[
               {value:'',label:'Tous',count:stats?.totalProducts},
               ...Object.entries(STATUS_LABELS).map(([value,label])=>({value,label,count:stats?.statusCounts?.[value]}))
             ]}/>

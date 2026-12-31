@@ -58,14 +58,15 @@ const PLATFORM_DELIVERY_TYPES = new Set([
   'delivery_request_delivered'
 ]);
 const VALIDATION_TYPES = new Set(['validation_required']);
-const ADMIN_TYPES = new Set(['admin_broadcast']);
+const ADMIN_TYPES = new Set(['admin_broadcast','staff_event']);
 const SYSTEM_TYPES = new Set([
   'account_restriction',
   'account_restriction_lifted',
   'payment_pending',
   'payment_proof_submitted',
   'payment_validated',
-  'installment_overdue_warning'
+  'installment_overdue_warning',
+  'seller_payout_update'
 ]);
 
 const getRelativeTime = (value, t, language = 'fr') => {
@@ -163,7 +164,7 @@ const notificationMeta = (alert, t) => {
   }
   if (VALIDATION_TYPES.has(type)) return { title: explicitTitle || t('notifications.validationRequired', 'Action requise'), icon: <ShieldExclamationIcon className="h-4 w-4" />, tone: 'risk' };
   if (type === 'payment_pending' || type === 'payment_proof_submitted' || type === 'payment_validated') return { title: explicitTitle || t('notifications.paymentPending', 'Paiement en attente'), icon: <CreditCardIcon className="h-4 w-4" />, tone: 'payment' };
-  if (type === 'admin_broadcast') return { title: explicitTitle || t('notifications.adminMessage', 'Message admin'), icon: <ShieldExclamationIcon className="h-4 w-4" />, tone: 'admin' };
+  if (type === 'admin_broadcast' || type === 'staff_event') return { title: explicitTitle || t('notifications.adminMessage', 'Message admin'), icon: <ShieldExclamationIcon className="h-4 w-4" />, tone: 'admin' };
   if (type === 'product_boosted' || /boost/i.test(String(alert?.message || ''))) {
     return { title: explicitTitle || t('notifications.boost', 'Boost'), icon: <SparklesIcon className="h-4 w-4" />, tone: 'boost' };
   }

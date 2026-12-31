@@ -168,6 +168,8 @@ function PaymentVerificationWorkspace({ initialPanel }) {
   const canManageVerifiers = user?.role === 'admin' || user?.role === 'founder';
 
   const requestedPanel = searchParams.get('panel') || initialPanel;
+  const targetPaymentId = /^[a-f0-9]{24}$/i.test(searchParams.get('paymentId')||'') ? searchParams.get('paymentId') : '';
+  const openedTarget=useRef('');
   const [activePanel, setActivePanel] = useState(
     requestedPanel === 'verifiers' && canManageVerifiers ? 'verifiers' : 'payments'
   );
@@ -225,7 +227,7 @@ function PaymentVerificationWorkspace({ initialPanel }) {
 
   const changePaymentStatus = (status) => {
     setPaymentStatus(status);
-    syncUrl({ status: status === 'waiting' ? '' : status });
+    syncUrl({ status: status === 'waiting' ? '' : status, paymentId:'' });
   };
 
   useEffect(() => {
@@ -235,9 +237,9 @@ function PaymentVerificationWorkspace({ initialPanel }) {
 
   const paymentRequest = useRef(0);
   const paymentAbort = useRef(null);
-  const paymentKey = JSON.stringify([countryId,paymentStatus,debouncedSearchQuery,operatorFilter,methodFilter,periodFilter,sortOrder]);
+  const paymentKey = JSON.stringify([countryId,paymentStatus,debouncedSearchQuery,operatorFilter,methodFilter,periodFilter,sortOrder,targetPaymentId]);
   const currentPaymentList = loadedKey === paymentKey && debouncedSearchQuery === searchQuery.trim();
-  useEffect(()=>{setPaymentPage(1);setOpenPayment('')},[paymentKey,searchQuery]);
+  useEffect(()=>{setPaymentPage(1);setOpenPayment('');openedTarget.current=''},[paymentKey,searchQuery]);
   useEffect(()=>()=>{paymentAbort.current?.abort();paymentRequest.current++},[]);
 
   const loadPayments = useCallback(async ({ silent = false } = {}) => {
@@ -256,6 +258,7 @@ function PaymentVerificationWorkspace({ initialPanel }) {
       if (startDate) params.set('startDate', startDate);
       params.set('sort', sortOrder === 'oldest' ? 'oldest' : 'newest');
 
+      if(targetPaymentId){for(const key of ['status','search','operator','paymentMethod','startDate'])params.delete(key);params.set('paymentId',targetPaymentId);}
       const { data } = await api.get(`/payments/admin?${params.toString()}`, {
         signal:controller.signal, skipCache: true,
         headers: countryId ? { 'x-country-id': countryId } : {}
@@ -263,6 +266,7 @@ function PaymentVerificationWorkspace({ initialPanel }) {
       if (request === paymentRequest.current && mounted.current) {
         if (!Array.isArray(data)) throw new Error('Réponse paiement indisponible.');
         setPayments(sortPaymentsByRecency(data, sortOrder));setLoadedKey(paymentKey);
+        if(targetPaymentId&&openedTarget.current!==targetPaymentId&&data.some(item=>String(item._id)===targetPaymentId)){openedTarget.current=targetPaymentId;setOpenPayment(targetPaymentId);}
       }
     } catch (error) {
       if (request !== paymentRequest.current || controller.signal.aborted || !mounted.current) return;
@@ -272,11 +276,11 @@ function PaymentVerificationWorkspace({ initialPanel }) {
     } finally {
       if (request === paymentRequest.current && mounted.current) setLoadingPayments(false);
     }
-  }, [countryId, debouncedSearchQuery, methodFilter, operatorFilter, paymentStatus, periodFilter, sortOrder, paymentKey]);
+  }, [countryId, debouncedSearchQuery, methodFilter, operatorFilter, paymentStatus, periodFilter, sortOrder, paymentKey,targetPaymentId]);
 
   const changeFilter = (key, value, setter, defaultValue = 'all') => {
     setter(value);
-    syncUrl({ [key]: value === defaultValue ? '' : value });
+    syncUrl({ [key]: value === defaultValue ? '' : value,paymentId:'' });
   };
 
   const resetPaymentFilters = () => {
@@ -284,7 +288,7 @@ function PaymentVerificationWorkspace({ initialPanel }) {
     setMethodFilter('all');
     setPeriodFilter('all');
     setSortOrder('newest');
-    syncUrl({ operator: '', method: '', period: '', sort: '' });
+    syncUrl({ operator: '', method: '', period: '', sort: '',paymentId:'' });
   };
 
   const loadVerifiers = useCallback(async () => {
@@ -342,10 +346,10 @@ function PaymentVerificationWorkspace({ initialPanel }) {
   const visiblePage = Math.min(paymentPage,pageCount);
   const pagePayments = visiblePayments.slice((visiblePage-1)*PAGE_SIZE,visiblePage*PAGE_SIZE);
   const paymentMetrics = [
-    {label:'Paiements filtrés',value:currentPaymentList&&!paymentsError?payments.length:'—',detail:paymentStatusLabels[paymentStatus]||'File affichée'},
+    {label:'Paiements filtrés',value:currentPaymentList&&!paymentsError?payments.length:'—',detail:targetPaymentId?'Justificatif lié':paymentStatusLabels[paymentStatus]||'File affichée'},
     {label:'Montant filtré',value:currentPaymentList&&!paymentsError?formatMoneyTotals(displayedPaymentAmount):'—',detail:'Devises enregistrées'},
     {label:'Vérificateurs',value:canManageVerifiers&&verifiersLoaded&&!verifiersError?verifiers.length:'—',detail:canManageVerifiers?'Accès autorisés':'Accès admin'},
-    {label:'Mode de traitement',value:paymentStatus==='waiting'?'Manuel':'Historique',detail:paymentStatus==='waiting'?'Décision requise':'Consultation'}
+    {label:'Mode de traitement',value:(targetPaymentId?payments.some(payment=>payment.status==='waiting'):paymentStatus==='waiting')?'Manuel':'Historique',detail:(targetPaymentId?payments.some(payment=>payment.status==='waiting'):paymentStatus==='waiting')?'Décision requise':'Consultation'}
   ];
   const handlePaymentAction = async (paymentId,paymentKind,action) => {
     if(paymentLock.current||!currentPaymentList||paymentsError||loadingPayments||!payments.some(item=>item._id===paymentId&&item.status==='waiting'))return;
@@ -416,7 +420,7 @@ function PaymentVerificationWorkspace({ initialPanel }) {
         {canOpenPawaPayCenter&&<Link to="/admin/pawapay" className="admin-ops-button"><CreditCardIcon className="h-4 w-4"/> Centre PawaPay</Link>}
         <Link to="/admin/seller-payouts" className="admin-ops-button">Versements</Link></>}>
         {activePanel==='payments'&&<AdminOpsMetrics items={paymentMetrics}/>}
-        {currentPaymentList&&!paymentsError&&paymentStatus==='waiting'&&activePanel==='payments'&&payments.length>0&&<AdminOpsPriority title={`${payments.length} paiement(s) à vérifier`} description="Examinez les références et les montants avant votre décision." action="Voir les paiements" onClick={()=>document.getElementById('admin-payment-rows')?.scrollIntoView({behavior:'smooth',block:'start'})}/>}
+        {currentPaymentList&&!paymentsError&&!targetPaymentId&&paymentStatus==='waiting'&&activePanel==='payments'&&payments.length>0&&<AdminOpsPriority title={`${payments.length} paiement(s) à vérifier`} description="Examinez les références et les montants avant votre décision." action="Voir les paiements" onClick={()=>document.getElementById('admin-payment-rows')?.scrollIntoView({behavior:'smooth',block:'start'})}/>}
         {paymentsError && activePanel === 'payments' ? (
           <div className="flex items-start gap-2 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300" role="alert">
             <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" />
@@ -441,7 +445,8 @@ function PaymentVerificationWorkspace({ initialPanel }) {
                 </div>
                 <button type="button" className="admin-ops-button" aria-expanded={filtersOpen} onClick={()=>setFiltersOpen(v=>!v)}>Filtres</button>
               </div>
-              <AdminOpsTabs items={PAYMENT_STATUS_OPTIONS.map(o=>({...o,count:o.value===paymentStatus&&currentPaymentList&&!paymentsError?payments.length:null}))} value={paymentStatus} onChange={changePaymentStatus} label="Statut des paiements"/>
+              {targetPaymentId&&<button className="min-h-11 text-sm font-semibold text-orange-700" onClick={()=>syncUrl({paymentId:''})}>Retour à la file</button>}
+              <AdminOpsTabs items={PAYMENT_STATUS_OPTIONS.map(o=>({...o,count:!targetPaymentId&&o.value===paymentStatus&&currentPaymentList&&!paymentsError?payments.length:null}))} value={paymentStatus} onChange={changePaymentStatus} label="Statut des paiements"/>
               {filtersOpen&&<div className="mt-3 grid grid-cols-2 gap-2 border-t border-neutral-100 pt-3 sm:grid-cols-4 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto] dark:border-neutral-800">
                 <label className="grid gap-1 text-[10px] font-bold uppercase tracking-wide text-neutral-400">
                   Opérateur

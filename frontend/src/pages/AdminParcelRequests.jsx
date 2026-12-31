@@ -2,7 +2,7 @@ import { AdminOpsShell, AdminOpsMetrics, AdminOpsPriority, AdminOpsTabs, AdminOp
 import '../components/admin/adminLogistics.css';
 import { LoadingRows } from '../components/RoutePageSkeleton';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link,useSearchParams } from 'react-router-dom';
 import { ArrowLeftIcon, ArrowPathIcon, BanknotesIcon, CheckCircleIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, CubeIcon, MagnifyingGlassIcon, NoSymbolIcon, PhoneIcon, PhotoIcon, ShieldCheckIcon, TruckIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import api, { getApiErrorMessage } from '../services/api';
 import { useToast } from '../context/ToastContext';
@@ -53,8 +53,8 @@ function StatCard({ icon: Icon, label, value, tone }) {
   );
 }
 
-function ParcelRequestCard({ item, deliveryGuys, onChange, showToast }) {
-  const [expanded, setExpanded] = useState(false);
+function ParcelRequestCard({ item, deliveryGuys, onChange, showToast, initiallyExpanded }) {
+  const [expanded, setExpanded] = useState(Boolean(initiallyExpanded));
   const [selectedGuy, setSelectedGuy] = useState('');
   const [assigning, setAssigning] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -251,7 +251,9 @@ export default function AdminParcelRequests() {
   const [stats, setStats] = useState(null);
   const [items, setItems] = useState([]);
   const [deliveryGuys, setDeliveryGuys] = useState([]);
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [params,setParams]=useSearchParams();
+  const targetId=/^[a-f0-9]{24}$/i.test(params.get('requestId')||'')?params.get('requestId'):'';
+  const [statusFilter, setStatusFilter] = useState(STATUS_FILTERS.some(item=>item.value===params.get('status'))?params.get('status'):'all');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -264,10 +266,11 @@ export default function AdminParcelRequests() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
+  const clearTarget=()=>setParams(prev=>{const next=new URLSearchParams(prev);next.delete('requestId');return next},{replace:true});
   const load = () => {
     setLoading(true);
     setError('');
-    api.get('/parcels/admin/list', { params: { status: statusFilter, search, page } })
+    api.get('/parcels/admin/list', { skipCache:true,params:targetId?{requestId:targetId,status:'all',page:1}:{ status: statusFilter, search, page } })
       .then(requestsRes => {
         setItems(Array.isArray(requestsRes.data?.items) ? requestsRes.data.items : []);
         setTotalPages(Math.max(1, Number(requestsRes.data?.totalPages || 1)));
@@ -283,7 +286,7 @@ export default function AdminParcelRequests() {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter, search, page]);
+  }, [statusFilter, search, page,targetId]);
 
   useEffect(() => {
     setPage(1);
@@ -321,7 +324,8 @@ export default function AdminParcelRequests() {
               className="w-full rounded-lg border border-neutral-200 bg-neutral-50 py-1.5 pl-8 pr-3 text-sm outline-none focus:border-neutral-400"
             />
           </div>
-          <AdminOpsTabs label="Statut des courses" items={STATUS_FILTERS} value={statusFilter} onChange={setStatusFilter}/>
+          {targetId&&<button className="min-h-11 text-sm font-semibold text-orange-700" onClick={clearTarget}>Retour à la file</button>}
+        <AdminOpsTabs label="Statut des courses" items={STATUS_FILTERS} value={statusFilter} onChange={setStatusFilter}/>
       </section>
       {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-red-700">{error}</p>}
       <div className="space-y-3">
@@ -337,6 +341,7 @@ export default function AdminParcelRequests() {
             <ParcelRequestCard
               key={item._id}
               item={item}
+              initiallyExpanded={targetId===String(item._id)}
               deliveryGuys={activeGuys}
               onChange={handleItemChange}
               showToast={showToast}

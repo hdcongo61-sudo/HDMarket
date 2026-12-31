@@ -26,7 +26,7 @@ const formatDate = (value) =>
 
 export default function AdminGlobalNotifications() {
   const { cities } = useAppSettings();
-  const [searchParams] = useSearchParams();
+  const [searchParams,setSearchParams] = useSearchParams();
   const highlightedId = searchParams.get('requestId') || '';
 
   const [view, setView] = useState('requests');
@@ -52,7 +52,7 @@ export default function AdminGlobalNotifications() {
     setError('');
     try {
       const { data } = await api.get('/global-notifications/admin/requests', {
-        params: { status: statusFilter || undefined, limit: 50 }
+        skipCache:true,params:highlightedId?{requestId:highlightedId,limit:50}:{status:statusFilter||undefined,limit:50}
       });
       setItems(Array.isArray(data?.items) ? data.items : []);
     } catch (requestError) {
@@ -60,7 +60,7 @@ export default function AdminGlobalNotifications() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter]);
+  }, [statusFilter,highlightedId]);
 
   const loadPricing = useCallback(async () => {
     setPricingError('');
@@ -129,6 +129,7 @@ export default function AdminGlobalNotifications() {
   return (
     <AdminOpsShell page="sponsored-notifications" className="marketing-workspace" title="Notifications globales sponsorisées" description="Vérifiez le contenu des demandes payées avant diffusion."
       actions={<AdminOpsRefresh loading={loading} onClick={view === 'requests' ? loadRequests : loadPricing} />}>
+        {highlightedId&&<button className="min-h-11 text-sm font-semibold text-orange-700" onClick={()=>setSearchParams(prev=>{const next=new URLSearchParams(prev);next.delete('requestId');return next},{replace:true})}>Retour à la file</button>}
         <AdminOpsTabs items={[{value:'requests',label:'Demandes payées'},{value:'pricing',label:'Tarification'}]} value={view} onChange={setView} />
         <p className="flex items-start gap-2 rounded-2xl border border-blue-100 bg-blue-50 p-3.5 text-sm text-blue-800">
           <InformationCircleIcon className="mt-0.5 h-4 w-4 shrink-0" />

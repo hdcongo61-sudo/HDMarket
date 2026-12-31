@@ -4,9 +4,11 @@ import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import FounderToolsReminder from './FounderToolsReminder';
 import AuthContext from '../context/AuthContext';
 import { useAppSettings } from '../context/AppSettingsContext';
-import { AdjustmentsHorizontalIcon, Bars3Icon, ChatBubbleLeftRightIcon, CheckCircleIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClipboardDocumentListIcon, CubeIcon, CurrencyDollarIcon, DocumentTextIcon, ExclamationCircleIcon, FilmIcon, FlagIcon, FolderIcon, GlobeAltIcon, HomeIcon, KeyIcon, MegaphoneIcon, PaperAirplaneIcon, ShareIcon, ShoppingBagIcon, SparklesIcon, Square3Stack3DIcon, TagIcon, TicketIcon, TrophyIcon, TruckIcon, UserMinusIcon, UsersIcon, ViewColumnsIcon, WalletIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { AdjustmentsHorizontalIcon, BellIcon, Bars3Icon, ChatBubbleLeftRightIcon, CheckCircleIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClipboardDocumentListIcon, CubeIcon, CurrencyDollarIcon, DocumentTextIcon, ExclamationCircleIcon, FilmIcon, FlagIcon, FolderIcon, GlobeAltIcon, HomeIcon, KeyIcon, MegaphoneIcon, PaperAirplaneIcon, ShareIcon, ShoppingBagIcon, SparklesIcon, Square3Stack3DIcon, TagIcon, TicketIcon, TrophyIcon, TruckIcon, UserMinusIcon, UsersIcon, ViewColumnsIcon, WalletIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { hasAnyPermission } from '../utils/permissions';
 import useAdminCounts from '../hooks/useAdminCounts';
+import useUserNotifications from '../hooks/useUserNotifications';
+import {queueBadge} from '../utils/adminWorkQueue';
 
 const ADMIN_UI_STATE_KEY = 'hdmarket:admin-ui-state';
 const ADMIN_GROUP_ORDER = ['overview', 'commerce', 'operations', 'system', 'founder'];
@@ -85,10 +87,10 @@ const buildNavItems = (t, platformDeliveryEnabled, counters = {}, productVideosE
   },
   {
     to: '/admin/task-center',
-    label: t('nav.taskCenter', 'Centre de tâches'),
+    label: 'Centre de commande',
     icon: ExclamationCircleIcon,
     group: 'overview',
-    badge: Number(counters?.pendingTasks || 0),
+    badge: counters?.pendingTasks,
     show: (u) => u?.role === 'admin' || u?.role === 'manager' || u?.role === 'founder'
   },
   { to: '/admin/orders', label: t('nav.orders', 'Commandes'), icon: ClipboardDocumentListIcon, group: 'commerce', show: (u) => u?.role === 'admin' || u?.role === 'manager' || u?.role === 'founder' || hasAnyPermission(u, ['manage_orders']) },
@@ -153,7 +155,7 @@ const buildNavItems = (t, platformDeliveryEnabled, counters = {}, productVideosE
     }, group: 'operations' },
   {
     to: '/admin/complaints',
-    label: t('nav.complaints', 'Réclamations'),
+    label: 'Litiges',
     icon: ExclamationCircleIcon,
     group: 'operations',
     show: (u) =>
@@ -163,8 +165,10 @@ const buildNavItems = (t, platformDeliveryEnabled, counters = {}, productVideosE
       u?.canManageComplaints ||
       hasAnyPermission(u, ['manage_complaints'])
   },
+  {to:'/admin/dashboard?tab=complaints',label:'Réclamations',icon:ExclamationCircleIcon,group:'operations',show:u=>['admin','founder','manager'].includes(u?.role)&&hasAnyPermission(u,['manage_complaints'])},
   { to: '/admin/chat-templates', label: t('nav.chatTemplates', 'Modèles de chat'), icon: ChatBubbleLeftRightIcon, group: 'operations', show: (u) => u?.role === 'admin' || u?.role === 'founder' || u?.canManageChatTemplates || hasAnyPermission(u, ['manage_chat_templates']) },
   { to: '/admin/promo-codes', label: t('nav.promoCodes', 'Codes promo'), icon: TicketIcon, group: 'commerce', show: (u) => u?.role === 'admin' || u?.role === 'founder' || hasAnyPermission(u, ['manage_settings']) },
+  {to:'/admin/pawapay?queue=failed',label:'Finalisations PawaPay',icon:WalletIcon,group:'commerce',show:u=>['admin','founder'].includes(u?.role)},
   { to: '/admin/seller-payouts', label: 'Versements vendeurs', icon: WalletIcon, group: 'commerce', show: (u) => u?.role === 'admin' || u?.role === 'founder' || u?.canVerifyPayments || hasAnyPermission(u, ['verify_payments']) },
   { to: '/admin/settings', label: t('nav.appSettings', 'Paramètres'), icon: AdjustmentsHorizontalIcon, group: 'system', show: (u) => u?.role === 'admin' || u?.role === 'founder' || hasAnyPermission(u, ['manage_settings']) },
   { to: '/admin/system-settings', label: 'Paramètres pays', icon: AdjustmentsHorizontalIcon, group: 'system', show: (u) => u?.role === 'admin' || u?.role === 'founder' },
@@ -181,6 +185,7 @@ const buildNavItems = (t, platformDeliveryEnabled, counters = {}, productVideosE
       u?.canManageBoosts ||
       hasAnyPermission(u, ['manage_boosts'])
   },
+  {to:'/admin/boost-management?tab=requests&status=PENDING',label:'Demandes de boost',icon:SparklesIcon,group:'commerce',show:u=>['admin','founder'].includes(u?.role)||u?.canManageBoosts||hasAnyPermission(u,['manage_boosts'])},
   {
     to: '/admin/global-notifications',
     label: t('nav.globalNotifications', 'Notifications globales'),
@@ -214,15 +219,26 @@ const buildNavItems = (t, platformDeliveryEnabled, counters = {}, productVideosE
   { to: '/admin/reports', label: t('nav.reports', 'Rapports'), icon: DocumentTextIcon, group: 'system', show: (u) => u?.role === 'admin' || u?.role === 'founder' || hasAnyPermission(u, ['view_logs']) },
   { to: '/admin/founder-tools', label: 'Mes outils & rappels', icon: ClipboardDocumentListIcon, group: 'founder', show: (u) => u?.role === 'founder' },
   { to: '/admin/founder-intelligence', label: t('nav.founderIntelligence', 'Founder Intelligence'), icon: TrophyIcon, group: 'founder', show: (u) => u?.role === 'founder' },
-  { to: '/admin/founder-notifications-intelligence', label: t('nav.founderNotificationsIntelligence', 'Notif Intelligence'), icon: TrophyIcon, group: 'founder', badge: Number(counters?.pendingTasks || 0), show: (u) => u?.role === 'founder' },
+  { to: '/admin/founder-notifications-intelligence', label: t('nav.founderNotificationsIntelligence', 'Notif Intelligence'), icon: TrophyIcon, group: 'founder', show: (u) => u?.role === 'founder' },
   { to: '/admin/founder-account-control', label: t('nav.founderAccountControl', 'Suppression définitive'), icon: UserMinusIcon, group: 'founder', show: (u) => u?.role === 'founder' },
   { to: '/admin/founder-admin-permissions', label: t('nav.founderAdminPermissions', 'Permissions admins'), icon: KeyIcon, group: 'founder', show: (u) => u?.role === 'founder' }
 ];
 
+const NAV_QUEUES={
+  '/admin/products':['products'],'/admin/payment-verification':['payments'],'/admin/users':['users'],
+  '/admin/boost-management?tab=requests&status=PENDING':['boosts'],'/admin/delivery-requests':['deliveryRequests'],'/admin/delivery-guys':['deliveryGuys'],
+  '/admin/parcel-requests':['parcelRequests'],'/admin/buy-for-me':['buyForMe'],'/admin/complaints':['disputes'],'/admin/dashboard?tab=complaints':['complaints'],'/admin/pawapay?queue=failed':['pawapay'],
+  '/admin/orders':['orders','refunds'],'/admin/global-notifications':['globalNotifications'],'/admin/seller-payouts':['sellerPayouts'],
+  '/admin/videos':['videos'],'/admin/quotations':['quotations'],'/admin/image-edits':['imageEdits']
+};
+const badgeText=count=>count>99?'99+':count;
 export default function AdminLayout() {
   const { user } = useContext(AuthContext);
   const { t, getRuntimeValue, isFeatureEnabled } = useAppSettings();
   const { counts: adminCounts } = useAdminCounts(Boolean(user));
+  const {counts:notifications,hasData:hasNotificationData}=useUserNotifications();
+  const unreadNotifications=hasNotificationData?notifications.unreadCount:null;
+  const pendingTotal=adminCounts.pendingTasks;
   // useNavigation() requires React Router's data-router APIs (createBrowserRouter),
   // which this app doesn't use (plain <BrowserRouter>) — it throws on every mount.
   // Approximate the same "navigating" pulse from plain location changes instead.
@@ -236,6 +252,7 @@ export default function AdminLayout() {
   const storageKey = useMemo(() => buildAdminUiStateStorageKey(user), [user]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  useEffect(()=>setMobileMenuOpen(false),[location.pathname]);
   const [collapsedSections, setCollapsedSections] = useState({ ...DEFAULT_COLLAPSED_SECTIONS });
   const isManager = user?.role === 'manager';
   const isFounder = user?.role === 'founder';
@@ -261,7 +278,7 @@ export default function AdminLayout() {
       if (item.to === '/admin/chat-templates') return { ...item, label: 'Messages & avis' };
       return item;
     });
-  const visibleItems = mergedNavItems.filter((item) => item.show(user));
+  const visibleItems = mergedNavItems.filter((item) => item.show(user)).map(item=>NAV_QUEUES[item.to]?{...item,badge:queueBadge(adminCounts.queueCounts,...NAV_QUEUES[item.to])}:item);
   const filteredItems = visibleItems;
   const groupedItems = useMemo(() => {
     const buckets = {
@@ -313,7 +330,7 @@ export default function AdminLayout() {
       sidebarCollapsed: Boolean(sidebarCollapsed),
       collapsedSections: parseCollapsedSections(collapsedSections)
     };
-    window.localStorage.setItem(storageKey, JSON.stringify(payload));
+    try { window.localStorage.setItem(storageKey, JSON.stringify(payload)); } catch {}
   }, [storageKey, sidebarCollapsed, collapsedSections]);
 
   const toggleSectionCollapsed = (groupKey) => {
@@ -331,6 +348,8 @@ export default function AdminLayout() {
         to={item.to}
         end={item.end ?? false}
         onClick={onSelect || undefined}
+        title={item.label}
+        aria-label={`${item.label}${item.badge===null?' · compteur indisponible':item.badge>0?` · ${item.badge} à traiter`:''}`}
         className={({ isActive }) =>
           `group relative flex min-h-[44px] items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-semibold transition-all duration-200 ${
             isActive
@@ -340,16 +359,11 @@ export default function AdminLayout() {
         }
       >
         <Icon className="shrink-0 h-[18px] w-[18px]" />
-        {!collapsed ? <span className="truncate">{item.label}</span> : null}
-        {Number(item?.badge || 0) > 0 ? (
-          collapsed ? (
-            <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-red-500" />
-          ) : (
-            <span className="ml-auto inline-flex min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1.5 py-0.5 text-[11px] font-semibold text-white">
-              {Number(item.badge) > 99 ? '99+' : Number(item.badge)}
-            </span>
-          )
-        ) : null}
+        {!collapsed ? <span className="min-w-0 flex-1 truncate">{item.label}</span> : null}
+        {item.badge>0||item.badge===null?(
+          collapsed?<span className={`absolute right-1 top-1 rounded-full px-1 text-[9px] font-bold ${item.badge===null?'bg-neutral-200 text-neutral-500':'bg-orange-600 text-white'}`}>{item.badge===null?'—':badgeText(item.badge)}</span>
+          :<span className={`ml-auto inline-flex min-w-[22px] shrink-0 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${item.badge===null?'bg-neutral-200 text-neutral-500 dark:bg-neutral-700':'bg-orange-600 text-white'}`}>{item.badge===null?'—':badgeText(item.badge)}</span>
+        ):null}
       </NavLink>
     );
   };
@@ -393,17 +407,22 @@ className={`h-3.5 w-3.5 transition-transform ${sectionCollapsed ? '-rotate-90' :
         <button
           type="button"
           onClick={() => setMobileMenuOpen((o) => !o)}
-          className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#e2dcd2] bg-white text-[#231f1b] hover:text-[#e85d00] dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200"
-          aria-label={mobileMenuOpen ? t('nav.closeMenu', 'Fermer le menu') : t('nav.openMenu', 'Ouvrir le menu')}
+          className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#e2dcd2] bg-white text-[#231f1b] hover:text-[#e85d00] dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200"
+          aria-expanded={mobileMenuOpen}
+          aria-label={`${mobileMenuOpen?t('nav.closeMenu','Fermer le menu'):t('nav.openMenu','Ouvrir le menu')}${pendingTotal>0?` · ${pendingTotal} à traiter`:''}`}
         >
           {mobileMenuOpen ? <XMarkIcon className="h-[22px] w-[22px]" /> : <Bars3Icon className="h-[22px] w-[22px]" />}
+          {pendingTotal>0&&<span className="absolute -right-1 -top-1 min-w-[19px] rounded-full bg-orange-600 px-1.5 py-0.5 text-[10px] font-bold text-white">{badgeText(pendingTotal)}</span>}
         </button>
-        <span className="text-sm font-black text-[#231f1b] dark:text-white">HDMarket Admin</span>
+        <span className="min-w-0 flex-1 truncate text-center text-sm font-black text-[#231f1b] dark:text-white">HDMarket Admin</span>
+        <Link to="/notifications" aria-label={`Notifications${unreadNotifications>0?` · ${unreadNotifications} non lues`:''}`} className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-neutral-200 bg-white text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200">
+          <BellIcon className="h-5 w-5"/>{unreadNotifications>0&&<span className="absolute -right-1 -top-1 min-w-[19px] rounded-full bg-neutral-900 px-1.5 py-0.5 text-center text-[10px] font-bold text-white">{badgeText(unreadNotifications)}</span>}
+        </Link>
         <Link
           to="/"
           className="flex h-10 items-center gap-1.5 rounded-full bg-[#fff0e4] px-3 text-xs font-black text-[#e85d00] transition active:scale-95"
         >
-          <HomeIcon className="h-4 w-4" /> Marketplace
+          <HomeIcon className="h-4 w-4" /><span className="hidden sm:inline">Marketplace</span><span className="sr-only sm:hidden">Marketplace</span>
         </Link>
       </header>
 
@@ -477,6 +496,12 @@ className={`h-3.5 w-3.5 transition-transform ${sectionCollapsed ? '-rotate-90' :
             >
               <HomeIcon className="h-4 w-4 shrink-0" />
               {!sidebarCollapsed ? t('nav.marketplace', 'Voir la marketplace') : null}
+            </Link>
+          </div>
+          <div className={`px-2.5 pb-2 ${sidebarCollapsed?'flex justify-center':''}`}>
+            <Link to="/notifications" title="Notifications" aria-label={`Notifications${unreadNotifications>0?` · ${unreadNotifications} non lues`:''}`} className={`relative flex min-h-11 items-center gap-2 rounded-xl border border-neutral-200 px-3 text-sm font-semibold text-neutral-700 dark:border-neutral-700 dark:text-neutral-200 ${sidebarCollapsed?'w-11 justify-center px-0':''}`}>
+              <BellIcon className="h-5 w-5 shrink-0"/>{!sidebarCollapsed&&<span className="flex-1">Notifications</span>}
+              {unreadNotifications>0&&<span className={`min-w-[20px] rounded-full bg-neutral-900 px-1.5 py-0.5 text-center text-[11px] font-bold text-white ${sidebarCollapsed?'absolute -right-1 -top-1':''}`}>{badgeText(unreadNotifications)}</span>}
             </Link>
           </div>
           <nav aria-label="Navigation d’administration" className={`flex-1 overflow-y-auto overscroll-contain ${sidebarCollapsed ? 'px-2 py-3 space-y-2' : 'px-2.5 py-3 space-y-4'}`}>

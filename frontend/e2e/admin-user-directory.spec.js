@@ -28,9 +28,9 @@ async function setup(page, { actor=founder, path='/admin/users' } = {}) {
       const pageNum=Number(params.page||1);
       const pending=params.conversion==='pending_conversion'||params.review==='attention';
       const shops=params.accountType==='shop';
-      const items=pending?[seller]:shops?[{...member,accountType:'shop',shopName:'Boutique Démo',shopVerified:true}]:
+      const items=params.userId?[{...member,id:params.userId,name:'Compte ciblé'}]:pending?[seller]:shops?[{...member,accountType:'shop',shopName:'Boutique Démo',shopVerified:true}]:
         pageNum>1?[{...member,id:olderId,name:'Compte plus ancien'}]:[member,seller];
-      const total=pending?4:shops?16:128;
+      const total=params.userId?1:pending?4:shops?16:128;
       return route.fulfill({json:{items,conversionRequests:pending||(!shops&&pageNum===1)?[conversion]:[],summary,pagination:{page:pageNum,limit:15,total,pages:Math.ceil(total/15)}}});
     }
     if(p.endsWith(`/admin/shop-conversion-requests/${requestId}`)){
@@ -45,7 +45,7 @@ async function setup(page, { actor=founder, path='/admin/users' } = {}) {
   });
   await page.goto(path,{waitUntil:'domcontentloaded'});
   await expect(page.getByRole('heading',{name:'Utilisateurs',exact:true})).toBeVisible({timeout:20000});
-  await expect(page.locator('[data-admin-user]')).toHaveCount(2);
+  await expect(page.locator('[data-admin-user]')).toHaveCount(path.includes('userId=')?1:2);
   return {reads,writes};
 }
 for(const width of [320,390,1280]){
@@ -98,4 +98,14 @@ test('scoped country admin reads a directory without account change controls',as
 test('a notification opens the exact conversion even if not on current page',async({page})=>{
   await setup(page,{path:`/admin/users?shopConversionRequestId=${requestId}`});
   await expect(page.getByText('Adresse de démonstration')).toBeVisible();
+});
+
+test('linked user opens the exact account even after reactivation',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  const {reads,writes}=await setup(page,{path:'/admin/users?status=reactivation_pending&userId='+olderId});
+  await expect(page.getByRole('dialog',{name:'Détails de Compte ciblé'})).toBeVisible();
+  expect(reads.find(item=>item.userId===olderId)).toMatchObject({status:'all'});
+  await page.getByRole('button',{name:'Fermer la fiche utilisateur'}).click();
+  await expect(page).not.toHaveURL(/userId=/);
+  expect(writes).toEqual([]);
 });

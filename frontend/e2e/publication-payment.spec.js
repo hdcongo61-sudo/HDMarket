@@ -48,3 +48,18 @@ test('commission top-ups use PawaPay without a manual transaction form', async (
   await expect(page.getByText(/Le nouveau prix sera publié après confirmation/)).toBeVisible();
   await expect(page.getByRole('textbox', { name: /transaction/i })).toHaveCount(0);
 });
+
+test('old staff notification opens an exact payment in its current status instead of the stale waiting filter', async ({page})=>{
+  const paymentId='123456789012345678901234';
+  await page.route('**/api/payments/admin?*',route=>{
+    const url=new URL(route.request().url());
+    expect(url.searchParams.get('paymentId')).toBe(paymentId);
+    expect(url.searchParams.has('status')).toBe(false);
+    return route.fulfill({json:[{_id:paymentId,amountPaid:190,commissionDueAmount:190,transactionNumber:'checked-reference',paymentMethod:'manual',status:'verified',product:{_id:'listing',title:'Commode ciblée',price:190000},user:{name:'Vendeur'}}]});
+  });
+  await page.goto('/e2e/fixtures/publication-payment.html?verify&status=waiting&paymentId='+paymentId,{waitUntil:'domcontentloaded'});
+  const payment=page.getByRole('button',{name:/Commode ciblée.*Validé/});
+  await expect(payment).toHaveAttribute('aria-expanded','true');
+  await expect(page.getByText('checked-reference',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:/^Valider$/})).toHaveCount(0);
+});
