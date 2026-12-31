@@ -25,6 +25,7 @@ test('open payment pages refresh the commission automatically and support zero f
   await expect(page.getByRole('button', { name: /Confirmer et payer avec PawaPay/ })).toContainText('190');
   rate = 0;
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.clock.fastForward(31_000);
   await expect(page.getByTestId('rate')).toHaveText('0');
   await expect(page.getByRole('button', { name: /Confirmer et payer avec PawaPay/ })).toHaveCount(0);
   await expect(page.getByText(/Aucun frais de publication à payer/)).toBeVisible();
@@ -37,7 +38,7 @@ test('verification displays amountPaid consistently even if the legacy amount is
     product: { _id: 'listing', title: 'Commode', price: 190000 }, user: { name: 'Vendeur' }
   }] }));
   await page.goto('/e2e/fixtures/publication-payment.html?verify&status=verified', { waitUntil: 'domcontentloaded' });
-  const paid = page.getByText('Payé', { exact: true }).locator('..');
+  const paid = page.getByRole('button', { name: /Commode.*Validé/ });
   await expect(paid).toContainText('190');
 });
 

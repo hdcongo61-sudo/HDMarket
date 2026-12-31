@@ -152,19 +152,9 @@ export default function UserDashboard() {
       );
       if (!hasContent) { setPendingDraft(null); return; }
 
-      // Mutual exclusion: a product cannot be a brouillon AND an "annonce à
-      // finaliser" at the same time. If a pending listing was created after
-      // this draft was last saved, the draft is the pre-submission snapshot
-      // of that same product (submit cleared it late, the app was killed
-      // mid-flow, …) — discard it instead of showing both reminders for the
-      // same product. Mirrors the backend reminder sweep's stale-draft check.
-      const draftSavedAt = Number(saved?.savedAt) || 0;
-      const latestPendingCreatedAt = items.reduce((latest, product) => {
-        if (product?.status !== 'pending' || String(product.title || '').trim().toLowerCase() !== String(form.title || '').trim().toLowerCase() || !String(form.title || '').trim()) return latest;
-        const created = new Date(product?.createdAt || product?.created_at || 0).getTime();
-        return Number.isFinite(created) ? Math.max(latest, created) : latest;
-      }, 0);
-      if (draftSavedAt && latestPendingCreatedAt > draftSavedAt && !saved?.mediaUnavailable) {
+      // Never confuse a second listing sharing the same title with this draft.
+      const alreadyCreated=saved?.creationRequestId&&items.some(product=>product?.creationRequestId===saved.creationRequestId);
+      if(alreadyCreated){
         try { localStorage.removeItem(draftReminderKey); if(legacyDraftReminderKey !== draftReminderKey) localStorage.removeItem(legacyDraftReminderKey); } catch { /* ignore */ }
         deleteProductDraft(draftReminderKey).catch(()=>{});
         setPendingDraft(null);

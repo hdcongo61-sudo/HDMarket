@@ -10,10 +10,12 @@ import AppSettingsContext from '../../src/context/AppSettingsContext';
 import { ToastProvider } from '../../src/context/ToastContext';
 
 const params = new URLSearchParams(window.location.search);
+const fixtureToken=`fixture-photo-session-${params.get('seller')||'test-seller'}`;
+localStorage.setItem('qm_token',fixtureToken);
 const editing = params.has('edit');
 const embedded = params.has('embedded');
 const existing = {
-  _id: 'test-product', title: 'Commode en bois clair', description: 'Une commode avec trois tiroirs et des poignées en laiton.',
+  _id: 'test-product', title: params.has('newRevision')?'Annonce modifiée ailleurs':'Commode en bois clair', description: 'Une commode avec trois tiroirs et des poignées en laiton.',
   price: 75000, category: 'meubles', condition: 'new', deliveryAvailable: true, pickupAvailable: true,
   images: ['/favicon.svg'], attributes: [{ name: 'Modèle', type: 'select', options: ['Petit modèle'], optionPrices: { 'petit modèle': 45000 }, optionImages: { 'petit modèle': 0 } }]
 };
@@ -32,7 +34,7 @@ const settings = {
   formatPrice: value => `${Number(value).toLocaleString('fr-FR')} FCFA`
 };
 function Harness() {
-  return <BrowserRouter><AuthContext.Provider value={{ user: { _id: params.get('seller') || 'test-seller', id: params.get('seller') || 'test-seller', accountType: 'shop', shopVerified: true, shopName: 'Ma boutique' } }}>
+  return <BrowserRouter><AuthContext.Provider value={{ user: { _id: params.get('seller') || 'test-seller', id: params.get('seller') || 'test-seller', token:fixtureToken, accountType: 'shop', shopVerified: true, shopName: 'Ma boutique' } }}>
     <CountryContext.Provider value={params.has('country') ? {country:{id:params.get('country')}} : null}><AppSettingsContext.Provider value={settings}><ToastProvider>
       <div className={embedded ? 'hd-my-flow' : undefined} style={embedded ? { height: '100dvh', display: 'flex', flexDirection: 'column' } : { padding: '16px 0' }}>
         <div style={embedded ? { flex: 1, minHeight: 0, overflowY: 'auto' } : undefined}>

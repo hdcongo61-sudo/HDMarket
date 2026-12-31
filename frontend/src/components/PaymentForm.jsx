@@ -40,12 +40,12 @@ export default function PaymentForm({ product, onSubmitted }) {
   const listingReferencePrice = useMemo(
     () =>
       isReconciliation
-        ? Number(product?.pendingPrice || 0)
+        ? getHighestProductPrice({ productAttributes: product?.pendingListingAttributes || product?.attributes || [], basePrice: product?.pendingPrice || 0 })
         : getHighestProductPrice({
             productAttributes: product?.attributes || [],
             basePrice: product?.price || 0
           }),
-    [isReconciliation, product?.attributes, product?.pendingPrice, product?.price]
+    [isReconciliation, product?.attributes, product?.pendingListingAttributes, product?.pendingPrice, product?.price]
   );
   const usesHighestOptionPrice =
     !isReconciliation && listingReferencePrice > Number(product?.price || 0);

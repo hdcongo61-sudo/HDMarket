@@ -830,7 +830,8 @@ api.interceptors.request.use(async (config) => {
         // Explicitly scoped, idempotent CTA/open counters may finish during
         // in-app navigation. All other mutations retain the existing abort rule.
         (String(config.method || '').toLowerCase() === 'post' &&
-          /^(?:\/users\/notifications\/[a-f0-9]{24}\/(?:click|onboarding-open)|\/onboarding\/me\/cta)$/i.test(String(config.url || '')))
+          /^(?:\/users\/notifications\/[a-f0-9]{24}\/(?:click|onboarding-open)|\/onboarding\/me\/cta)$/i.test(String(config.url || ''))) ||
+        (String(config.method || '').toLowerCase() === 'post' && /^\/products\/media\/stage\/[a-f0-9]{32}$/.test(String(config.url || '')) && typeof config.matchesAuthSession === 'function')
       )
     });
   }

@@ -68,14 +68,14 @@ export function ProductFormSummary({ form, image, photoCount, requiredFields, fe
   </aside>;
 }
 
-export function ProductFormActions({ activeStep, onStep, onContinue, loading, processing, uploadProgress=0, isEditing, submitLabel, onCancel }) {
+export function ProductFormActions({ activeStep, onStep, onContinue, loading, processing, submitBlocked=false, uploadProgress=0, isEditing, submitLabel, onCancel }) {
   const last = activeStep === PRODUCT_FORM_STEPS.length - 1;
   return <footer className="pf-actions">
     <div className="pf-action-status"><CheckCircleIcon /><span>{last ? 'Une dernière vérification' : `Étape ${activeStep + 1} sur ${PRODUCT_FORM_STEPS.length}`}</span></div>
     <div className="pf-action-buttons">
       {activeStep > 0 ? <button type="button" className="no-ui-btn pf-secondary" disabled={loading || processing} onClick={() => onStep(activeStep - 1)}><ArrowLeftIcon /> Retour</button>
         : onCancel && <button type="button" className="no-ui-btn pf-secondary" disabled={loading || processing} onClick={onCancel}>Fermer</button>}
-      {last ? <button key="publish" type="submit" disabled={loading || processing} aria-busy={loading || processing}
+      {last ? <button key="publish" type="submit" disabled={loading || processing || submitBlocked} aria-busy={loading || processing}
         data-no-click-spinner="true" data-hd-magnetic="" className="no-ui-btn pf-primary hd-progress-button">
         {loading && <span className="hd-progress-track" aria-hidden="true" data-hd-upload-progress=""
           data-indeterminate={uploadProgress <= 0 || uploadProgress >= 100 || undefined}

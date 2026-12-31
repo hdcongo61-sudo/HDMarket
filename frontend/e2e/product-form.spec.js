@@ -5,6 +5,8 @@ test.beforeEach(async ({ page }) => {
   await page.route('https://fonts.gstatic.com/**', route => route.abort());
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname;
+    const staged=path.match(/\/products\/media\/stage\/([a-f0-9]{32})$/);
+    if(staged)return route.request().method()==='GET'?route.fulfill({status:404,json:{message:'Photo à envoyer.'}}):route.fulfill({json:{key:staged[1],state:'ready'}});
     const data = path.endsWith('/categories/tree')
       ? { tree: [{ level: 0, name: 'Maison', slug: 'maison', children: [{ level: 1, slug: 'meubles', name: 'Meubles' }] }] }
       : path.endsWith('/tags') ? { items: [] } : {};
@@ -285,3 +287,66 @@ for (const mobile of [true, false]) {
     expect(saved.attributes[0].optionOutOfStock).toEqual({ 'petit modèle': true });
   });
 }
+
+test('interrupted photo upload resumes only the missing revision and preserves cover and publication ID', async ({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  const receipts=new Set(),attempts=new Map();let firstKey,failedKey,allowRetry=false,publicationBody='';
+  await page.route('**/api/products/media/stage/*',async route=>{
+    const key=new URL(route.request().url()).pathname.split('/').pop();
+    if(route.request().method()==='GET')return route.fulfill(receipts.has(key)?{json:{key,state:'ready'}}:{status:404,json:{message:'Missing'}});
+    attempts.set(key,(attempts.get(key)||0)+1);
+    const isFirst=route.request().postData()?.includes('filename="first.');
+    if(isFirst)firstKey=key;
+    if(!isFirst&&!allowRetry){failedKey=key;return route.fulfill({status:422,json:{message:'Envoi interrompu'}});}
+    receipts.add(key);return route.fulfill({json:{key,state:'ready'}});
+  });
+  await page.route('**/api/products',route=>{publicationBody=route.request().postData()||'';return route.fulfill({json:{_id:'published-after-retry'}});});
+  await page.goto('/e2e/fixtures/product-form.html?embedded&country=country-a',{waitUntil:'domcontentloaded'});
+  await page.getByLabel('Titre de l’annonce').fill('Table test reprise');
+  await page.getByLabel('Description détaillée',{exact:true}).fill('Deux photos conservées après coupure.');
+  await page.getByLabel('Catégorie',{exact:true}).selectOption('meubles');
+  await page.getByLabel('Prix de vente',{exact:true}).fill('50000');
+  await page.getByRole('button',{name:'Continuer',exact:true}).click();
+  const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=600;c.height=600;c.getContext('2d').fillRect(0,0,600,600);return c.toDataURL().split(',')[1]});
+  await page.getByLabel('Ajouter des photos',{exact:true}).setInputFiles([{name:'first.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')},{name:'second.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')}]);
+  await expect(page.getByText('1/2 photo(s) envoyée(s)',{exact:true})).toBeVisible();
+  await expect(page.getByText('Échec · Réessayer',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Modifier la photo 2',exact:true}).click();
+  await page.getByRole('button',{name:'Choisir comme couverture'}).click();
+  await page.getByRole('dialog',{name:'Options de la photo'}).getByRole('button',{name:'Terminer',exact:true}).click();
+  await page.getByRole('navigation').getByRole('button',{name:'Vérification'}).click();
+  await expect(page.getByRole('button',{name:'Publier mon annonce'})).toBeDisabled();
+  await expect(page.getByRole('status').filter({hasText:'Brouillon enregistré'})).toBeVisible();
+  const originalRequestId=await page.evaluate(()=>JSON.parse(localStorage.getItem('hdmarket:draft:new:test-seller:country-a')).creationRequestId);
+  expect(originalRequestId).toBeTruthy();allowRetry=true;
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.getByRole('button',{name:'Reprendre',exact:true}).click();
+  await expect(page.getByText('2/2 photo(s) envoyée(s)',{exact:true})).toBeVisible();
+  expect(attempts.get(firstKey)).toBe(1);expect(attempts.get(failedKey)).toBe(2);
+  await expect(page.getByRole('button',{name:'Publier mon annonce'})).toBeEnabled();
+  await page.getByRole('button',{name:'Publier mon annonce'}).click();
+  await expect.poll(()=>publicationBody).toContain(originalRequestId);
+  await expect.poll(()=>publicationBody).toContain('stagedImageKeys');
+  expect(publicationBody).not.toMatch(/name="images";\s*filename=/);
+  const payload=publicationBody.match(/name="stagedImageKeys"\r?\n\r?\n([^\r\n]+)/);
+  expect(JSON.parse(payload[1])).toEqual([failedKey,firstKey]);await expect.poll(()=>page.evaluate(()=>window.formSaved)).toBe(true);
+});
+
+test('edit draft restores new photos and refuses a stale listing revision',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/e2e/fixtures/product-form.html?embedded&edit',{waitUntil:'domcontentloaded'});
+  await page.getByRole('navigation').getByRole('button',{name:'Photos'}).click();
+  const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=600;c.height=600;c.getContext('2d').fillRect(0,0,600,600);return c.toDataURL().split(',')[1]});
+  await page.getByLabel('Ajouter des photos',{exact:true}).setInputFiles({name:'new-photo.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  await expect(page.getByText('1/1 photo(s) envoyée(s)',{exact:true})).toBeVisible();
+  await expect(page.getByRole('status').filter({hasText:'Brouillon enregistré'})).toBeVisible();
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.getByRole('button',{name:'Reprendre',exact:true}).click();
+  await expect(page.locator('.pf-gallery-tile')).toHaveCount(2);
+  await expect(page.getByText('1/1 photo(s) envoyée(s)',{exact:true})).toBeVisible();
+  await expect(page.getByRole('status').filter({hasText:'Brouillon enregistré'})).toBeVisible();
+  await page.goto('/e2e/fixtures/product-form.html?embedded&edit&newRevision',{waitUntil:'domcontentloaded'});
+  await expect(page.getByText('Brouillon ancien',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Reprendre',exact:true})).toHaveCount(0);
+  await expect(page.getByLabel('Titre de l’annonce')).toHaveValue('Annonce modifiée ailleurs');
+});

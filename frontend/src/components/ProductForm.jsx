@@ -20,6 +20,8 @@ import { isValidSocialVideoUrl } from '../utils/socialVideo';
 import { formatFileSize, optimizeImageFiles, PRODUCT_IMAGE_ACCEPT } from '../utils/mediaOptimizer';
 import { invalidateProductViews } from '../utils/routeViewCache';
 import { createIdempotencyKey } from '../utils/idempotency';
+import { createPhotoKey, withPhotoKey } from '../services/productPhotoUpload';
+import useProductPhotoUploads from '../hooks/useProductPhotoUploads';
 import { applyOrder, isValidPermutation, moveInOrder, reconcileOrderAfterAdd, reconcileOrderAfterRemove } from '../utils/imageOrdering';
 import TagSelector from './tags/TagSelector';
 import { getInstallmentEndDate, getListingFeeChangePreview, getMissingProductFormFields } from '../utils/productFormUx';
@@ -360,8 +362,28 @@ export default function ProductForm(props) {
   const countryContext = useContext(CountryContext);
   const country = countryContext?.country;
   const countryScope = country?.id || country?._id || user?.selectedCountryId || '';
-  const legacyDraftKey = user?._id ? `hdmarket:draft:new:${user._id}` : null;
-  const draftKey = !isEditing && legacyDraftKey && (!countryContext || countryScope) ? (countryScope ? `${legacyDraftKey}:${countryScope}` : legacyDraftKey) : null;
+  const legacyDraftKey = !isEditing && user?._id ? `hdmarket:draft:new:${user._id}` : null;
+  const draftBaseKey = isEditing && user?._id ? `hdmarket:draft:edit:${user._id}:${productId}` : legacyDraftKey;
+  const draftKey = draftBaseKey && (!countryContext || countryScope) ? (countryScope ? `${draftBaseKey}:${countryScope}` : draftBaseKey) : null;
+  // Do not overwrite a listing modified from another device; analytics/view
+  // counters alone do not invalidate the edit draft.
+  const editRevision = isEditing ? JSON.stringify(Object.fromEntries([
+    'title','description','brand','tags','price','priceBeforeDiscount','discount','category','categoryId','subcategoryId',
+    'condition','images','imageDescriptions','attributes','pendingListingAttributes','video','pdf','socialVideoUrl',
+    'physical','onlineExclusive','deliveryAvailable','pickupAvailable','deliveryFee','deliveryFeeEnabled','quotationEnabled',
+    'installmentEnabled','installmentMinAmount','installmentDuration','installmentStartDate','installmentEndDate',
+    'installmentLatePenaltyRate','installmentMaxMissedPayments','installmentRequireGuarantor','wholesaleEnabled','wholesaleTiers',
+    'warrantyEnabled','warrantyPeriodValue','warrantyPeriodUnit','pendingPrice','pendingDiscount','pendingPriceBeforeDiscount',
+    'listingFeeStatus','requiresAdditionalPayment','status'
+  ].map(field=>[field,initialValues?.[field]??null]))) : '';
+  const photoUploadItems=useMemo(()=>[...files,...Object.values(imageReplacements)].filter(item=>item?.file instanceof Blob),[files,imageReplacements]);
+  const [persistedPhotoKeys,setPersistedPhotoKeys]=useState([]);
+  const eligibleUploadItems=useMemo(()=>photoUploadItems.filter(item=>persistedPhotoKeys.includes(item.uploadKey)),[photoUploadItems,persistedPhotoKeys]);
+  const {statuses:photoUploadStatuses,retry:retryPhotoUploads}=useProductPhotoUploads({sellerId:draftKey?user?._id||user?.id:null,countryId:countryScope,sessionToken:user?.token,items:eligibleUploadItems});
+  const editCompletedRef=useRef(false);
+  const readyPhotoCount=photoUploadItems.filter(item=>photoUploadStatuses[item.uploadKey]?.state==='ready').length;
+  const pendingPhotos=photoUploadItems.length-readyPhotoCount;
+  const failedPhotoKeys=photoUploadItems.filter(item=>photoUploadStatuses[item.uploadKey]?.state==='error').map(item=>item.uploadKey);
 
   useEffect(() => {
     draftMountedRef.current = true;
@@ -371,6 +393,7 @@ export default function ProductForm(props) {
   useEffect(() => {
     let active = true;
     setDraftReadyKey(null);
+    setPersistedPhotoKeys([]);
     setDraftOffer(null);
     setDraftSavedAt(null);
     setDraftMediaFailed(false);
@@ -382,33 +405,43 @@ export default function ProductForm(props) {
       let text;
       try {
         text = JSON.parse(localStorage.getItem(draftKey) || 'null');
-        if (!text && legacyDraftKey !== draftKey) text = JSON.parse(localStorage.getItem(legacyDraftKey) || 'null');
+        if (!text && legacyDraftKey && legacyDraftKey !== draftKey) text = JSON.parse(localStorage.getItem(legacyDraftKey) || 'null');
       } catch {}
       // Prefer the latest complete snapshot. If the last write was interrupted,
       // do not combine newer text with stale photo/variant indices.
       if (!saved?.form && text?.form) saved = text;
       else if (saved?.form && Number(text?.savedAt || 0) > Number(saved.savedAt || 0)) saved = {...saved, newerTextPending:true};
       if (!active) return;
+      if(isEditing && saved?.form && (saved.editRevision!==editRevision||!saved.existingImages)) saved={...saved,staleEdit:true};
       if (saved?.form && hasProductDraftContent(saved.form, saved.files || [], saved.videoFile, saved.pdfFile)) setDraftOffer(saved);
       setDraftReadyKey(draftKey);
     };
     load();
     return () => { active = false; };
-  }, [draftKey, legacyDraftKey]);
+  }, [draftKey, legacyDraftKey,isEditing,editRevision]);
 
   const resumeDraft = useCallback(() => {
-    if (!draftOffer?.form) return;
-    const restored = Array.isArray(draftOffer.files) ? draftOffer.files.filter(item => item?.file instanceof Blob).map(item=>({
+    if (!draftOffer?.form || draftOffer.staleEdit) return;
+    const restored = Array.isArray(draftOffer.files) ? draftOffer.files.filter(item => item?.file instanceof Blob).map(item=>withPhotoKey({
       ...item, file: item.file instanceof File ? item.file : new File([item.file], item.name || 'photo.jpg', {type:item.file.type})
     })) : [];
     imagePreviewsRef.current.forEach(preview => { if (preview?.url?.startsWith('blob:')) URL.revokeObjectURL(preview.url); });
     setForm({ ...createEmptyProductForm(), ...draftOffer.form });
     setFiles(restored);
     setImagePreviews(restored.map(item => ({url: URL.createObjectURL(item.file), name:item.file.name})));
-    setDisplayOrder(isValidPermutation(draftOffer.displayOrder,restored.length) ? draftOffer.displayOrder : null);
-    setImageVariantName(draftOffer.imageVariantName || 'Couleur');
-    setImageVariants(restored.length ? (draftOffer.imageVariants || {}) : {});
-    setImageDescriptions(restored.length ? (draftOffer.imageDescriptions || {}) : {});
+    const retainedImages=isEditing?(draftOffer.existingImages||[]):[];
+    if(isEditing){
+      setExistingImages(retainedImages);setRemovedImages(draftOffer.removedImages||[]);
+      setRemoveExistingVideo(Boolean(draftOffer.removeExistingVideo));setRemovePdf(Boolean(draftOffer.removePdf));
+      setImageReplacements(Object.fromEntries(Object.entries(draftOffer.imageReplacements||{}).filter(([,item])=>item?.file instanceof Blob).map(([index,item])=>{
+        const file=item.file instanceof File?item.file:new File([item.file],item.name||'photo.jpg',{type:item.file.type});
+        return[index,withPhotoKey({...item,file,url:URL.createObjectURL(file)})];
+      })));
+    }
+    const photoCount=retainedImages.length+restored.length;
+    setDisplayOrder(isValidPermutation(draftOffer.displayOrder,photoCount)?draftOffer.displayOrder:null);
+    setImageVariantName(draftOffer.imageVariantName||'Couleur');setImageVariants(photoCount?(draftOffer.imageVariants||{}):{});setImageDescriptions(photoCount?(draftOffer.imageDescriptions||{}):{});
+    if(!isEditing)submitIdempotencyKeyRef.current=draftOffer.creationRequestId||createIdempotencyKey('product-create');
     setVideoFile(draftOffer.videoFile instanceof File ? draftOffer.videoFile : null);
     setVideoMuted(Boolean(draftOffer.videoMuted));
     setPdfFile(draftOffer.pdfFile instanceof File ? draftOffer.pdfFile : null);
@@ -419,7 +452,7 @@ export default function ProductForm(props) {
     setDraftSavedAt(Number(draftOffer.savedAt || 0) || null);
     setDraftMediaFailed(Boolean(draftOffer.mediaUnavailable));
     setDraftOffer(null);
-  }, [draftOffer]);
+  }, [draftOffer,isEditing]);
 
   const clearDraftLocal = useCallback(() => {
     if (!draftKey) return;
@@ -427,50 +460,52 @@ export default function ProductForm(props) {
     draftPendingRef.current = null;
     try {
       localStorage.removeItem(draftKey);
-      if (legacyDraftKey !== draftKey) localStorage.removeItem(legacyDraftKey);
+      if (legacyDraftKey && legacyDraftKey !== draftKey) localStorage.removeItem(legacyDraftKey);
     } catch {}
     deleteProductDraft(draftKey).catch(()=>{});
-    setDraftOffer(null);
-    setDraftSavedAt(null);
-    setDraftMediaFailed(false);
-    setDraftSaving(false);
-  }, [draftKey, legacyDraftKey]);
+    setDraftOffer(null);setPersistedPhotoKeys([]);setDraftSavedAt(null);setDraftMediaFailed(false);setDraftSaving(false);submitIdempotencyKeyRef.current='';
+  },[draftKey,legacyDraftKey]);
 
   const persistDraft = useCallback((pending) => {
-    if (!pending || pending.generation !== draftGenerationRef.current) return;
+    if (!pending || pending.generation !== draftGenerationRef.current) return Promise.resolve(false);
     if (draftPendingRef.current === pending) draftPendingRef.current = null;
     const {key, snapshot, generation} = pending;
     const sequence = ++draftWriteSequence.current;
     // A small text snapshot is a fallback for denied/quota-limited IDB.
     // Never preserve photo-index bindings without the corresponding files.
     const { form: savedForm, savedAt, activeStep: savedStep } = snapshot;
-    const mediaUnavailable = Boolean(snapshot.files.length || snapshot.videoFile || snapshot.pdfFile);
-    const textForm = mediaUnavailable ? {...savedForm, attributes:(savedForm.attributes || []).map(a=>({...a, optionImages:undefined}))} : savedForm;
-    try { localStorage.setItem(key, JSON.stringify({form:textForm, savedAt, activeStep:savedStep, mediaUnavailable})); } catch {}
-    writeProductDraft(key,snapshot).then(() => {
-      if (generation !== draftGenerationRef.current || sequence !== draftWriteSequence.current) return;
-      if (draftMountedRef.current) { setDraftSavedAt(savedAt); setDraftMediaFailed(false); setDraftSaving(false); }
-    }).catch(() => {
-      if (generation !== draftGenerationRef.current || sequence !== draftWriteSequence.current) return;
-      if(draftMountedRef.current) { setDraftSavedAt(null); setDraftMediaFailed(true); setDraftSaving(false); }
+    const mediaUnavailable=Boolean(snapshot.files.length||Object.keys(snapshot.imageReplacements||{}).length||snapshot.videoFile||snapshot.pdfFile);
+    const textForm=mediaUnavailable?{...savedForm,attributes:(savedForm.attributes||[]).map(a=>({...a,optionImages:undefined}))}:savedForm;
+    let textSaved=false;
+    try{localStorage.setItem(key,JSON.stringify({form:textForm,savedAt,activeStep:savedStep,mediaUnavailable,creationRequestId:snapshot.creationRequestId,editRevision:snapshot.editRevision}));textSaved=true;}catch{}
+    const keys=[...snapshot.files,...Object.values(snapshot.imageReplacements||{})].map(item=>item.uploadKey).filter(Boolean);
+    return writeProductDraft(key,snapshot).then(()=>{
+      if(generation===draftGenerationRef.current&&sequence===draftWriteSequence.current&&draftMountedRef.current){setPersistedPhotoKeys(keys);setDraftSavedAt(savedAt);setDraftMediaFailed(false);setDraftSaving(false);}
+      return true;
+    }).catch(()=>{
+      if(generation===draftGenerationRef.current&&sequence===draftWriteSequence.current&&draftMountedRef.current){setPersistedPhotoKeys(keys);setDraftSavedAt(null);setDraftMediaFailed(true);setDraftSaving(false);}
+      return textSaved;
     });
-  }, []);
+  },[]);
 
-  useEffect(() => {
-    if (!draftKey || draftReadyKey !== draftKey || draftOffer || loading || mediaOptimization.active || isCompressingVideo) return;
-    if (!hasProductDraftContent(form, files, videoFile, pdfFile) && !draftSavedAt) return;
-    const snapshot = {
-      form, activeStep, files:files.map(({file,cropped,leftAsIs})=>({file,name:file?.name,cropped:Boolean(cropped),leftAsIs:Boolean(leftAsIs)})),
-      displayOrder, imageVariants, imageVariantName, imageDescriptions, videoFile, videoMuted, pdfFile, savedAt:Date.now()
+  const buildDraftSnapshot=()=>{
+    if(!isEditing&&!submitIdempotencyKeyRef.current)submitIdempotencyKeyRef.current=createIdempotencyKey('product-create');
+    return {
+      form,activeStep,files:files.map(({file,cropped,leftAsIs,uploadKey,studioMetadata})=>({file,name:file?.name,cropped:Boolean(cropped),leftAsIs:Boolean(leftAsIs),uploadKey,studioMetadata})),
+      displayOrder,imageVariants,imageVariantName,imageDescriptions,videoFile,videoMuted,pdfFile,savedAt:Date.now(),
+      creationRequestId:isEditing?undefined:submitIdempotencyKeyRef.current,
+      ...(isEditing?{editRevision,existingImages,removedImages,removeExistingVideo,removePdf,imageReplacements:Object.fromEntries(Object.entries(imageReplacements).map(([index,{url,...item}])=>[index,item]))}:{})
     };
-    const pending = {key:draftKey,snapshot,generation:draftGenerationRef.current};
-    draftPendingRef.current = pending;
-    setDraftSaving(true);
-    const timeout = window.setTimeout(()=>persistDraft(pending), 300);
-    return () => window.clearTimeout(timeout);
-    // draftSavedAt intentionally excluded: a successful write must not schedule another.
+  };
+  useEffect(()=>{
+    if(!draftKey||draftReadyKey!==draftKey||draftOffer||loading||mediaOptimization.active||isCompressingVideo||editCompletedRef.current)return;
+    if(isEditing&&!photoUploadItems.length&&!removedImages.length&&!draftSavedAt)return;
+    if(!hasProductDraftContent(form,files,videoFile,pdfFile)&&!draftSavedAt)return;
+    const pending={key:draftKey,snapshot:buildDraftSnapshot(),generation:draftGenerationRef.current};
+    draftPendingRef.current=pending;setDraftSaving(true);
+    const timeout=window.setTimeout(()=>persistDraft(pending),300);return()=>window.clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftKey,draftReadyKey,draftOffer,loading,mediaOptimization.active,isCompressingVideo,form,activeStep,files,displayOrder,imageVariants,imageVariantName,imageDescriptions,videoFile,videoMuted,pdfFile,persistDraft]);
+  },[draftKey,draftReadyKey,draftOffer,loading,mediaOptimization.active,isCompressingVideo,form,activeStep,files,displayOrder,imageVariants,imageVariantName,imageDescriptions,videoFile,videoMuted,pdfFile,persistDraft,isEditing,editRevision,existingImages,removedImages,removeExistingVideo,removePdf,imageReplacements,photoUploadItems]);
 
   useEffect(() => {
     const flush = () => persistDraft(draftPendingRef.current);
@@ -481,7 +516,7 @@ export default function ProductForm(props) {
   }, [persistDraft]);
 
   useEffect(() => {
-    if (!draftKey || draftOffer || !String(form.title || '').trim()) return;
+    if (isEditing || !draftKey || draftOffer || !String(form.title || '').trim()) return;
     const ping = () => {
       const now = Date.now();
       if (now - draftSyncAtRef.current < DRAFT_SYNC_MIN_MS) return;
@@ -491,13 +526,13 @@ export default function ProductForm(props) {
     ping();
     const timer = window.setInterval(ping,DRAFT_SYNC_MIN_MS);
     return () => window.clearInterval(timer);
-  }, [draftKey,draftOffer,form.title]);
+  }, [draftKey,draftOffer,form.title,isEditing]);
 
-  const discardDraft = useCallback(() => { clearDraftLocal(); if(draftKey) api.delete('/products/draft').catch(()=>{}); },[clearDraftLocal,draftKey]);
+  const discardDraft = useCallback(() => { clearDraftLocal(); if(draftKey && !isEditing) api.delete('/products/draft').catch(()=>{}); },[clearDraftLocal,draftKey,isEditing]);
   const clearDraft = useCallback(() => {
     clearDraftLocal();
-    if (draftKey) api.delete('/products/draft').catch(()=>{});
-  }, [clearDraftLocal,draftKey]);
+    if (draftKey && !isEditing) api.delete('/products/draft').catch(()=>{});
+  }, [clearDraftLocal,draftKey,isEditing]);
 
   const closeComposer = useCallback(() => {
     persistDraft(draftPendingRef.current);
@@ -699,7 +734,7 @@ export default function ProductForm(props) {
       return;
     }
 
-    const newItems = optimizedFiles.map((f) => ({ file: f, cropped: false, leftAsIs: false }));
+    const newItems = optimizedFiles.map(f=>withPhotoKey({file:f,cropped:false,leftAsIs:false}));
     const newPreviews = optimizedFiles.map((file) => ({
       url: URL.createObjectURL(file),
       name: file.name
@@ -962,7 +997,7 @@ export default function ProductForm(props) {
 
     setFiles((prev) => {
       const updated = [...prev];
-      updated[croppingImage.index] = { file: croppedFile, cropped: true };
+      updated[croppingImage.index] = { file: croppedFile, cropped: true, uploadKey: createPhotoKey() };
       return updated;
     });
 
@@ -1675,32 +1710,10 @@ export default function ProductForm(props) {
     }));
   };
 
-  const findRecentlyCreatedProduct = async () => {
-    if (productId) return null;
-    const titleKey = String(form.title || '').trim().toLowerCase();
-    if (!titleKey) return null;
-
-    const basePrice = Number(form.price || 0);
-    const discountValue = Number(form.discount || 0);
-    const expectedPrice =
-      Number.isFinite(basePrice) && Number.isFinite(discountValue) && discountValue > 0
-        ? Number((basePrice * (1 - discountValue / 100)).toFixed(2))
-        : basePrice;
-    const recentCutoff = Date.now() - 20 * 60 * 1000;
-
-    const { data } = await api.get('/products', {
-      skipCache: true,
-      headers: { 'x-skip-cache': '1' }
-    });
-    const list = Array.isArray(data) ? data : [];
-    return (
-      list.find((item) => {
-        const createdAt = item?.createdAt ? new Date(item.createdAt).getTime() : 0;
-        const sameTitle = String(item?.title || '').trim().toLowerCase() === titleKey;
-        const samePrice = Math.abs(Number(item?.price || 0) - Number(expectedPrice || 0)) < 1;
-        return createdAt >= recentCutoff && sameTitle && samePrice;
-      }) || null
-    );
+  const findRecentlyCreatedProduct=async()=>{
+    if(productId||!submitIdempotencyKeyRef.current)return null;
+    const{data}=await api.get(`/products/creation-request/${submitIdempotencyKeyRef.current}`,{skipCache:true,silentGlobalError:true,matchesAuthSession:token=>Boolean(user?.token)&&token===user.token,headers:{'x-skip-cache':'1',...(countryScope?{'x-country-id':String(countryScope)}:{})}});
+    return data?.creationRequestId===submitIdempotencyKeyRef.current?data:null;
   };
 
   const submit = async (e) => {
@@ -1708,6 +1721,8 @@ export default function ProductForm(props) {
     if (loading || mediaOptimization.active || isCompressingVideo) return;
     // Enter in a field advances the form; publishing is reserved for review.
     if (activeStep !== 3) { continueStep(); return; }
+    if(!user?.token||(countryContext&&!countryScope)){await appAlert('Votre session ou marché n’est pas prêt. Réessayez.');return;}
+    if(pendingPhotos||draftOffer){await appAlert('Attendez la confirmation des photos ou reprenez votre brouillon.');return;}
     setInstallmentError('');
     setWholesaleError('');
     setWarrantyError('');
@@ -1912,7 +1927,14 @@ export default function ProductForm(props) {
           return false;
         }
       };
-      const data = new FormData();
+      const data=new FormData();
+      if(!productId){
+        const snapshot=buildDraftSnapshot();
+        if(draftKey && !(await persistDraft({key:draftKey,snapshot,generation:draftGenerationRef.current}))){
+          await appAlert('Impossible de conserver la référence de publication sur cet appareil. Libérez de l’espace et réessayez.');return;
+        }
+        data.append('creationRequestId',snapshot.creationRequestId);
+      }else if(draftKey&&photoUploadItems.length)await persistDraft({key:draftKey,snapshot:buildDraftSnapshot(),generation:draftGenerationRef.current});
       Object.entries(form).forEach(([k, v]) => {
         if (['wholesaleTiers', 'attributes', 'physical', 'tagIds', 'aiTagIds'].includes(k)) return;
         if (['wholesaleEnabled', 'onlineExclusive'].includes(k) && !isBoutiqueOwner) return;
@@ -1966,12 +1988,7 @@ export default function ProductForm(props) {
         if (!newOrder || newOrder.length !== natural.length) return natural;
         return newOrder.map((index) => natural[index]).filter(Boolean);
       })();
-      appendFilesInDisplayOrder.forEach((item) => {
-        const file = item?.file || item;
-        if (file instanceof File) {
-          data.append('images', file);
-        }
-      });
+      if(appendFilesInDisplayOrder.length)data.append('stagedImageKeys',JSON.stringify(appendFilesInDisplayOrder.map(item=>item.uploadKey)));
       const submittedImageCount = existingImages.length + Math.min(files.length, maxImagesLimit);
       // Permutation of the final images array in display order (updates only).
       if (productId && isValidPermutation(displayOrder, submittedImageCount)) {
@@ -1986,7 +2003,7 @@ export default function ProductForm(props) {
         )
       ));
       data.append('newImageStudioMetadata', JSON.stringify(
-        files.slice(0, maxImagesLimit).map((item) => item?.studioMetadata ? {
+        appendFilesInDisplayOrder.map((item) => item?.studioMetadata ? {
           output: item.studioMetadata.state?.output,
           qualityScore: item.studioMetadata.quality?.score,
           complianceStatus: item.studioMetadata.quality?.checks,
@@ -1996,11 +2013,12 @@ export default function ProductForm(props) {
       ));
       const replacementTargets = [];
       const replacementMetadata = [];
+      const stagedEditedKeys=[];
       Object.entries(imageReplacements)
         .sort(([left], [right]) => Number(left) - Number(right))
         .forEach(([index, replacement]) => {
           if (!(replacement?.file instanceof File) || !existingImages[Number(index)]) return;
-          data.append('editedImages', replacement.file);
+          stagedEditedKeys.push(replacement.uploadKey);
           replacementTargets.push(existingImages[Number(index)]);
           replacementMetadata.push({
             originalImage: existingImages[Number(index)],
@@ -2012,6 +2030,7 @@ export default function ProductForm(props) {
           });
         });
       if (replacementTargets.length) {
+        data.append('stagedEditedImageKeys',JSON.stringify(stagedEditedKeys));
         data.append('imageReplacementTargets', JSON.stringify(replacementTargets));
         data.append('imageStudioMetadata', JSON.stringify(replacementMetadata));
       }
@@ -2031,17 +2050,10 @@ export default function ProductForm(props) {
       }
       const url = `/products${productId ? `/${productId}` : ''}`;
       const method = productId ? 'put' : 'post';
-      const idempotencyKey = productId
-        ? createIdempotencyKey('product-update')
-        : submitIdempotencyKeyRef.current || createIdempotencyKey('product-create');
-      if (!productId) {
-        submitIdempotencyKeyRef.current = idempotencyKey;
-      }
-      const res = await api[method](url, data, {
-        headers: {
-          'Content-Type': 'multipart/form-data',
-          'Idempotency-Key': idempotencyKey
-        },
+      const idempotencyKey=createIdempotencyKey(productId?'product-update':'product-attempt');
+      const res=await api[method](url,data,{
+        matchesAuthSession:token=>Boolean(user?.token)&&token===user.token,
+        headers:{'Content-Type':'multipart/form-data','Idempotency-Key':idempotencyKey,...(countryScope?{'x-country-id':String(countryScope)}:{})},
         onUploadProgress: (event) => {
           if (event.total) {
             const percentCompleted = Math.round((event.loaded * 100) / event.total);
@@ -2050,6 +2062,8 @@ export default function ProductForm(props) {
         }
       });
       if (productId) {
+        editCompletedRef.current=true;
+        clearDraft();
         invalidateProductViews(res.data?._id || productId, res.data?.slug || initialValues?.slug);
         onUpdated?.(res.data);
       } else {
@@ -2074,9 +2088,8 @@ export default function ProductForm(props) {
         } catch {
           // Keep the original upload error below.
         }
-      } else {
-        submitIdempotencyKeyRef.current = '';
       }
+      if(e.response?.data?.code==='PHOTO_STAGE_MISSING')retryPhotoUploads(photoUploadItems.map(item=>item.uploadKey));
       await appAlert(e.response?.data?.message || e.message);
     } finally {
       setLoading(false);
@@ -2153,7 +2166,7 @@ export default function ProductForm(props) {
       attributes: hydratedAttributes,
       imageLinkedAttribute,
       imageVariants: hydratedVariants
-    } = hydrateImageVariantsFromAttributes(initialValues.attributes);
+    } = hydrateImageVariantsFromAttributes(initialValues.pendingListingAttributes || initialValues.attributes);
     if (imageLinkedAttribute) {
       setImageVariants(hydratedVariants);
       setImageVariantName(imageLinkedAttribute.name || 'Couleur');
@@ -2161,6 +2174,7 @@ export default function ProductForm(props) {
       setImageVariants({});
       setImageVariantName('Couleur');
     }
+    editCompletedRef.current=false;
     const hydratedForm = {
       title: initialValues.title || '',
       description: initialValues.description || '',
@@ -2296,13 +2310,13 @@ export default function ProductForm(props) {
     ...existingImages.map((url, index) => ({
       url: imageReplacements[index]?.url || url,
       originalUrl: url,
-      file: imageReplacements[index]?.file,
+      file: imageReplacements[index]?.file,uploadKey:imageReplacements[index]?.uploadKey,
       name: imageReplacements[index]?.file?.name || `produit-${index + 1}.webp`,
       existing: true
     })),
     ...imagePreviews.map((preview, index) => ({
       ...preview,
-      file: files[index]?.file || files[index],
+      file: files[index]?.file || files[index],uploadKey:files[index]?.uploadKey,
       existing: false
     }))
   ], [existingImages, files, imagePreviews, imageReplacements]);
@@ -2340,7 +2354,7 @@ export default function ProductForm(props) {
           if (prev[absoluteIndex]?.url?.startsWith('blob:')) URL.revokeObjectURL(prev[absoluteIndex].url);
           return {
             ...prev,
-            [absoluteIndex]: { file: editedFile, url: previewUrl, state, quality }
+            [absoluteIndex]: { file: editedFile, url: previewUrl, state, quality, uploadKey: createPhotoKey() }
           };
         });
         return;
@@ -2352,7 +2366,7 @@ export default function ProductForm(props) {
       setFiles((prev) => {
         const next = [...prev];
         newReplacementPreviews.forEach(({ index, file: editedFile }) => {
-          if (next[index]) next[index] = { ...next[index], file: editedFile, cropped: true, studioMetadata: { state, quality } };
+          if (next[index]) next[index] = { ...next[index], file: editedFile, cropped: true, uploadKey: createPhotoKey(), studioMetadata: { state, quality } };
         });
         return next;
       });
@@ -2416,7 +2430,7 @@ export default function ProductForm(props) {
     additionalFee: additionalListingFeePreview
   } = getListingFeeChangePreview({
     isEditing,
-    approvedPrice: initialValues?.approvedPrice || initialValues?.price || 0,
+    approvedPrice: getHighestProductPrice({ productAttributes: initialValues?.attributes || [], basePrice: initialValues?.approvedPrice ?? initialValues?.price ?? 0 }),
     currentReferencePrice: listingReferencePrice,
     currentRequiredFee: listingFeeRequiredPreview,
     previouslyPaidFee: initialValues?.listingFeePaid,
@@ -2512,24 +2526,22 @@ export default function ProductForm(props) {
       className={`pf-workspace ${isEmbeddedMobile ? 'pf-embedded' : ''}`}
     >
       <ProductFormNavigation activeStep={activeStep} onStep={goToStep} isEditing={isEditing} onPreview={()=>setShowPreview(true)}
-        onCancel={onCancel ? closeComposer : undefined} draftStatus={draftSaving ? 'Enregistrement du brouillon…' : draftMediaFailed ? 'Brouillon incomplet · stockage indisponible' : !isEditing && draftSavedAt && !draftOffer ? 'Brouillon enregistré' : ''}
+        onCancel={onCancel ? closeComposer : undefined} draftStatus={draftSaving ? 'Enregistrement du brouillon…' : draftMediaFailed ? 'Brouillon incomplet · stockage indisponible' : draftSavedAt && !draftOffer ? 'Brouillon enregistré' : ''}
         disabled={loading || mediaOptimization.active || isCompressingVideo} />
 
-      {draftOffer && !isEditing && (
+      {draftOffer && (
         <div className="mx-4 mt-4 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sky-950" role="status">
           <div className="flex items-start gap-3">
             <ClockIcon className="mt-0.5 h-5 w-5 shrink-0 text-sky-700" />
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-black">Brouillon retrouvé</p>
+              <p className="text-sm font-black">{draftOffer.staleEdit?'Brouillon ancien':'Brouillon retrouvé'}</p>
               <p className="mt-1 text-xs font-semibold leading-5 text-sky-800">
-                {draftOffer.savedAt
+                {draftOffer.staleEdit?'L’annonce a changé depuis ce brouillon. Pour éviter d’écraser un prix ou une photo plus récente, ce brouillon ne sera pas restauré.':draftOffer.savedAt
                   ? `Enregistré le ${new Date(draftOffer.savedAt).toLocaleString('fr-FR')}. ${draftOffer.files?.length ? draftOffer.files.length + ' photo(s) conservée(s).' : draftOffer.mediaUnavailable ? 'Les médias non enregistrés devront être ajoutés à nouveau.' : 'Vous pouvez reprendre votre annonce.'}${draftOffer.newerTextPending ? ' Une modification plus récente n’a pas été enregistrée complètement.' : ''}`
                   : 'Reprenez votre annonce là où vous vous étiez arrêté.'}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
-                <button type="button" onClick={resumeDraft} className="min-h-10 rounded-full bg-sky-700 px-4 text-xs font-black text-white">
-                  Reprendre
-                </button>
+                {!draftOffer.staleEdit&&<button type="button" onClick={resumeDraft} className="min-h-10 rounded-full bg-sky-700 px-4 text-xs font-black text-white">Reprendre</button>}
                 <button type="button" onClick={discardDraft} className="min-h-10 rounded-full bg-white px-4 text-xs font-black text-sky-800 ring-1 ring-sky-200">
                   Ignorer
                 </button>
@@ -2540,6 +2552,15 @@ export default function ProductForm(props) {
       )}
 
       {draftMediaFailed && !draftOffer && <p role="status" className="pf-review-note">Le stockage complet n’a pas pu être enregistré. Gardez cet écran ouvert pour conserver les médias.</p>}
+      {photoUploadItems.length > 0 && (
+        <div className="pf-upload-notice" role="status" aria-live="polite">
+          <span>{readyPhotoCount}/{photoUploadItems.length} photo(s) envoyée(s){pendingPhotos > 0 && !failedPhotoKeys.length ? ' · Vous pouvez continuer le formulaire.' : ''}</span>
+          {failedPhotoKeys.length > 0 && <>
+            <span className="pf-upload-error">{photoUploadStatuses[failedPhotoKeys[0]]?.message || 'L’envoi de la photo a été interrompu.'}</span>
+            <button type="button" className="no-ui-btn pf-text-action" onClick={() => retryPhotoUploads(failedPhotoKeys)}>Réessayer {failedPhotoKeys.length} photo(s)</button>
+          </>}
+        </div>
+      )}
       <div className="pf-layout">
       <form
         onSubmit={submit}
@@ -3646,6 +3667,11 @@ export default function ProductForm(props) {
                   {displayIndex === 0 && <span className="pf-cover-label">Couverture</span>}
                   {displayIndex > 0 && entry.label && <span className="pf-cover-label is-secondary">{entry.label}</span>}
                 </button>
+                {image.uploadKey&&!reorderPhotos&&(()=>{
+                  const status=photoUploadStatuses[image.uploadKey]||{state:'queued',progress:0};
+                  const label=status.state==='ready'?'Envoyée':status.state==='error'?'Échec · Réessayer':status.state==='waiting'?'Nouvelle tentative…':status.state==='uploading'?(status.progress>=100?'Vérification…':`Envoi ${status.progress}%`):'En attente';
+                  return <div className={`pf-photo-upload-state is-${status.state}`}>{status.state==='error'?<button type="button" className="no-ui-btn" title={status.message} onClick={()=>retryPhotoUploads([image.uploadKey])}>{label}</button>:<span>{label}</span>}{status.state==='uploading'&&<progress aria-label={`Envoi photo ${displayIndex+1}`} max="100" value={status.progress}/>}</div>;
+                })()}
                 {reorderPhotos ? <div className="pf-reorder-controls">
                   <button type="button" className="no-ui-btn" aria-label="Déplacer la photo vers la gauche" disabled={displayIndex === 0} onClick={() => moveImage(combinedIndex, -1)}><ChevronLeftIcon /></button>
                   <button type="button" className="no-ui-btn pf-grip" aria-label={`Glisser la photo ${displayIndex+1}`}
@@ -4169,7 +4195,7 @@ export default function ProductForm(props) {
         )}
 
         <ProductFormActions activeStep={activeStep} onStep={goToStep} onContinue={continueStep}
-          loading={loading} processing={mediaOptimization.active || isCompressingVideo} uploadProgress={uploadProgress} isEditing={isEditing}
+          loading={loading} processing={mediaOptimization.active || isCompressingVideo} submitBlocked={pendingPhotos>0||Boolean(draftOffer)} uploadProgress={uploadProgress} isEditing={isEditing}
           submitLabel={submitLabel} onCancel={onCancel ? closeComposer : undefined} />
       </form>
       <ProductFormSummary form={form} image={orderedStudioImages[0]?.url} photoCount={existingImages.length + files.length}
