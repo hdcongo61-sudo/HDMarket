@@ -1,7 +1,7 @@
 import React, { useContext, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeftIcon, ArrowRightIcon, BookOpenIcon, BuildingStorefrontIcon,
+  ArrowLeftIcon, ArrowRightIcon, BookOpenIcon, BuildingStorefrontIcon, CalendarDaysIcon, QrCodeIcon,
   CheckCircleIcon, ChevronDownIcon, ChevronRightIcon, CreditCardIcon,
   DevicePhoneMobileIcon, FilmIcon, GiftIcon, MagnifyingGlassIcon,
   PlayIcon, PlusCircleIcon, QuestionMarkCircleIcon, ReceiptPercentIcon, ShieldCheckIcon,
@@ -34,7 +34,7 @@ const stepsFor = {
     { title: 'Commandez depuis le panier', text: 'Choisissez vos articles et poursuivez sans créer de compte.' },
     { title: 'Vérifiez votre contact', text: 'Renseignez votre nom, votre adresse e-mail et votre téléphone de contact, puis saisissez le code reçu par e-mail.' },
     { title: 'Choisissez la réception et payez', text: 'Vérifiez le montant final, acceptez les conditions de vente et continuez avec PawaPay.' },
-    { title: 'Gardez votre référence', text: 'Elle vous permettra de retrouver et suivre votre commande avec le même contact de vérification, même sans compte.' },
+    { title: 'Gardez votre référence', text: 'Conservez la référence de suivi envoyée par e-mail. Elle vous permettra de retrouver et suivre votre commande avec le même contact de vérification, même sans compte.' },
   ],
   pickup: [
     { title: 'Sélectionnez Retrait', text: 'À la commande, choisissez Retrait si le produit et la boutique le proposent.' },
@@ -218,7 +218,9 @@ export default function UsageGuide() {
   const { buyForMeEnabled, payForOtherEnabled, parcelDeliveryEnabled } = useServiceAvailability();
   const [searchParams] = useSearchParams();
   const sellingEnabled = !loading && flag(getRuntimeValue('enable_selling', true));
+  const conversionEnabled = sellingEnabled && flag(getRuntimeValue('enable_shop_conversion', true));
   const installmentsEnabled = !loading && isFeatureEnabled('enable_installments', { defaultValue: true });
+  const guestCheckoutAvailable = flag(getRuntimeValue('allow_guest_checkout', true));
   const guestSmsEnabled = getRuntimeValue('guest_checkout_sms_enabled', false) === true;
   const guestSteps = stepsFor.guest.map((step, index) => index === 1 && guestSmsEnabled ? { ...step, text: 'Renseignez les coordonnées demandées. Choisissez la vérification par e-mail ou, si vous le préférez, par SMS, puis saisissez le code reçu.' } : step);
   const videosEnabled = !loading && isFeatureEnabled('product_videos', { defaultValue: false });
@@ -264,7 +266,7 @@ export default function UsageGuide() {
                 <StepList steps={stepsFor.acheter} large />
                 <div className="mt-4 flex flex-wrap gap-2"><Action to="/products" primary>Découvrir les produits</Action><Action to="/cart">Ouvrir le panier</Action></div>
               </div>
-              <GuideCard icon={UsersIcon} title="Commander sans compte" label="Achat invité" text="Pas encore inscrit ? Vous pouvez commander sans créer de compte." steps={guestSteps} actions={[{ to: '/guest/track', label: 'Suivre une commande invitée' }]} />
+              {guestCheckoutAvailable && <GuideCard icon={UsersIcon} title="Commander sans compte" label="Achat invité" text="Pas encore inscrit ? Lorsque l’option est proposée, commandez sans créer de compte." steps={guestSteps} actions={[{ to: '/guest/track', label: 'Suivre une commande invitée' }]} />}
             </div>
             <p className="mt-4 flex items-start gap-2 rounded-xl bg-green-50 p-3 text-xs font-semibold leading-5 text-green-900 dark:bg-green-950/50 dark:text-green-200"><ShieldCheckIcon aria-hidden="true" className="h-5 w-5 shrink-0" /> Gardez vos codes de vérification et vos codes de paiement confidentiels. Vérifiez toujours le total avant de confirmer.</p>
           </>}
@@ -294,7 +296,7 @@ export default function UsageGuide() {
             <div className="grid gap-4 lg:grid-cols-2">
               <GuideCard icon={SparklesIcon} title="Exclusivités HDMarket" text="Repérez les offres réservées aux achats en ligne. Consultez le prix affiché et les conditions." actions={[{ to: '/products?onlineExclusive=true', label: 'Voir les exclusivités' }]} />
               <GuideCard icon={ShieldCheckIcon} title="Boutiques vérifiées" text="Découvrez les boutiques portant le badge de vérification, leurs produits et leurs informations." tone="green" actions={[{ to: '/shops/verified', label: 'Voir les boutiques' }]} />
-              {videosEnabled && <GuideCard icon={FilmIcon} title="HDMarket Videos" text="Ouvrez l’onglet Vidéos, regardez les produits présentés et accédez à leur fiche pour vérifier les détails et acheter." actions={[{ to: '/videos', label: 'Regarder les vidéos' }]} />}
+              {videosEnabled && <GuideCard icon={FilmIcon} title="HDMarket Videos" text="Ouvrez l’onglet Vidéos, choisissez le fil ou la grille de miniatures, puis accédez à la fiche du produit pour vérifier les détails et acheter." actions={[{ to: '/videos', label: 'Regarder les vidéos' }, { to: '/videos?view=grid', label: 'Toutes les vidéos en grille' }]} />}
               {buyForMeEnabled && <GuideCard icon={ShoppingBagIcon} title="Acheter pour moi" text="Préparez votre liste et votre budget, puis consultez les modalités et les frais du service." actions={[{ to: '/buy-for-me', label: 'Découvrir Acheter pour moi' }]} />}
               {parcelDeliveryEnabled && <GuideCard icon={TruckIcon} title="Envoyer un colis" text="Préparez votre demande de livraison et vérifiez les conditions proposées avant de confirmer." actions={[{ to: '/parcels/new', label: 'Découvrir le service de colis' }]} />}
               <GuideCard icon={DevicePhoneMobileIcon} title="Installer HDMarket" text="Ajoutez HDMarket à l’écran d’accueil de votre iPhone ou Android. Le guide d’installation vous montre comment faire." actions={[{ to: '/installer-application', label: 'Installer sur mon téléphone' }]} />
@@ -308,6 +310,13 @@ export default function UsageGuide() {
               <div><StepList steps={stepsFor.sell} large /><div className="mt-4"><Action to={sellPath} primary>Publier une annonce</Action></div></div>
               <div className="space-y-4">
                 <GuideCard icon={BuildingStorefrontIcon} title="Votre espace vendeur" text="Gérez vos annonces, commandes et performances depuis l’espace vendeur." actions={[{ to: '/seller', label: 'Ouvrir l’espace vendeur' }]} />
+                <GuideCard icon={CalendarDaysIcon} title="Programmer une annonce" label="Jusqu’à 90 jours à l’avance" text="Préparez et payez vos annonces aujourd’hui, puis laissez HDMarket les publier automatiquement à la date prévue, lorsque le paiement et les conditions de publication sont validés." steps={[
+                  { title: 'Choisissez Programmer', text: 'À la dernière étape, sélectionnez la date et l’heure de publication.' },
+                  { title: 'Réglez les frais à l’avance', text: 'Les frais déjà réglés ne sont pas demandés une seconde fois si le prix ne change pas. Une annonce non validée reste invisible.' },
+                  { title: 'Retrouvez votre programmation', text: 'Dans Espace vendeur → Annonces → Programmées, consultez et modifiez la date. La publication ne nécessite pas que votre téléphone reste allumé.' },
+                ]} actions={[{ to: sellPath, label: 'Préparer une annonce programmée' }]} />
+                {conversionEnabled && <GuideCard icon={BuildingStorefrontIcon} title="Devenir boutique" text="Vous exploitez un commerce physique ? Demandez la conversion de votre compte, complétez votre profil et développez votre catalogue en ligne." actions={[{ to: '/shop-conversion-request', label: 'Devenir boutique' }]} />}
+                <GuideCard icon={QrCodeIcon} title="Partager le QR de votre boutique" text="Depuis Accueil ou Plus dans l’espace vendeur, ouvrez QR boutique pour partager le catalogue ou imprimer une carte à déposer sur votre comptoir." actions={[{ to: '/seller', label: 'Ouvrir mon espace vendeur' }]} />
                 <GuideCard icon={ReceiptPercentIcon} title="Les tarifs" text="Consultez les tarifs en vigueur et les conditions applicables avant de publier." actions={[{ to: '/plans', label: 'Voir les plans et tarifs' }]} />
               </div>
             </div>
