@@ -1,3 +1,4 @@
+import { approvalPublicationStatus } from '../utils/listingSchedule.js';
 import { dispatchAdminEvent, sendStaffEvent } from '../services/adminEventNotificationService.js';
 import { getAdminCountryFilter, assertCountryRecordAccess } from '../services/countryService.js';
 import { PAWAPAY_FAILED_COMPLETION, PAWAPAY_ADMIN_PROJECTION, castPawaPayScope, normalizePawaPayQueue, stuckCheckoutFilter, buildPawaPayQueueFilter, summarizePawaPayMoney, summarizePawaPayStatus } from '../utils/adminPawaPayOverview.js';
@@ -1508,8 +1509,8 @@ const assertInitialListingCompletion = (product, checkout) => {
 };
 const applyInitialListingPayment = async ({ product, guard, payment, creditedFee, rate }) => {
   product.payment = payment._id;
-  if (product.status === 'disabled') product.lastStatusBeforeDisable = 'approved';
-  else product.status = 'approved';
+  if (product.status === 'disabled') product.lastStatusBeforeDisable = approvalPublicationStatus(product);
+  else product.status = approvalPublicationStatus(product);
   if (rate != null) product.listingFeeRate = rate;
   product.listingFeePaid = Math.max(Number(product.listingFeePaid || 0), creditedFee);
   product.listingFeeRequired = creditedFee;
@@ -1627,7 +1628,7 @@ const autoValidateListingCheckout = async (checkout) => {
       claimed.completionResult = {
         actionKind: 'LISTING_FEE_FUNDING', entityId: String(product._id), orderIds: [],
         successPath: claimed.returnPath || `/my/annonce/${product.slug || product._id}`,
-        message: product.status === 'disabled' ? 'Frais confirmés. L’annonce demeure désactivée.' : 'Annonce validée automatiquement avec PawaPay.'
+        message: product.status === 'disabled' ? 'Frais confirmés. L’annonce demeure désactivée.' : product.status==='scheduled'?'Annonce validée. Publication programmée.':'Annonce validée automatiquement avec PawaPay.'
       };
       await claimed.save();
     void dispatchAdminEvent('pawapay-finalization-resolved', claimed.checkoutId);
@@ -1733,7 +1734,7 @@ const autoValidateListingCheckout = async (checkout) => {
       entityId: String(product._id),
       successPath: claimed.returnPath || `/my/annonce/${product.slug || product._id}`,
       orderIds: [],
-      message: product.status === 'disabled' ? 'Frais confirmés. L’annonce demeure désactivée.' : 'Annonce validée automatiquement avec PawaPay.'
+      message: product.status === 'disabled' ? 'Frais confirmés. L’annonce demeure désactivée.' : product.status==='scheduled'?'Annonce validée. Publication programmée.':'Annonce validée automatiquement avec PawaPay.'
     };
     await claimed.save();
     void dispatchAdminEvent('pawapay-finalization-resolved', claimed.checkoutId);

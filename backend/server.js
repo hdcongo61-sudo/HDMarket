@@ -1,3 +1,4 @@
+import { releaseScheduledListings } from './services/scheduledListingService.js';
 import commerceAiRoutes from './routes/commerceAiRoutes.js';
 import mongoose from 'mongoose';
 import { isChatStaff, supportRoom, isTrustedMediaUrl } from './utils/chatSecurity.js';
@@ -819,6 +820,15 @@ httpServer.listen(port, () => {
   };
   setTimeout(runAdminQueueReminder, 10 * 60 * 1000);
   setInterval(runAdminQueueReminder, 15 * 60 * 1000);
+  let listingReleaseRunning=false;
+  const releaseListingPass=async()=>{
+    if(listingReleaseRunning)return;
+    listingReleaseRunning=true;
+    try{await releaseScheduledListings();}catch{console.error('[scheduled-listings] publication sweep failed');}
+    finally{listingReleaseRunning=false;}
+  };
+  setTimeout(releaseListingPass,60000);
+  setInterval(releaseListingPass,60000);
   let escrowReleaseRunning = false;
   const runEscrowReleasePass = async () => {
     if (escrowReleaseRunning) return;

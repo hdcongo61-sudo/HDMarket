@@ -1,3 +1,4 @@
+import { validateListingSchedule, editListingSchedule, isScheduledDraft } from '../utils/listingSchedule.js';
 import { dispatchAdminEvent } from '../services/adminEventNotificationService.js';
 import BoostRequest from '../models/boostRequestModel.js';
 import { MANUAL_BOOST_STATES, manualBoostStatus, manualBoostFilter, countManualBoosts, prepareManualBoostUpdate, paidBoostTargetFilter, protectedPaidBoostIds } from '../utils/adminBoostStatus.js';
@@ -1148,6 +1149,7 @@ export const createProduct = asyncHandler(async (req, res) => {
   const stagedKeys = parseStagedKeys(req.body.stagedImageKeys);
   if (imageFiles.length && stagedKeys.length) return res.status(400).json({ message: 'Choisissez un seul mode d’envoi des photos.' });
   const imageCount = imageFiles.length + stagedKeys.length;
+  const scheduledPublishAt = validateListingSchedule(req.body.scheduledPublishAt,{perishableEndDate:resolvedPerishableEndDate});
   let stagedRecords = [];
 
   if (isRestricted(seller, 'canUploadImages') && (imageCount || videoFiles.length || pdfFiles.length)) {
@@ -1282,6 +1284,7 @@ export const createProduct = asyncHandler(async (req, res) => {
       creationRequestId,
       user: req.user.id,
       status: 'pending',
+      scheduledPublishAt,
       listingFeeRate,
       listingFeePaid: 0,
       listingFeeRequired: initialListingFee.requiredFee,
@@ -2913,7 +2916,7 @@ export const getProductById = asyncHandler(async (req, res) => {
   const canViewFeeReconciliation =
     isModerator || String(product.user) === String(req.user.id);
 
-  if (product.status === 'disabled' && product.user.toString() !== req.user.id && !isModerator) {
+  if ((['disabled','scheduled'].includes(product.status)||product.scheduledPublishAt&&product.status!=='approved') && product.user.toString() !== req.user.id && !isModerator) {
     return res.status(403).json({ message: 'Forbidden' });
   }
   const payload = withCategoryCompatibility(product);
@@ -2945,11 +2948,12 @@ export const updateProduct = asyncHandler(async (req, res) => {
     return res.status(403).json({ message: 'Forbidden' });
   const pricingGuard = listingProductGuard(product);
   const wasApproved = product.status === 'approved';
-  const hasApprovedPricing = wasApproved ||
+  const hasApprovedPricing = wasApproved || isScheduledDraft(product) ||
     (product.status === 'disabled' && (product.listingFeeSettled || product.lastStatusBeforeDisable === 'approved'));
   const hadPriceProposal = Boolean(product.requiresAdditionalPayment && product.pendingPrice != null);
   const originalRevision = listingPriceVersion(product);
   const isProductOwner = String(product.user) === String(req.user.id);
+  if (req.body.scheduledPublishAt !== undefined) editListingSchedule(product,req.body.scheduledPublishAt);
   const favoriteProductSnapshot = buildFavoriteProductSnapshot(product);
   const originalPriceState = {
     price: Number(product.price || 0),

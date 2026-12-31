@@ -186,6 +186,14 @@ describe('Initial listing confirmation: stale revision, old receipts and disable
     expect(checkout.autoValidationState).toBe('FAILED');
     expect(create).not.toHaveBeenCalled();
   });
+  it('preserves a scheduled publication after provider confirmation', async()=>{
+    const listing={...product,scheduledPublishAt:new Date(Date.now()+86400000),save:vi.fn()};
+    const {checkout,create}=await run({listing});
+    expect(checkout.autoValidationState).toBe('COMPLETED');
+    expect(create).toHaveBeenCalledOnce();
+    expect(listing).toMatchObject({status:'scheduled',listingFeeSettled:true});
+    expect(checkout.completionResult.message).toContain('programmée');
+  });
   it('settles a valid payment without resurrecting a disabled listing', async () => {
     const listing = { ...product, status: 'disabled', lastStatusBeforeDisable: 'pending', disabledByAdmin: true, save: vi.fn() };
     const { checkout, create } = await run({ listing });

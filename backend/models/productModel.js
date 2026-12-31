@@ -89,10 +89,10 @@ const productSchema = new mongoose.Schema(
     condition: { type: String, enum: ['new', 'used'], default: 'new' },
     lastStatusBeforeDisable: {
       type: String,
-      enum: [null, 'pending', 'approved', 'rejected'],
+      enum: [null, 'pending', 'approved', 'scheduled', 'rejected'],
       default: null
     },
-    status: { type: String, enum: ['pending', 'approved', 'rejected', 'disabled'], default: 'pending' },
+    status: { type: String, enum: ['pending', 'approved', 'scheduled', 'rejected', 'disabled'], default: 'pending' },
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     payment: { type: mongoose.Schema.Types.ObjectId, ref: 'Payment' },
     // Listing fee settled without a Payment row (waived by promo / zero commission).
@@ -127,6 +127,8 @@ const productSchema = new mongoose.Schema(
     currency: { type: String, default: 'XAF', trim: true, uppercase: true, index: true },
     city: { type: String, default: 'Brazzaville', trim: true },
     validationDate: { type: Date, default: null, index: true },
+    scheduledPublishAt: { type: Date, default: null },
+    scheduledPublishedAt: { type: Date, default: null },
     whatsappClicks: { type: Number, default: 0, min: 0 },
     viewsCount: { type: Number, default: 0, min: 0, index: true },
     uniqueViewsCount: { type: Number, default: 0, min: 0 },
@@ -208,6 +210,7 @@ productSchema.index({ countryId: 1, status: 1, city: 1, boosted: -1, createdAt: 
 productSchema.index({ countryId: 1, status: 1, categoryId: 1, price: 1, createdAt: -1 });
 productSchema.index({ status: 1, deliveryAvailable: 1, pickupAvailable: 1, createdAt: -1 });
 productSchema.index({ user: 1, createdAt: -1 });
+productSchema.index({status:1,scheduledPublishAt:1}, {partialFilterExpression:{status:'scheduled'}});
 productSchema.index({ user: 1, _id: 1 });
 productSchema.index(
   { user: 1, creationRequestId: 1 },

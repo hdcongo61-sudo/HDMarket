@@ -312,6 +312,7 @@ export const schemas = {
   }),
   passwordSendCode: Joi.object({}).max(0),
   productCreate: Joi.object({
+    scheduledPublishAt: Joi.string().max(40).pattern(/(?:Z|[+-]\d{2}:\d{2})$/i).allow('', null).optional(),
     title: Joi.string().min(2).max(120).required(),
     description: Joi.string().min(5).max(5000).required(),
     brand: Joi.string().trim().max(100).allow('', null),
@@ -376,6 +377,7 @@ export const schemas = {
     promoCode: Joi.string().max(60).allow('', null).optional()
   }).or('category', 'categoryId', 'subcategoryId'),
   productUpdate: Joi.object({
+    scheduledPublishAt: Joi.string().max(40).pattern(/(?:Z|[+-]\d{2}:\d{2})$/i).allow('', null).optional(),
     title: Joi.string().min(2).max(120),
     description: Joi.string().min(5).max(5000),
     brand: Joi.string().trim().max(100).allow('', null),

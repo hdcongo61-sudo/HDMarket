@@ -65,7 +65,7 @@ export const getVerifiedProductIds = async ({ forceRefresh = false } = {}) => {
 
 export const withVerifiedPublicProductFilter = async (baseFilter = {}) => {
   const verifiedProductIds = await getVerifiedProductIds();
-  const verifiedConstraint = { _id: { $in: verifiedProductIds } };
+  const verifiedConstraint = { _id: { $in: verifiedProductIds }, status:'approved' };
 
   if (!baseFilter || Object.keys(baseFilter).length === 0) {
     return verifiedConstraint;

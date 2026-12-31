@@ -451,8 +451,8 @@ export const buildPushPayload = ({ notification, actorName, productTitle, shopNa
     }
     case 'product_approval':
     case 'product_approved': {
-      title = 'Annonce approuvée';
-      body = `${actorName} a approuvé votre annonce${productLabel}.`;
+      title = metadata.publicationState==='scheduled'?'Annonce validée et programmée':metadata.publicationState==='published'?'Annonce publiée':'Annonce approuvée';
+      body = metadata.publicationState==='scheduled'?'Votre annonce sera publiée à la date prévue.':metadata.publicationState==='published'?'Votre annonce programmée est maintenant en ligne.':`${actorName} a approuvé votre annonce${productLabel}.`;
       break;
     }
     case 'product_rejection':

@@ -1,3 +1,4 @@
+import { approvalPublicationStatus, isScheduledDraft } from './listingSchedule.js';
 import crypto from 'crypto';
 import { getHighestProductPrice, normalizeProductAttributes } from './productAttributes.js';
 import { roundMoney } from './listingFeeUtils.js';
@@ -38,6 +39,7 @@ export const assertListingPriceSnapshot = (product, snapshot, legacyReference) =
 };
 export const listingProductGuard = product => ({
   ...(product.status !== undefined ? { status: product.status } : {}),
+  ...(product.scheduledPublishAt !== undefined && product.scheduledPublishAt != null ? {scheduledPublishAt:product.scheduledPublishAt} : product.isSelected?.('scheduledPublishAt') ? {scheduledPublishAt:null} : {}),
   // Also compare actual base fields: trusted admin flash-sale changes may
   // update price without changing the seller's listing revision.
   ...(product.price !== undefined ? { price: Number(product.price) } : {}),
@@ -70,5 +72,6 @@ export const restoredListingStatus = product => {
   if (product.status !== 'disabled') return product.status;
   if (product.lastStatusBeforeDisable === 'rejected') return 'rejected';
   if (product.lastStatusBeforeDisable === 'pending' && !product.listingFeeSettled) return 'pending';
-  return product.listingFeeSettled || isVerifiedListingPayment(product.payment) ? 'approved' : 'pending';
+  if (isScheduledDraft(product)) return 'scheduled';
+  return product.listingFeeSettled || isVerifiedListingPayment(product.payment) ? approvalPublicationStatus(product) : 'pending';
 };

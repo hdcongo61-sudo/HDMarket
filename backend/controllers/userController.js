@@ -2057,7 +2057,7 @@ export const getNotifications = asyncHandler(async (req, res) => {
         break;
       case 'product_approval':
       case 'product_approved':
-        message = `${actorName} a approuvé votre annonce${productLabel}. Elle est désormais visible pour les acheteurs.`;
+        message = metadata.publicationState==='scheduled'?'Votre annonce est validée et sera publiée à la date prévue.':metadata.publicationState==='published'?'Votre annonce programmée est maintenant en ligne.':`${actorName} a approuvé votre annonce${productLabel}. Elle est désormais visible pour les acheteurs.`;
         break;
       case 'product_rejection':
       case 'product_rejected':
@@ -2649,7 +2649,7 @@ export const getFavorites = asyncHandler(async (req, res) => {
 
   const productsRaw = await Product.find({
     _id: { $in: favoriteIds },
-    status: { $ne: 'disabled' }
+    status: 'approved'
   })
     .lean()
     .exec();
@@ -2707,7 +2707,7 @@ export const addFavorite = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: 'Product ID requis.' });
   }
 
-  const product = await Product.findOne({ _id: productId, status: { $ne: 'disabled' } }).select(
+  const product = await Product.findOne({ _id: productId, status: 'approved' }).select(
     '_id user title slug'
   );
   if (!product) {

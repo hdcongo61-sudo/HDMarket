@@ -1,3 +1,4 @@
+import { approvalPublicationStatus } from '../utils/listingSchedule.js';
 import { assertWorkQueueRecordCountry } from '../utils/adminWorkQueueScope.js';
 import { dispatchAdminEvent } from '../services/adminEventNotificationService.js';
 import asyncHandler from 'express-async-handler';
@@ -469,7 +470,7 @@ export const approveListingFeeReconciliation = async ({ payment, reviewerId, pro
       listingFeeRemaining: Number(payment.remainingFee),
       requiresAdditionalPayment: true,
       listingPriceVersion: expectedRevision === 0 ? { $in: [null, 0] } : expectedRevision,
-      $or: [{ status: 'approved' }, { status: 'disabled', lastStatusBeforeDisable: 'approved' }]
+      $or: [{ status: { $in:['approved','scheduled'] } }, { status: 'disabled', lastStatusBeforeDisable: { $in:['approved','scheduled'] } }]
     },
     productUpdate,
     { new: true }
@@ -499,7 +500,7 @@ export const approveListingFeeReconciliation = async ({ payment, reviewerId, pro
   invalidateVerifiedProductCache();
   await invalidateProductCache();
   void dispatchAdminEvent('topup-resolved', payment._id, { actorId: reviewerId });
-  return { message: 'Complément validé, nouveau prix publié.' };
+  return {message: product.status==='scheduled'?'Complément validé. Publication à la date prévue.':'Complément validé, nouveau prix publié.'};
 };
 
 const rejectListingFeeReconciliation = async ({ payment, reviewerId }) => {
@@ -590,8 +591,8 @@ export const verifyPayment = asyncHandler(async (req, res) => {
         (product.status !== 'pending' && !disabledPending) || product.requiresAdditionalPayment ||
         product.listingFeeCheckoutId || product.listingFeeSettled) throw listingPriceConflict('Ce justificatif ne correspond plus à l’état actuel de l’annonce.');
     const guard = listingProductGuard(product);
-    if (disabledPending) product.lastStatusBeforeDisable = 'approved';
-    else product.status = 'approved';
+    if (disabledPending) product.lastStatusBeforeDisable = approvalPublicationStatus(product);
+    else product.status = approvalPublicationStatus(product);
     product.payment = payment._id;
     const creditedListingFee = Number(payment.commissionBaseAmount || payment.commissionDueAmount || payment.amountPaid || payment.amount || 0);
     product.listingFeePaid = Math.max(Number(product.listingFeePaid || 0), creditedListingFee);
@@ -619,15 +620,17 @@ export const verifyPayment = asyncHandler(async (req, res) => {
   }
   invalidateVerifiedProductCache();
 
-  res.json({ message: 'Payment verified, product approved' });
+  res.json({ message: product.status==='scheduled'?'Paiement validé. Publication programmée.':'Payment verified, product approved' });
 
   const notification = {
     userId: product.user,
     actorId: req.user.id,
     productId: product._id,
     type: 'product_approval',
+    ...(product.status==='scheduled'?{deepLink:'/my/annonce/'+(product.slug||product._id),actionLink:'/my/annonce/'+(product.slug||product._id)}:{}),
     metadata: {
-      paymentId: payment._id
+      paymentId: payment._id,
+      ...(product.status==='scheduled'?{title:'Annonce validée et programmée',message:'Votre paiement est confirmé. L’annonce sera publiée à la date prévue.',publicationState:'scheduled'}: {})
     }
   };
 

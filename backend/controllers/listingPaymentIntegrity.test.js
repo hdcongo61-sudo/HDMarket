@@ -58,6 +58,20 @@ describe('listing proof and price integrity', () => {
       $where: { status: 'pending', price: 190000, priceBeforeDiscount: null, listingFeeStatus: 'UNDER_REVIEW', listingPriceVersion: 2, payment: 'receipt' } });
     expect(write).toHaveBeenCalledWith({ _id: 'receipt', status: 'waiting' }, expect.objectContaining({ $set: expect.objectContaining({ status: 'verified' }) }));
   });
+  it('settles a future scheduled listing without making it public',async()=>{
+    const listing={...paidListing,scheduledPublishAt:new Date(Date.now()+86400000),save:vi.fn()};
+    mockReview(listing,{...receipt});
+    const next=vi.fn();
+    await verifyPayment(request,response(),next);
+    expect(next).not.toHaveBeenCalled();
+    expect(listing).toMatchObject({status:'scheduled',listingFeeSettled:true,listingFeeStatus:'PAID'});
+  });
+  it('does not publish a scheduled listing after a delayed validation without running the guarded scheduler',async()=>{
+    const listing={...paidListing,scheduledPublishAt:new Date(Date.now()-86400000),save:vi.fn()};
+    mockReview(listing,{...receipt});
+    await verifyPayment(request,response(),vi.fn());
+    expect(listing.status).toBe('scheduled');
+  });
   it('keeps disabled listing disabled even after valid manual proof', async () => {
     const listing = { ...paidListing, status: 'disabled', lastStatusBeforeDisable: 'pending', disabledByAdmin: true, save: vi.fn() };
     mockReview(listing, { ...receipt });

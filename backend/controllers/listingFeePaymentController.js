@@ -54,7 +54,7 @@ export const submitListingFeePayment = asyncHandler(async (req, res) => {
     return res.status(403).json({ message: 'Forbidden' });
   }
   if (!product.requiresAdditionalPayment || !['PAYMENT_REQUIRED', 'UNDER_REVIEW'].includes(product.listingFeeStatus) ||
-      !(product.status === 'approved' || (product.status === 'disabled' && product.lastStatusBeforeDisable === 'approved'))) {
+      !(['approved','scheduled'].includes(product.status) || (product.status === 'disabled' && ['approved','scheduled'].includes(product.lastStatusBeforeDisable)))) {
     return res.status(409).json({ message: 'Aucun complément de frais n’est requis pour ce produit.' });
   }
 

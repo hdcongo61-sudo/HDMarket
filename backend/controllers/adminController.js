@@ -224,7 +224,7 @@ const restoreSuspendedProducts = async (userId) => {
 
   if (!products.length) return;
 
-  const allowedStatuses = new Set(['pending', 'approved', 'rejected']);
+  const allowedStatuses = new Set(['pending', 'approved', 'scheduled', 'rejected']);
 
   const operations = products.map((product) => {
     let restoredStatus = product.lastStatusBeforeDisable;
@@ -1604,7 +1604,7 @@ export const reviewAccountReactivation = asyncHandler(async (req, res) => {
       status: 'disabled',
       disabledByAccountDeactivation: true
     }).select('_id lastStatusBeforeDisable');
-    const allowedStatuses = new Set(['pending', 'approved', 'rejected']);
+    const allowedStatuses = new Set(['pending', 'approved', 'scheduled', 'rejected']);
     if (products.length) {
       await Product.bulkWrite(
         products.map((product) => ({
