@@ -147,6 +147,7 @@ function ProductDetailsContent({ previewKey }) {
 
   const [shopGalleryProducts, setShopGalleryProducts] = useState([]);
   const [bundleData, setBundleData] = useState(null);
+  const [bundleLoading, setBundleLoading] = useState(false);
   const [isFollowingShop, setIsFollowingShop] = useState(false);
   const [followLoading, setFollowLoading] = useState(false);
   const [highlightedCommentId, setHighlightedCommentId] = useState("");
@@ -699,6 +700,7 @@ function ProductDetailsContent({ previewKey }) {
           setUserRating(0);
           setRating(0);
           setBundleData(null);
+          setBundleLoading(false);
           setRelatedProducts([]);
           setRelatedLoading(false);
         }
@@ -712,6 +714,7 @@ function ProductDetailsContent({ previewKey }) {
           const generation = ++secondaryGeneration;
           const stillCurrent = () => active && secondaryGeneration === generation;
           setCommentsLoading(true);
+          setBundleLoading(true);
           setRelatedLoading(Boolean(data.category || data.categoryId || data.subcategoryId));
           secondaryTimer = setTimeout(() => {
             if (!stillCurrent()) return;
@@ -722,7 +725,8 @@ function ProductDetailsContent({ previewKey }) {
             ]).finally(() => { if (stillCurrent()) setCommentsLoading(false); });
             void api.get(`/products/public/${pid}/bundle-suggestions`, optionalRequest)
               .then(({ data: bd }) => { if (stillCurrent()) setBundleData(bd); })
-              .catch(() => { if (stillCurrent()) setBundleData(null); });
+              .catch(() => { if (stillCurrent()) setBundleData(null); })
+              .finally(() => { if (stillCurrent()) setBundleLoading(false); });
 
             if (data.category || data.categoryId || data.subcategoryId) {
               const relatedLimit = rapid3GActive ? 2 : 4;
@@ -753,6 +757,7 @@ function ProductDetailsContent({ previewKey }) {
         clearTimeout(secondaryTimer);
         setCommentsLoading(false);
         setRelatedLoading(false);
+        setBundleLoading(false);
         setError(err.response?.data?.message || "Connexion indisponible. Réessayez pour vérifier le produit.");
         if (err.response?.status === 401) handleSessionExpired();
       } finally {
@@ -2544,6 +2549,7 @@ function ProductDetailsContent({ previewKey }) {
     <motion.div
       initial={false}
       data-hd-load-relay={relayFromSkeleton || undefined}
+      data-product-scroll-ready={!commentsLoading && !relatedLoading && !bundleLoading ? "true" : "false"}
       data-mobile-platform={mobilePlatform}
       className={`product-detail-page min-h-screen bg-[#F6F6F6] dark:bg-neutral-950 ${relayFromSkeleton && !reduceMotion ? "hd-load-relay" : ""}`}
     >
@@ -3528,6 +3534,7 @@ function ProductDetailsContent({ previewKey }) {
     <motion.div
       initial={false}
       data-hd-load-relay={relayFromSkeleton || undefined}
+      data-product-scroll-ready={!commentsLoading && !relatedLoading && !bundleLoading ? "true" : "false"}
       className={`product-detail-page product-detail-commerce min-h-screen bg-gray-50 dark:bg-black ${relayFromSkeleton && !reduceMotion ? "hd-load-relay" : ""}`}
     >
       {/* 🎯 NAVIGATION ENHANCED */}

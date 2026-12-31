@@ -57,12 +57,15 @@ export default function ScrollToTop() {
     let lastY = preserve ? currentY() : saved ?? 0;
     let pending = !preserve;
     let timer;
+    let settleTimer;
+    const restoreProduct = navigation === "POP" && saved > 0 && /^\/product\/[^/]+$/.test(pathname);
     let mutations;
     let resize;
     const main = document.getElementById('main-content');
     const finish = () => {
       pending = false;
       clearTimeout(timer);
+      clearTimeout(settleTimer);
       mutations?.disconnect();
       resize?.disconnect();
       window.removeEventListener('wheel', interrupt);
@@ -80,6 +83,7 @@ export default function ScrollToTop() {
       const marker = main?.querySelector('[data-scroll-entry]');
       if (document.body.hasAttribute('data-hdmarket-modal-scroll-y')) return;
       if ((anchor || saved > 0) && marker?.dataset.scrollEntry !== key) return;
+      if (restoreProduct && !main?.querySelector('[data-product-scroll-ready="true"]')) return;
       if (anchor && saved === undefined) {
         const target = document.getElementById(anchor);
         if (!target) return;
@@ -87,19 +91,26 @@ export default function ScrollToTop() {
         interrupt();
         return;
       }
-      mutations.disconnect();
+      if (!restoreProduct) mutations.disconnect();
+      clearTimeout(settleTimer);
       const y = saved ?? 0;
       const limit = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
       const next = Math.min(y, limit);
       if (window.scrollY !== next || window.scrollX) {
         window.scrollTo({ top: next, left: 0, behavior: 'instant' });
       }
-      if (limit >= y && Math.abs(window.scrollY - y) <= 1) interrupt();
+      if (limit >= y && Math.abs(window.scrollY - y) <= 1) {
+        // Related products, comments, and the sticky header can shift the
+        // restored page after its first paint. Reapply through a brief quiet
+        // window, and stop immediately if the user interacts.
+        if (restoreProduct) settleTimer = setTimeout(interrupt, 350);
+        else interrupt();
+      }
     };
 
     if (pending) {
       mutations = new MutationObserver(restore);
-      mutations.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-scroll-entry'] });
+      mutations.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-scroll-entry', 'data-product-scroll-ready'] });
       mutations.observe(document.body, { attributes: true, attributeFilter: ['data-hdmarket-modal-scroll-y'] });
       resize = new ResizeObserver(restore);
       resize.observe(document.body);

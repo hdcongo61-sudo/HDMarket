@@ -16,7 +16,9 @@
     "android": "npm run build && npx cap sync android && npx cap open android",
     "test:e2e": "playwright test",
     "test:e2e:report": "playwright show-report",
-    "audit:lighthouse": "lhci autorun"
+    "audit:lighthouse": "lhci autorun",
+    "sitemap:refresh": "node scripts/generate-sitemap.mjs",
+    "prebuild": "node scripts/generate-sitemap.mjs --render-only"
   },
   "dependencies": {
     "@capacitor/android": "^8.0.1",

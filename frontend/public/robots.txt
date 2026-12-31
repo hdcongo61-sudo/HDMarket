@@ -1,0 +1,14 @@
+User-agent: *
+Disallow: /admin/
+Disallow: /founder/
+Disallow: /seller/
+Disallow: /cart
+Disallow: /orders/
+Disallow: /payment/
+Disallow: /profile
+Disallow: /notifications
+Disallow: /product-preview/
+Disallow: /settings/
+Disallow: /login
+Disallow: /register
+Sitemap: https://www.hdmarket.store/sitemap.xml

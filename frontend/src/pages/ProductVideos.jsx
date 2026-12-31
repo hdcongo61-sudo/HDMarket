@@ -5,12 +5,13 @@ import { startVideoWatch, stopVideoWatch } from '../utils/videoWatchTracker';
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import Hls from 'hls.js';
-import { ArrowLeftIcon, ArrowPathIcon, ArrowUturnLeftIcon, BookmarkIcon, ChatBubbleLeftIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, EllipsisHorizontalIcon, HeartIcon, MagnifyingGlassIcon, MapPinIcon, PaperAirplaneIcon, PlayIcon, ShareIcon, ShoppingBagIcon, ShoppingCartIcon, SpeakerWaveIcon, SpeakerXMarkIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { ArrowLeftIcon, ArrowPathIcon, ArrowUturnLeftIcon, BookmarkIcon, ChatBubbleLeftIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, EllipsisHorizontalIcon, Squares2X2Icon, RectangleStackIcon, HeartIcon, MagnifyingGlassIcon, MapPinIcon, PaperAirplaneIcon, PlayIcon, ShareIcon, ShoppingBagIcon, ShoppingCartIcon, SpeakerWaveIcon, SpeakerXMarkIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import AuthContext from '../context/AuthContext';
 import CartContext from '../context/CartContext';
 import { useAppSettings } from '../context/AppSettingsContext';
+import { useCountry } from '../context/CountryContext';
 import { useToast } from '../context/ToastContext';
 import { buildProductPath, buildShopPath } from '../utils/links';
 import { readRouteViewCache, writeRouteViewCache } from '../utils/routeViewCache';
@@ -58,6 +59,33 @@ const requiresAttributeSelection = product => product?.attributes?.some(attribut
   attribute?.name && (attribute.required || attribute.options?.length));
 
 const formatTime = seconds => Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
+
+function VideoGalleryCard({ video, onOpen }) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const product = video.product || {};
+  const title = product.title || video.caption || 'Vidéo produit';
+  const thumbnail = video.thumbnailUrl || product.images?.[0];
+  return (
+    <button
+      type="button"
+      aria-label={`Regarder : ${title}`}
+      onClick={onOpen}
+      className="relative isolate block aspect-[3/4] w-full overflow-hidden bg-neutral-800 text-left text-white focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-orange-400"
+    >
+      {thumbnail && !imageFailed ? (
+        <img src={thumbnail} alt="" loading="lazy" decoding="async" onError={() => setImageFailed(true)} className="absolute inset-0 h-full w-full object-cover" />
+      ) : <span className="absolute inset-0 grid place-items-center"><PlayIcon aria-hidden="true" className="h-8 w-8 text-white/65" /></span>}
+      <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-2 pb-2 pt-8">
+        <span className="flex items-center gap-1 text-xs font-semibold tabular-nums drop-shadow">
+          <PlayIcon aria-hidden="true" className="h-4 w-4 shrink-0 fill-white" />
+          {compactNumber(video.counters?.views)}
+          <span className="sr-only"> vues</span>
+        </span>
+        <span className="mt-1 block truncate text-[11px] font-medium text-white/90">{title}</span>
+      </span>
+    </button>
+  );
+}
 
 function VideoAction({ label, value, active = false, onClick, children }) {
   return (
@@ -806,7 +834,8 @@ function CommentsSheet({ video, onClose, onCountChange }) {
 }
 
 export default function ProductVideos() {
-  const { user } = useContext(AuthContext);
+  const { user, loading: authLoading } = useContext(AuthContext);
+  const { country, loading: countryLoading } = useCountry();
   const { addItem, cart } = useContext(CartContext);
   const cartProductIds = useMemo(
     () => new Set((cart?.items || []).map((item) => String(item?.product?._id || item?.product || '')).filter(Boolean)),
@@ -817,6 +846,10 @@ export default function ProductVideos() {
   const navigate = useNavigate();
   const location = useLocation();
   const containerRef = useRef(null);
+  const galleryRef = useRef(null);
+  const gallerySentinel = useRef(null);
+  const galleryScroll = useRef(0);
+  const playerPosition = useRef(0);
   const loadingRef = useRef(false);
   const requestRef = useRef(null);
   const engagementPending = useRef(new Set());
@@ -837,11 +870,16 @@ export default function ProductVideos() {
   const [reportReason, setReportReason] = useState('');
   const [capabilities, setCapabilities] = useState(null);
   const requestedVideoId = useMemo(() => new URLSearchParams(location.search).get('video'), [location.search]);
+  const galleryMode = useMemo(() => new URLSearchParams(location.search).get('view') === 'grid', [location.search]);
+  const lastModeRef = useRef(galleryMode);
+  const countryScope = String(country?.id || country?._id || country?.code || 'default');
+  const viewerScope = String(user?._id || user?.id || 'guest');
+  const scopeReady = !authLoading && !countryLoading;
   // One cache entry per discovery view so returning to /videos restores the
   // exact feed (items, pagination cursor, last slide) instead of reloading.
   const feedCacheKey = useMemo(
-    () => ['videos:feed', filter, submittedSearch || 'all'].join(':'),
-    [filter, submittedSearch]
+    () => 'videos:feed:v3:' + JSON.stringify([viewerScope, countryScope, filter, submittedSearch || 'all']),
+    [viewerScope, countryScope, filter, submittedSearch]
   );
   const { saveData, slowConnection } = useNetworkProfile();
   const defaultMuted = capabilities?.defaultMuted ?? Boolean(getRuntimeValue('product_video_default_muted', true));
@@ -866,14 +904,14 @@ export default function ProductVideos() {
   }, []);
 
   const loadPage = useCallback(
-    async ({ reset = false } = {}) => {
-      if ((!reset && loadingRef.current) || (!reset && (!hasMore || feedError))) return;
+    async ({ reset = false, retry = false } = {}) => {
+      if (!scopeReady || (!reset && loadingRef.current) || (!reset && (!hasMore || (feedError && !retry)))) return;
       requestRef.current?.abort();
       const controller = new AbortController();
       requestRef.current = controller;
       setFeedError(false);
       loadingRef.current = true;
-      if (reset) setLoading(true);
+      setLoading(true);
       try {
         const pageCursor = reset ? 0 : cursor;
         const { data } = await api.get('/product-videos/feed', {
@@ -901,7 +939,10 @@ export default function ProductVideos() {
         setHasMore(nextHasMore);
         if (reset) {
           setCurrentIndex(0);
+          playerPosition.current = 0;
+          galleryScroll.current = 0;
           containerRef.current?.scrollTo({ top: 0 });
+          galleryRef.current?.scrollTo({ top: 0 });
         }
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -914,7 +955,7 @@ export default function ProductVideos() {
         }
       }
     },
-    [cursor, feedCacheKey, filter, hasMore, feedError, showToast, submittedSearch]
+    [cursor, feedCacheKey, filter, hasMore, feedError, showToast, submittedSearch, scopeReady]
   );
 
   useLayoutEffect(() => {
@@ -924,6 +965,10 @@ export default function ProductVideos() {
     requestRef.current = null;
     loadingRef.current = false;
     setFeedError(false);
+    galleryScroll.current = 0;
+    playerPosition.current = 0;
+    galleryRef.current?.scrollTo({ top: 0 });
+    if (!scopeReady) { setItems([]); setLoading(true); return; }
     const cached = readRouteViewCache(feedCacheKey);
     if (cached && Array.isArray(cached.items) && cached.items.length) {
       setItems(cached.items);
@@ -939,7 +984,7 @@ export default function ProductVideos() {
     loadPage({ reset: true });
     // loadPage intentionally re-runs only when discovery criteria change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter, submittedSearch, feedCacheKey]);
+  }, [filter, submittedSearch, feedCacheKey, scopeReady]);
 
   // Keep the last-viewed slide in sync with the cache so a later restore can
   // land on it.
@@ -954,13 +999,14 @@ export default function ProductVideos() {
   // user was watching.
   const restoredFeedRef = useRef('');
   useLayoutEffect(() => {
-    if (!items.length || restoredFeedRef.current === feedCacheKey) return;
+    if (galleryMode || !items.length || restoredFeedRef.current === feedCacheKey) return;
     const cached = readRouteViewCache(feedCacheKey);
     if (!cached || !Array.isArray(cached.items) || !cached.items.length) return;
     restoredFeedRef.current = feedCacheKey;
     const index = Math.min(Number(cached.currentIndex) || 0, items.length - 1);
+    playerPosition.current = index;
     if (index > 0) containerRef.current?.scrollTo({ top: index * containerRef.current.clientHeight });
-  }, [items.length, feedCacheKey]);
+  }, [items.length, feedCacheKey, galleryMode]);
 
   useEffect(() => {
     if (!requestedVideoId) return;
@@ -968,6 +1014,7 @@ export default function ProductVideos() {
     api.get(`/product-videos/${requestedVideoId}`, { silentGlobalError: true }).then(({ data }) => {
       if (!active || !data?._id) return;
       setItems((current) => [data, ...current.filter((item) => item._id !== data._id)]);
+      playerPosition.current = 0;
       setCurrentIndex(0);
       containerRef.current?.scrollTo({ top: 0 });
     }).catch(() => {});
@@ -977,8 +1024,40 @@ export default function ProductVideos() {
   }, [requestedVideoId]);
 
   useEffect(() => {
-    if (currentIndex >= items.length - 3) loadPage();
-  }, [currentIndex, items.length, loadPage]);
+    if (!galleryMode && currentIndex >= items.length - 3) loadPage();
+  }, [currentIndex, items.length, loadPage, galleryMode]);
+
+  useEffect(() => {
+    if (!galleryMode || !hasMore || loading || feedError || !gallerySentinel.current || !galleryRef.current || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) loadPage(); }, { root: galleryRef.current, rootMargin: '180px' });
+    observer.observe(gallerySentinel.current);
+    return () => observer.disconnect();
+  }, [galleryMode, hasMore, loading, feedError, loadPage]);
+
+  const changeMode = useCallback((showGallery, selectedIndex = currentIndex) => {
+    if (showGallery === galleryMode) return;
+    if (showGallery) playerPosition.current = currentIndex;
+    else {
+      galleryScroll.current = galleryRef.current?.scrollTop ?? galleryScroll.current;
+      playerPosition.current = selectedIndex;
+      restoredFeedRef.current = feedCacheKey;
+      setCurrentIndex(selectedIndex);
+    }
+    const params = new URLSearchParams(location.search);
+    if (showGallery) params.set('view', 'grid'); else params.delete('view');
+    navigate({ pathname: location.pathname, search: params.toString() }, { preventScrollReset: true });
+  }, [currentIndex, galleryMode, feedCacheKey, location.pathname, location.search, navigate]);
+
+  useLayoutEffect(() => {
+    if (lastModeRef.current === galleryMode) return;
+    lastModeRef.current = galleryMode;
+    if (galleryMode) galleryRef.current?.scrollTo({ top: galleryScroll.current });
+    else if (containerRef.current) {
+      const target = Math.max(0, Math.min(items.length - 1, playerPosition.current));
+      setCurrentIndex(target);
+      containerRef.current.scrollTo({ top: target * containerRef.current.clientHeight });
+    }
+  }, [galleryMode, items.length]);
 
   useEffect(() => () => requestRef.current?.abort(), []);
 
@@ -1115,7 +1194,7 @@ export default function ProductVideos() {
 
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (cartSheetVideo || commentsVideo || reportVideo || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target?.tagName)) return;
+      if (galleryMode || cartSheetVideo || commentsVideo || reportVideo || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target?.tagName)) return;
       if (event.key === 'ArrowDown' || event.key === 'PageDown') {
         event.preventDefault();
         scrollTo(currentIndex + 1);
@@ -1126,14 +1205,14 @@ export default function ProductVideos() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentIndex, scrollTo, cartSheetVideo, commentsVideo, reportVideo]);
+  }, [currentIndex, scrollTo, cartSheetVideo, commentsVideo, reportVideo, galleryMode]);
 
-  if (loading && !items.length) return <RoutePageSkeleton />;
+  if (loading && !items.length && !galleryMode) return <RoutePageSkeleton />;
 
   return (
-    <div className="relative mx-auto h-[calc(100dvh-64px-env(safe-area-inset-top,0px))] w-full overflow-hidden bg-neutral-950 lg:h-[calc(100dvh-7rem-env(safe-area-inset-top,0px))] lg:max-w-[520px] lg:rounded-t-3xl lg:shadow-2xl">
+    <div className={`relative mx-auto h-[calc(100dvh-64px-env(safe-area-inset-top,0px))] w-full overflow-hidden bg-neutral-950 lg:h-[calc(100dvh-7rem-env(safe-area-inset-top,0px))] lg:rounded-t-3xl lg:shadow-2xl ${galleryMode ? "flex flex-col lg:max-w-5xl" : "lg:max-w-[520px]"}`}>
       {/* z-30 keeps the header under the navbar's mobile menu overlay (z-40). */}
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-30 bg-gradient-to-b from-black/60 via-black/25 to-transparent pb-8 pt-3">
+      <header className={`pointer-events-none inset-x-0 top-0 z-30 pt-3 ${galleryMode ? "relative shrink-0 bg-neutral-950 pb-3" : "absolute bg-gradient-to-b from-black/60 via-black/25 to-transparent pb-8"}`}>
         <div className="mx-3 flex items-center gap-2">
           <button type="button" aria-label="Retour" title="Retour"
             onClick={() => window.history.state?.idx > 0 ? navigate(-1) : navigate('/', { replace: true })}
@@ -1176,6 +1255,16 @@ export default function ProductVideos() {
               </button>
             ) : null}
           </form>
+          <button
+            type="button"
+            aria-label={galleryMode ? 'Afficher le flux vidéo' : 'Afficher la galerie de vidéos'}
+            title={galleryMode ? 'Flux vidéo' : 'Galerie'}
+            aria-pressed={galleryMode}
+            onClick={() => changeMode(!galleryMode)}
+            className={`pointer-events-auto grid h-11 w-11 shrink-0 place-items-center rounded-full border text-white focus-visible:outline focus-visible:outline-2 ${galleryMode ? "border-orange-500 bg-orange-600" : "border-white/20 bg-black/55"}`}
+          >
+            {galleryMode ? <RectangleStackIcon aria-hidden="true" className="h-5 w-5" /> : <Squares2X2Icon aria-hidden="true" className="h-5 w-5" />}
+          </button>
         </div>
         <div className="pointer-events-auto mt-2 flex gap-1.5 overflow-x-auto px-3 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {FILTERS.map(([key, label]) => (
@@ -1204,8 +1293,23 @@ export default function ProductVideos() {
         ) : null}
       </header>
 
-      {feedError ? <div role="alert" className="absolute left-4 right-4 top-24 z-30 rounded-xl bg-black/90 p-4 text-center text-white">Chargement interrompu. <button className="underline" onClick={() => loadPage({ reset: true })}>Réessayer</button></div> : null}
-      {!items.length ? (
+      {feedError && !galleryMode ? <div role="alert" className="absolute left-4 right-4 top-24 z-30 rounded-xl bg-black/90 p-4 text-center text-white">Chargement interrompu. <button className="underline" onClick={() => loadPage({ reset: true })}>Réessayer</button></div> : null}
+      {galleryMode ? (
+        <div ref={galleryRef} onScroll={event => { galleryScroll.current = event.currentTarget.scrollTop; }} className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain pb-[calc(1rem+env(safe-area-inset-bottom,0px))]" aria-label="Galerie de vidéos">
+          <div className="flex items-center justify-between gap-2 px-3 py-3 text-white">
+            <h1 className="text-base font-semibold">{submittedSearch ? 'Résultats vidéos' : 'Galerie de vidéos'}</h1>
+            <span className="text-xs text-white/60" aria-live="polite">{items.length} vidéo{items.length === 1 ? '' : 's'} affichée{items.length === 1 ? '' : 's'}</span>
+          </div>
+          {items.length ? <div className="grid grid-cols-3 gap-[2px] sm:grid-cols-4 lg:grid-cols-5">
+            {items.map((video, index) => <VideoGalleryCard key={video._id} video={video} onOpen={() => changeMode(false, index)} />)}
+          </div> : !loading && !feedError ? (
+            <div className="px-6 py-16 text-center text-sm text-white/70">Aucune vidéo pour ce filtre.{submittedSearch ? <button type="button" onClick={clearSearch} className="mx-auto mt-3 block rounded-lg bg-white px-4 py-2 font-semibold text-black">Voir toutes les vidéos</button> : null}</div>
+          ) : null}
+          <div ref={gallerySentinel} className="flex min-h-16 items-center justify-center px-3 py-4 text-sm text-white/70">
+            {loading ? <span role="status" className="flex items-center gap-2"><ArrowPathIcon aria-hidden="true" className="h-5 w-5 animate-spin" /> Chargement des vidéos…</span> : feedError ? <button type="button" onClick={() => loadPage({ reset: !items.length, retry: true })} className="rounded-lg border border-white/25 px-4 py-2 text-white">Réessayer</button> : hasMore ? <button type="button" onClick={() => loadPage()} className="rounded-lg border border-white/25 px-4 py-2 text-white">Afficher plus de vidéos</button> : items.length ? <span>Vous avez vu toutes les vidéos.</span> : null}
+          </div>
+        </div>
+      ) : !items.length ? (
         <div className="grid h-full place-items-center px-8 text-center text-white">
           <div>
             <PlayIcon className="mx-auto mb-4 opacity-50 h-[42px] w-[42px]" />
@@ -1225,6 +1329,7 @@ export default function ProductVideos() {
           onScroll={(event) => {
             const element = event.currentTarget;
             const index = Math.round(element.scrollTop / Math.max(1, element.clientHeight));
+            playerPosition.current = index;
             if (index !== currentIndex) setCurrentIndex(index);
           }}
         >
@@ -1265,7 +1370,7 @@ export default function ProductVideos() {
         </div>
       )}
 
-      <div className="pointer-events-none absolute right-3 top-1/2 z-30 hidden -translate-y-1/2 flex-col gap-2 lg:flex">
+      <div className={`pointer-events-none absolute right-3 top-1/2 z-30 hidden -translate-y-1/2 flex-col gap-2 ${galleryMode ? "" : "lg:flex"}`}>
         <button type="button" onClick={() => scrollTo(currentIndex - 1)} disabled={currentIndex === 0} className="pointer-events-auto grid h-10 w-10 place-items-center rounded-full bg-black/45 text-white disabled:opacity-25"><ChevronUpIcon className="h-5 w-5" /></button>
         <button type="button" onClick={() => scrollTo(currentIndex + 1)} disabled={currentIndex >= items.length - 1} className="pointer-events-auto grid h-10 w-10 place-items-center rounded-full bg-black/45 text-white disabled:opacity-25"><ChevronDownIcon className="h-5 w-5" /></button>
       </div>
