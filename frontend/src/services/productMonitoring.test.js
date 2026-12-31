@@ -22,6 +22,13 @@ describe('monitoring privacy', () => {
     } });
     expect(result.properties).toEqual({ $current_url: 'https://hdmarket.store/orders/:detail', auth_state: 'guest', $session_id: 'session', $set: { role: 'user' } });
   });
+  it('preserves only the configured public ingestion token required by the SDK', () => {
+    const key = 'phc_test_project';
+    const event = token => ({ event: '$pageview', properties: { token, email: 'private', access_token: 'secret', $session_id: 'session' } });
+    expect(sanitizeMonitoringEvent(event(key), key).properties).toEqual({ token: key, $session_id: 'session' });
+    expect(sanitizeMonitoringEvent(event('phc_other_project'), key).properties).toEqual({ $session_id: 'session' });
+    expect(sanitizeMonitoringEvent(event('private-auth-token'), 'private-auth-token').properties).toEqual({ $session_id: 'session' });
+  });
   it('drops unapproved event types', () => expect(sanitizeMonitoringEvent({ event: '$autocapture', properties: { text: 'private' } })).toBeNull());
 });
 

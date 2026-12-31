@@ -28,9 +28,14 @@ export const monitoringPage = (pathname) => {
   const publicPages = ['search', 'products', 'shops', 'cart', 'profile', 'videos', 'suggestions', 'login', 'register', 'favorites', 'notifications'];
   return publicPages.includes(parts[0]) ? `/${parts[0]}` : '/other';
 };
-export const sanitizeMonitoringEvent = event => {
+export const sanitizeMonitoringEvent = (event, expectedProjectKey = key) => {
   if (!event || !allowedEvents.has(event.event)) return null;
   const properties = Object.fromEntries(Object.entries(event.properties || {}).filter(([name]) => allowedProperties.has(name)));
+  // The SDK requires its public project ingestion token. Never carry an arbitrary
+  // application/session token through the privacy allowlist.
+  if (isPublicPostHogKey(expectedProjectKey) && event.properties?.token === expectedProjectKey) {
+    properties.token = expectedProjectKey;
+  }
   for (const key of ['$set', '$set_once']) {
     if (properties[key]) properties[key] = Object.fromEntries(Object.entries(properties[key]).filter(([name]) => ['account_type', 'role'].includes(name)));
   }

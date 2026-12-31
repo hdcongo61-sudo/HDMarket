@@ -1,5 +1,6 @@
 import posthog from 'posthog-js';
 import { guardMonitoringTransport } from '../../src/services/monitoringTransport';
+import { sanitizeMonitoringEvent } from '../../src/services/productMonitoring';
 
 let allowed = true;
 posthog.init('phc_test', {
@@ -10,13 +11,13 @@ posthog.init('phc_test', {
   disable_conversations: true, disable_product_tours: true,
   opt_out_persistence_by_default: true,
   opt_out_useragent_filter: true,
-  before_send: event => allowed ? event : null
+  before_send: event => allowed ? sanitizeMonitoringEvent(event, 'phc_test') : null
 });
 const guard = guardMonitoringTransport(posthog, () => allowed);
 if (!guard) throw new Error('Installed SDK dispatch interface changed');
 window.privacyTransportTest = {
   queueThenWithdraw() {
-    posthog.capture('queued_with_consent');
+    posthog.capture('$pageview', { page: '/queued' });
     allowed = false;
     posthog.opt_out_capturing();
     guard.revoke();
@@ -25,7 +26,7 @@ window.privacyTransportTest = {
     allowed = true;
     guard.resume();
     posthog.opt_in_capturing({ captureEventName: false });
-    posthog.capture('new_consent', {}, { send_instantly: true });
+    posthog.capture('$pageview', { page: '/new' }, { send_instantly: true });
   }
 };
 document.getElementById('status').textContent = 'Transport ready';
