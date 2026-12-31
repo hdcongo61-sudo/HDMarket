@@ -1,3 +1,4 @@
+import { formatScheduledDate } from '../utils/listingSchedule';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import api, { isApiPossiblyCommittedError, verifyTransactionCodeAvailability } from '../services/api';
 import useCommissionRate from '../hooks/useCommissionRate';
@@ -373,15 +374,15 @@ export default function PaymentForm({ product, onSubmitted }) {
     waiting: {
       title: 'Paiement en attente de validation',
       description:
-        'Votre paiement a été reçu et est en cours de vérification par notre équipe. Votre annonce sera publiée sous 24h après approbation.',
+        product.scheduledPublishAt?'Votre paiement est en cours de vérification. L’annonce sera publiée à la date prévue ou après validation si celle-ci intervient plus tard.':'Votre paiement a été reçu et est en cours de vérification par notre équipe. Votre annonce sera publiée après approbation.',
       icon: ClockIcon,
       tone: 'bg-amber-50 border-amber-200 text-amber-800',
       iconColor: 'text-amber-500'
     },
     verified: {
-      title: 'Paiement vérifié - Annonce active',
+      title: product.status==='scheduled'?'Paiement vérifié - Publication programmée':'Paiement vérifié - Annonce active',
       description:
-        'Votre paiement a été validé avec succès. Votre annonce est maintenant visible par tous les acheteurs sur la plateforme.',
+        product.status==='scheduled'?'Votre paiement est validé. Votre annonce sera publiée automatiquement à la date prévue.':'Votre paiement a été validé avec succès. Votre annonce est maintenant visible par tous les acheteurs sur la plateforme.',
       icon: CheckCircleIcon,
       tone: 'bg-green-50 border-green-200 text-green-800',
       iconColor: 'text-green-500'
@@ -400,7 +401,7 @@ export default function PaymentForm({ product, onSubmitted }) {
     ? {
         title: 'Complément en cours de vérification',
         description:
-          'Votre prix actuel reste visible. Le nouveau prix sera publié automatiquement après validation du complément.',
+          product.status==='scheduled'?'Votre annonce reste invisible jusqu’à la date programmée et à la validation du complément.':'Votre prix actuel reste visible. Le nouveau prix sera publié automatiquement après validation du complément.',
         icon: ClockIcon,
         tone: 'bg-amber-50 border-amber-200 text-amber-800',
         iconColor: 'text-amber-500'
@@ -529,8 +530,11 @@ export default function PaymentForm({ product, onSubmitted }) {
         <p className="text-gray-500 dark:text-slate-400">
           {isReconciliation
             ? `Le prix actuel reste à ${formatCurrency(product.price)} jusqu’à validation.`
-            : 'Finalisez votre publication en payant la commission'}
+            : product.scheduledPublishAt?'Payez les frais de publication à l’avance.':'Finalisez votre publication en payant la commission'}
         </p>
+        {product.scheduledPublishAt&&product.status!=='approved'&&<p className="mt-2 rounded-xl bg-blue-50 p-3 text-sm font-semibold text-blue-900 dark:bg-blue-950 dark:text-blue-200">
+          Publication prévue : {formatScheduledDate(product.scheduledPublishAt)}. Aucun nouveau paiement à cette date si le prix n’a pas nécessité de complément.
+        </p>}
       </div>
 
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 shadow-sm border border-gray-100 dark:border-slate-700 space-y-6">

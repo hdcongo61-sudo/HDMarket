@@ -79,6 +79,7 @@ export function SellerHome() {
   const assistant = useSellerResource('/shops/me/assistant-shop', { enabled: !shop });
   const assignedShop = assistant.data?.data?.shop;
   const pending = Array.isArray(listings.data) ? listings.data.filter(p => p.status === 'pending').length : null;
+  const scheduled = Array.isArray(listings.data) ? listings.data.filter(p => p.status === 'scheduled').length : null;
   const quoteCount = Array.isArray(quotations.data?.items) ? quotations.data.items.filter(q => ['PENDING', 'COUNTERED'].includes(q.status)).length : null;
   const capped = quoteCount === 200;
   const newOrders = sellerSummaryCount(summary, 'new');
@@ -122,6 +123,7 @@ export function SellerHome() {
           <Row to="/seller/quotations" icon={DocumentTextIcon} tone="blue" title="Demandes de prix" sub="Consultez les négociations ouvertes" count={quoteCount} showCount capped={capped} />
           <Row to="/seller/orders/ready_for_pickup" icon={BuildingStorefrontIcon} tone="green" title="Retraits à remettre" sub="Commandes prêtes au retrait" count={pickups} showCount />
         </div>
+        {scheduled>0&&<div className="mt-3 rounded-xl border border-blue-200 bg-blue-50 p-2 dark:bg-blue-950 dark:border-blue-800"><Row to="/seller/products?status=scheduled" icon={ClockIcon} tone="blue" title="Annonces programmées" sub="Publications à venir" count={scheduled} showCount /></div>}
         {(listings.error || quotations.error || summaryRequest?.error) && <p role="status" className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300">Certaines données sont indisponibles. Actualisez le tableau de bord.</p>}
         {assignedShop && <Link to="/seller/assistant/workspace" className="mt-3 flex min-h-11 items-center gap-2 rounded-xl border border-[#eae6e1] bg-white px-3 text-sm font-bold dark:border-neutral-800 dark:bg-neutral-900"><UserGroupIcon className="h-5 w-5 text-[#e85d00]" /> Espace assistant · {assignedShop.shopName || assignedShop.name}</Link>}
       </div>

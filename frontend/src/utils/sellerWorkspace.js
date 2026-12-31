@@ -9,7 +9,7 @@ export const sellerTabForPath = (path = '') => {
   return 'more';
 };
 
-export const SELLER_LISTING_STATUSES = ['all', 'pending', 'approved', 'rejected', 'disabled'];
+export const SELLER_LISTING_STATUSES = ['all', 'pending', 'scheduled', 'approved', 'rejected', 'disabled'];
 export const readSellerListingStatus = (param) => SELLER_LISTING_STATUSES.includes(param) ? param : null;
 
 const dayKey = (date) => date.toISOString().slice(0, 10);

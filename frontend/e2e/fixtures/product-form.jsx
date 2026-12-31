@@ -16,6 +16,7 @@ const editing = params.has('edit');
 const embedded = params.has('embedded');
 const existing = {
   _id: 'test-product', title: params.has('newRevision')?'Annonce modifiée ailleurs':'Commode en bois clair', description: 'Une commode avec trois tiroirs et des poignées en laiton.',
+  ...(params.has('scheduledEdit')?{status:'scheduled',scheduledPublishAt:new Date(Date.now()+48*60*60*1000).toISOString(),listingFeeSettled:true,listingFeeStatus:'PAID'}:params.has('approvedEdit')?{status:'approved',listingFeeSettled:true}:{}),
   price: 75000, category: 'meubles', condition: 'new', deliveryAvailable: true, pickupAvailable: true,
   images: ['/favicon.svg'], attributes: [{ name: 'Modèle', type: 'select', options: ['Petit modèle'], optionPrices: { 'petit modèle': 45000 }, optionImages: { 'petit modèle': 0 } }]
 };

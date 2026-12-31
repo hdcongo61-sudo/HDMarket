@@ -400,7 +400,7 @@ export function useNotificationStore({ enabled, scope, token, countryId, country
       source = new EventSource(url.toString());
       source.onopen = () => scheduleRefresh(false);
       source.onmessage = event => {
-        try { if (JSON.parse(event.data)?.type === 'connected') return; } catch {}
+        try { const payload=JSON.parse(event.data); if(payload?.type==='connected')return; if(['product_approval','product_approved','product_rejection','product_rejected'].includes(payload?.event))window.dispatchEvent(new Event('hdmarket:seller-listings-changed')); } catch {}
         scheduleRefresh();
         window.dispatchEvent(new Event('hdmarket:admin-counts-refresh'));
       };
@@ -415,6 +415,7 @@ export function useNotificationStore({ enabled, scope, token, countryId, country
     socket.on('notifications:refresh', payload => {
       scheduleRefresh();
       window.dispatchEvent(new Event('hdmarket:admin-counts-refresh'));
+      if(['product_approval','product_approved','product_rejection','product_rejected'].includes(payload?.event))window.dispatchEvent(new Event('hdmarket:seller-listings-changed'));
       if (shouldRefreshOrdersFromNotification(payload?.event)) window.dispatchEvent(new Event('hdmarket:orders-refresh'));
     });
     socket.on('connect_error', startSse);

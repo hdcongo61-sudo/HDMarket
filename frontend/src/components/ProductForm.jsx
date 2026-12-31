@@ -1,3 +1,4 @@
+import { toLocalDateTime,scheduleFromLocal,tomorrowAtNine,isValidSchedule,canScheduleListing,MAX_SCHEDULE_DAYS } from '../utils/listingSchedule';
 import MarketingPackLauncher from './commerce-ai/MarketingPackLauncher';
 import ProductWritingAssistant from './ProductWritingAssistant';
 import StudioErrorBoundary from './image-studio/StudioErrorBoundary';
@@ -126,7 +127,8 @@ const createEmptyProductForm = () => ({
   pickupAvailable: true,
   deliveryFeeEnabled: true,
   deliveryFee: '',
-  socialVideoUrl: ''
+  socialVideoUrl: '',
+  scheduledPublishAt: ''
 });
 const createDefaultExpandedSections = () => ({
   info: true,
@@ -182,6 +184,7 @@ export default function ProductForm(props) {
     onCancel
   } = props;
   const isEditing = Boolean(productId);
+  const scheduleAllowed = !isEditing || Boolean(initialValues&&canScheduleListing(initialValues));
   const { runtime, app, defaultCurrency, isFeatureEnabled } = useAppSettings();
   const installmentsEnabled = isFeatureEnabled('enable_installments', { defaultValue: true });
   const { commissionRatePercent, commissionRateLabel, hasConfiguredRate } = useCommissionRate();
@@ -1742,6 +1745,10 @@ export default function ProductForm(props) {
       return;
     }
     setValidationSummary([]);
+    if (scheduleAllowed && form.scheduledPublishAt && (!isEditing || form.scheduledPublishAt!==initialFormRef.current?.scheduledPublishAt) && !isValidSchedule(form.scheduledPublishAt)) {
+      await appAlert('Choisissez une date de publication entre une minute et 90 jours à venir.');
+      return;
+    }
 
     if (form.socialVideoUrl?.trim() && !isValidSocialVideoUrl(form.socialVideoUrl)) {
       goToStep(1);
@@ -1937,6 +1944,11 @@ export default function ProductForm(props) {
       }else if(draftKey&&photoUploadItems.length)await persistDraft({key:draftKey,snapshot:buildDraftSnapshot(),generation:draftGenerationRef.current});
       Object.entries(form).forEach(([k, v]) => {
         if (['wholesaleTiers', 'attributes', 'physical', 'tagIds', 'aiTagIds'].includes(k)) return;
+        if(k==='scheduledPublishAt'){
+          if(!scheduleAllowed||unchanged(k,v)||(!productId&&!v))return;
+          data.append(k,v||'');
+          return;
+        }
         if (['wholesaleEnabled', 'onlineExclusive'].includes(k) && !isBoutiqueOwner) return;
         if (
           ['discount', 'installmentMinAmount', 'installmentDuration', 'installmentLatePenaltyRate', 'deliveryFee'].includes(k) &&
@@ -2176,6 +2188,7 @@ export default function ProductForm(props) {
     }
     editCompletedRef.current=false;
     const hydratedForm = {
+      scheduledPublishAt: canScheduleListing(initialValues)&&initialValues.scheduledPublishAt?new Date(initialValues.scheduledPublishAt).toISOString():'',
       title: initialValues.title || '',
       description: initialValues.description || '',
       brand: initialValues.brand || '',
@@ -4108,6 +4121,26 @@ export default function ProductForm(props) {
             <button type="button" className="no-ui-btn pf-text-action" onClick={()=>goToStep(0)}>Modifier les informations</button>
           </details>
         </div>
+        {scheduleAllowed && <section className="pf-card space-y-3" aria-label="Programmation de publication">
+          <div>
+            <h2 className="pf-group-heading">Date de publication</h2>
+            <p className="text-xs text-neutral-500 mt-1">Préparez votre annonce maintenant et choisissez quand elle sera visible.</p>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" aria-pressed={!form.scheduledPublishAt} onClick={()=>setForm(f=>({...f,scheduledPublishAt:''}))}
+              className={`no-ui-btn min-h-11 rounded-xl border px-3 py-2 text-sm font-bold ${!form.scheduledPublishAt?'border-[#e85d00] bg-orange-50 text-orange-800 dark:bg-orange-950 dark:text-orange-200':'border-neutral-200 text-neutral-700 dark:border-neutral-700 dark:text-neutral-200'}`}>Dès validation</button>
+            <button type="button" aria-pressed={Boolean(form.scheduledPublishAt)} onClick={()=>setForm(f=>({...f,scheduledPublishAt:f.scheduledPublishAt||tomorrowAtNine()}))}
+              className={`no-ui-btn min-h-11 rounded-xl border px-3 py-2 text-sm font-bold ${form.scheduledPublishAt?'border-[#e85d00] bg-orange-50 text-orange-800 dark:bg-orange-950 dark:text-orange-200':'border-neutral-200 text-neutral-700 dark:border-neutral-700 dark:text-neutral-200'}`}>Programmer</button>
+          </div>
+          {form.scheduledPublishAt&&<label className="grid gap-1.5 text-sm font-semibold text-neutral-700 dark:text-neutral-200">
+            Date et heure (heure locale de votre appareil)
+            <input aria-label="Date et heure de publication" type="datetime-local" className="min-h-12 w-full min-w-0 rounded-xl border border-neutral-300 bg-white px-3 text-sm dark:bg-neutral-900 dark:border-neutral-700"
+              min={isEditing&&form.scheduledPublishAt===initialFormRef.current?.scheduledPublishAt?undefined:toLocalDateTime(new Date(Date.now()+60000))} max={toLocalDateTime(new Date(Date.now()+MAX_SCHEDULE_DAYS*86400000))}
+              value={toLocalDateTime(form.scheduledPublishAt)} onChange={event=>setForm(f=>({...f,scheduledPublishAt:scheduleFromLocal(event.target.value)}))}/>
+          </label>}
+          <p className="text-xs leading-5 text-neutral-500">{form.scheduledPublishAt?'Payez les frais dès maintenant. L’annonce restera invisible jusqu’à la date choisie et la validation du paiement. Aucun deuxième paiement le jour prévu.':'L’annonce sera visible après la validation des frais.'}</p>
+          {isEditing&&['scheduled','disabled'].includes(initialValues?.status)&&<p className="text-xs text-neutral-500">Pour annuler la publication sans rendre l’annonce visible, désactivez-la depuis vos annonces.</p>}
+        </section>}
         <div className={`pf-card pf-fee-card ${hasConfiguredRate && (isEditing ? additionalListingFeePreview : listingFeeRequiredPreview) === 0 ? 'is-free' : ''}`}>
             <div className="space-y-3">
                   {isEditing && <h2 className="pf-group-heading">Impact de cette modification</h2>}
@@ -4196,7 +4229,7 @@ export default function ProductForm(props) {
 
         <ProductFormActions activeStep={activeStep} onStep={goToStep} onContinue={continueStep}
           loading={loading} processing={mediaOptimization.active || isCompressingVideo} submitBlocked={pendingPhotos>0||Boolean(draftOffer)} uploadProgress={uploadProgress} isEditing={isEditing}
-          submitLabel={submitLabel} onCancel={onCancel ? closeComposer : undefined} />
+          submitLabel={form.scheduledPublishAt&&scheduleAllowed?(isEditing?'Enregistrer la programmation':'Programmer mon annonce'):submitLabel} onCancel={onCancel ? closeComposer : undefined} />
       </form>
       <ProductFormSummary form={form} image={orderedStudioImages[0]?.url} photoCount={existingImages.length + files.length}
         requiredFields={requiredFields} fee={hasConfiguredRate ? (isEditing ? additionalListingFeePreview : listingFeeRequiredPreview) : null}

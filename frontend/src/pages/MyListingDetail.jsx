@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { formatScheduledDate } from '../utils/listingSchedule';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeftIcon, ArrowPathIcon, CalendarIcon, ChartBarIcon, CheckCircleIcon, ClockIcon, CubeIcon, ExclamationCircleIcon, EyeIcon, FolderOpenIcon, PencilIcon, PhotoIcon, PowerIcon, TagIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import api from '../services/api';
@@ -11,6 +12,7 @@ import { formatPriceWithStoredSettings } from '../utils/priceFormatter';
 
 const STATUS_LABELS = {
   pending: 'En attente',
+  scheduled: 'Programmée',
   approved: 'Approuvee',
   rejected: 'Rejetee',
   disabled: 'Desactivee'
@@ -18,6 +20,7 @@ const STATUS_LABELS = {
 
 const STATUS_STYLES = {
   pending: 'bg-amber-100 text-amber-800',
+  scheduled: 'bg-blue-100 text-blue-800',
   approved: 'bg-emerald-100 text-emerald-800',
   rejected: 'bg-red-100 text-red-800',
   disabled: 'bg-gray-100 text-gray-700'
@@ -25,12 +28,14 @@ const STATUS_STYLES = {
 
 const STATUS_ICONS = {
   pending: ClockIcon,
+  scheduled: ClockIcon,
   approved: CheckCircleIcon,
   rejected: XMarkIcon,
   disabled: PowerIcon
 };
 
 const STATUS_MESSAGES = {
+  scheduled: 'Annonce validée, en attente de publication automatique.',
   pending: 'Annonce en attente de validation apres paiement.',
   approved: 'Annonce validee et visible par les acheteurs.',
   rejected: 'Annonce rejetee. Consultez le support si necessaire.',
@@ -64,22 +69,24 @@ export default function MyListingDetail() {
   const [error, setError] = useState('');
   const [updating, setUpdating] = useState(false);
   const [analyticsProduct, setAnalyticsProduct] = useState(null);
+  const listingRequestSequence=useRef(0);
 
-  const loadProduct = useCallback(async () => {
+  const loadProduct = useCallback(async ({silent=false}={}) => {
     if (!listingId) {
       setError('Annonce introuvable.');
       setLoading(false);
       return;
     }
 
-    setLoading(true);
-    setError('');
+    const sequence=++listingRequestSequence.current;
+    if(!silent)setLoading(true);
+    if(!silent)setError('');
 
     try {
       let nextProduct = null;
 
       try {
-        const { data } = await api.get(`/products/${listingId}`);
+        const { data } = await api.get(`/products/${listingId}`,silent?{skipCache:true}:{ });
         nextProduct = data;
       } catch (detailError) {
         const statusCode = detailError?.response?.status;
@@ -99,24 +106,33 @@ export default function MyListingDetail() {
         }
       }
 
+      if(sequence!==listingRequestSequence.current)return;
       setProduct(nextProduct || null);
       if (!nextProduct) {
         setError('Annonce introuvable.');
       }
     } catch (e) {
       const message = e?.response?.data?.message || e?.message || 'Impossible de charger cette annonce.';
-      setError(message);
-      setProduct(null);
+      if(sequence===listingRequestSequence.current&&!silent){setError(message);setProduct(null);}
     } finally {
-      setLoading(false);
+      if(sequence===listingRequestSequence.current)setLoading(false);
     }
   }, [listingId]);
 
   useEffect(() => {
     loadProduct();
+    return()=>{listingRequestSequence.current++;};
   }, [loadProduct]);
 
   const status = product?.status || 'pending';
+  useEffect(()=>{
+    if(status!=='scheduled')return undefined;
+    const refresh=()=>{if(document.visibilityState!=='hidden')void loadProduct({silent:true});};
+    const timer=setInterval(refresh,60000);
+    window.addEventListener('hdmarket:seller-listings-changed',refresh);
+    document.addEventListener('visibilitychange',refresh);
+    return()=>{clearInterval(timer);window.removeEventListener('hdmarket:seller-listings-changed',refresh);document.removeEventListener('visibilitychange',refresh);};
+  },[status,loadProduct]);
   const StatusIcon = STATUS_ICONS[status] || ClockIcon;
   const statusClass = STATUS_STYLES[status] || STATUS_STYLES.pending;
   const productIdentifier = resolveIdentifier(product);
@@ -315,6 +331,7 @@ export default function MyListingDetail() {
                 <p className="text-xs font-semibold uppercase tracking-widest text-gray-500">Annonce detail</p>
                 <h1 className="text-lg font-extrabold leading-tight text-gray-900 sm:text-xl">{product.title || 'Annonce'}</h1>
                 <p className="text-sm text-gray-600">{STATUS_MESSAGES[status] || 'Statut en cours de mise a jour.'}</p>
+                {product.scheduledPublishAt&&['pending','scheduled'].includes(status)&&<p className="text-sm font-bold text-blue-800 dark:text-blue-300">Publication prévue : {formatScheduledDate(product.scheduledPublishAt)}</p>}
               </div>
 
               <div className="rounded-2xl border border-gray-200 bg-gray-50 p-3">

@@ -13,6 +13,7 @@ import { appConfirm } from '../utils/appDialog';
 
 const STATUS_LABELS = {
   pending: 'En attente',
+  scheduled: 'Programmées',
   approved: 'Validée',
   rejected: 'Rejetée',
   disabled: 'Désactivée'
@@ -20,6 +21,7 @@ const STATUS_LABELS = {
 
 const STATUS_STYLES = {
   pending: 'bg-yellow-100 text-yellow-800',
+  scheduled: 'bg-blue-100 text-blue-800',
   approved: 'bg-emerald-100 text-emerald-800',
   rejected: 'bg-red-100 text-red-800',
   disabled: 'bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-slate-300'

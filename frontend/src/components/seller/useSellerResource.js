@@ -66,7 +66,7 @@ export default function useSellerResource(path, { enabled = true, poll = false, 
   const query = useQuery({
     ...options,
     enabled: enabled && Boolean(scope.id && scope.token),
-    refetchInterval: poll ? 60_000 : false
+    refetchInterval: poll ? 60_000 : path==='/products' ? (query=>Array.isArray(query.state.data)&&query.state.data.some(p=>p.status==='scheduled')?60_000:false) : false
   });
   const refresh = useCallback(() => query.refetch({ cancelRefetch: true }), [query.refetch]);
   const setData = (updater) => { if (client.getQueryState(options.queryKey)) client.setQueryData(options.queryKey, updater); };

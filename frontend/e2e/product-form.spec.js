@@ -350,3 +350,52 @@ test('edit draft restores new photos and refuses a stale listing revision',async
   await expect(page.getByRole('button',{name:'Reprendre',exact:true})).toHaveCount(0);
   await expect(page.getByLabel('Titre de l’annonce')).toHaveValue('Annonce modifiée ailleurs');
 });
+
+test('mobile seller can choose a publication time and submit the exact ISO schedule',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  let body='';
+  await page.route('**/api/products',route=>{body=route.request().postData()||'';return route.fulfill({json:{_id:'scheduled-product',status:'pending'}});});
+  await page.goto('/e2e/fixtures/product-form.html?embedded&country=country-a',{waitUntil:'domcontentloaded'});
+  await page.getByLabel('Titre de l’annonce').fill('Commode à programmer');
+  await page.getByLabel('Description détaillée',{exact:true}).fill('Annonce préparée à l’avance pour la boutique.');
+  await page.getByLabel('Catégorie',{exact:true}).selectOption('meubles');
+  await page.getByLabel('Prix de vente',{exact:true}).fill('75000');
+  await page.getByRole('button',{name:'Continuer',exact:true}).click();
+  const png=await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=600;canvas.height=600;canvas.getContext('2d').fillRect(0,0,600,600);return canvas.toDataURL('image/png').split(',')[1];});
+  await page.getByLabel('Ajouter des photos',{exact:true}).setInputFiles({name:'photo.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  await expect(page.getByText('1/1 photo(s) envoyée(s)',{exact:true})).toBeVisible();
+  await page.getByRole('navigation').getByRole('button',{name:'Vérification'}).click();
+  await page.getByRole('button',{name:'Programmer',exact:true}).click();
+  const field=page.getByLabel('Date et heure de publication');
+  const selected=await field.inputValue();
+  expect(selected).toMatch(/^\d{4}-\d{2}-\d{2}T09:00$/);
+  const expected=await page.evaluate(value=>new Date(value).toISOString(),selected);
+  await page.getByRole('navigation').getByRole('button',{name:'Produit'}).click();
+  await page.getByRole('navigation').getByRole('button',{name:'Vérification'}).click();
+  await expect(field).toHaveValue(selected);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  await page.getByRole('button',{name:'Programmer mon annonce'}).click();
+  await expect.poll(()=>body).toContain('name="scheduledPublishAt"');
+  expect(body).toContain(expected);
+  await expect.poll(()=>page.evaluate(()=>window.formSaved)).toBe(true);
+});
+
+test('a paid scheduled listing can be rescheduled without submitting price again',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  let body='';
+  await page.route('**/api/products/test-product',route=>{body=route.request().postData()||'';return route.fulfill({json:{_id:'test-product',status:'scheduled',listingFeeSettled:true}});});
+  await page.goto('/e2e/fixtures/product-form.html?embedded&edit&scheduledEdit',{waitUntil:'domcontentloaded'});
+  await page.getByRole('navigation').getByRole('button',{name:'Vérification'}).click();
+  const input=page.getByLabel('Date et heure de publication');
+  await expect(input).toBeVisible();
+  const value=await page.evaluate(()=>{const d=new Date(Date.now()+72*3600000);const p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T09:30';});
+  await input.fill(value);
+  const expected=await page.evaluate(v=>new Date(v).toISOString(),value);
+  await page.getByRole('button',{name:'Enregistrer la programmation'}).click();
+  await expect.poll(()=>body).toContain(expected);
+  expect(body).not.toContain('name="price"');
+  await expect.poll(()=>page.evaluate(()=>window.formSaved)).toBe(true);
+  await page.goto('/e2e/fixtures/product-form.html?embedded&edit&approvedEdit',{waitUntil:'domcontentloaded'});
+  await page.getByRole('navigation').getByRole('button',{name:'Vérification'}).click();
+  await expect(page.getByRole('button',{name:'Programmer',exact:true})).toHaveCount(0);
+});

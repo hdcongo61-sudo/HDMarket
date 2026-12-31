@@ -1,3 +1,4 @@
+import { formatScheduledDate } from '../utils/listingSchedule';
 import { normalizeSearchText } from '../utils/searchText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
@@ -34,12 +35,14 @@ const RECENT_CREATE_HIGHLIGHT_MS = 12000;
 const STATUS_LABELS = {
   all: 'Toutes',
   pending: 'En attente',
+  scheduled: 'Programmées',
   approved: 'Approuvées',
   rejected: 'Rejetées',
   disabled: 'Désactivées'
 };
 
 const STATUS_STYLES = {
+  scheduled: { badge: 'bg-blue-600', card: 'bg-blue-50 border-blue-200 text-blue-800' },
   pending: { badge: 'bg-amber-500', card: 'bg-amber-50 border-amber-200 text-amber-800' },
   approved: { badge: 'bg-emerald-500', card: 'bg-emerald-50 border-emerald-200 text-emerald-800' },
   rejected: { badge: 'bg-red-500', card: 'bg-red-50 border-red-200 text-red-800' },
@@ -47,6 +50,7 @@ const STATUS_STYLES = {
 };
 
 const STATUS_ICONS = {
+  scheduled: ClockIcon,
   pending: ClockIcon,
   approved: CheckCircleIcon,
   rejected: XMarkIcon,
@@ -54,6 +58,7 @@ const STATUS_ICONS = {
 };
 
 const STATUS_MESSAGES = {
+  scheduled: "Annonce validée. Elle sera visible automatiquement à la date prévue.",
   pending: "Annonce en attente de validation après paiement.",
   approved: "Annonce validée et visible par les acheteurs.",
   rejected: "Annonce rejetée. Consultez le support pour plus de détails.",
@@ -430,10 +435,11 @@ export default function UserDashboard() {
     const total = items.length;
     const pending = items.filter((p) => p.status === 'pending').length;
     const approved = items.filter((p) => p.status === 'approved').length;
+    const scheduled=items.filter(p=>p.status==='scheduled').length;
     const rejected = items.filter((p) => p.status === 'rejected').length;
     const disabled = items.filter((p) => p.status === 'disabled').length;
     const totalValue = items.reduce((sum, p) => sum + Number(p.price || 0), 0);
-    return { total, pending, approved, rejected, disabled, totalValue };
+    return { total, pending, approved, scheduled, rejected, disabled, totalValue };
   }, [items]);
 
   // Debounced search
@@ -1451,6 +1457,7 @@ export default function UserDashboard() {
                   const statusBadgeStyle = {
                     approved: 'bg-emerald-50 text-emerald-700',
                     pending: 'bg-amber-50 text-amber-700',
+                    scheduled: 'bg-blue-50 text-blue-700',
                     rejected: 'bg-red-50 text-red-600',
                     disabled: 'bg-gray-100 text-gray-500',
                   }[product.status] || 'bg-gray-100 text-gray-600';
@@ -1507,6 +1514,7 @@ export default function UserDashboard() {
                               <StatusIcon className="w-2.5 h-2.5" />
                               {STATUS_LABELS[product.status]}
                             </span>
+                            {product.scheduledPublishAt&&['pending','scheduled'].includes(product.status)&&<span className="text-[10px] font-semibold text-blue-800 dark:text-blue-300">{formatScheduledDate(product.scheduledPublishAt)}</span>}
                             {isTopPerformer && (
                               <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-yellow-50 text-yellow-700">
                                 <ArrowTrendingUpIcon className="w-2.5 h-2.5" /> Top
@@ -1734,7 +1742,7 @@ export default function UserDashboard() {
                       {/* Status Message */}
                       <div className={`rounded-xl border p-3 ${statusStyle.card}`}>
                         <p className="text-xs font-medium leading-relaxed">
-                          {STATUS_MESSAGES[product.status] || 'Statut en cours de mise à jour.'}
+                          {STATUS_MESSAGES[product.status] || 'Statut en cours de mise à jour.'}{product.scheduledPublishAt&&['pending','scheduled'].includes(product.status)?' · '+formatScheduledDate(product.scheduledPublishAt):''}
                         </p>
                       </div>
 
@@ -1947,7 +1955,7 @@ export default function UserDashboard() {
                   onCreated={(createdProduct) => {
                     revealCreatedProduct(createdProduct);
                     handleModalClose();
-                    showToast('Annonce créée avec succès !', { variant: 'success' });
+                    showToast(createdProduct?.scheduledPublishAt?'Annonce enregistrée. Finalisez les frais pour programmer la publication.':'Annonce créée avec succès !', { variant: 'success' });
                   }}
                   onUpdated={(updatedProduct) => {
                     revealUpdatedProduct(updatedProduct);
