@@ -1,5 +1,6 @@
 import asyncHandler from 'express-async-handler';
 import Payment from '../models/paymentModel.js';
+import PawaPayCheckout from '../models/pawapayCheckoutModel.js';
 import Product from '../models/productModel.js';
 import ListingFeePayment from '../models/listingFeePaymentModel.js';
 import { buildCountryDataFilter, getAdminCountryFilter } from '../services/countryService.js';
@@ -15,7 +16,11 @@ import { dispatchSideEffect } from '../utils/dispatchSideEffect.js';
 import { calculateCommissionBreakdown, normalizePromoCode } from '../utils/promoCodeUtils.js';
 import { consumePromoCodeForSeller, previewPromoForSeller } from '../utils/promoCodeService.js';
 import { getListingCommissionRate } from '../services/listingCommissionService.js';
-import { getHighestProductPrice } from '../utils/productAttributes.js';
+import {
+  assertListingPriceSnapshot, listingPriceSnapshot, listingPriceVersion,
+  listingProductGuard, saveListingWithGuard, listingPriceConflict,
+  isVerifiedListingPayment, isWaitingListingPayment, isRejectedListingPayment, isListingPayment
+} from '../utils/listingPriceIntegrity.js';
 import {
   isTransactionCodeAlreadyUsed,
   normalizeTransactionCode,
@@ -27,7 +32,7 @@ export const createPayment = asyncHandler(async (req, res) => {
   const { productId, payerName, transactionNumber, amount, operator, promoCode } = req.body;
   if (!productId) return res.status(400).json({ message: 'Missing productId' });
 
-  const product = await Product.findById(productId);
+  const product = await Product.findById(productId).select('+listingPriceVersion +listingFeeCheckoutId');
   if (!product) return res.status(404).json({ message: 'Product not found' });
   if (
     product.user.toString() !== req.user.id &&
@@ -37,7 +42,7 @@ export const createPayment = asyncHandler(async (req, res) => {
 
   const existingPayment = await Payment.findOne({
     product: product._id,
-    status: { $in: ['waiting', 'verified'] }
+    status: { $in: ['waiting', 'verified', 'VERIFIED', 'SUBMITTED', 'UNDER_REVIEW'] }
   })
     .select('_id status product user transactionNumber amount expectedAmount createdAt')
     .lean();
@@ -49,13 +54,22 @@ export const createPayment = asyncHandler(async (req, res) => {
     });
   }
 
-  const sellerId = req.user.id;
+  if (!['pending', 'rejected'].includes(product.status) || product.listingFeeSettled || product.requiresAdditionalPayment) {
+    return res.status(409).json({ message: 'Cette annonce ne nécessite pas un nouveau paiement de publication.' });
+  }
+  if (product.listingFeeCheckoutId || product.listingFeeStatus === 'UNDER_REVIEW') {
+    return res.status(409).json({ message: 'Un paiement est déjà en cours de vérification pour cette annonce.' });
+  }
+  const activeCheckout = await PawaPayCheckout.exists({ product: product._id, purpose: 'LISTING_FEE_FUNDING', $or: [
+    { status: { $in: ['CREATED', 'WAITING_PAYMENT', 'PROCESSING'] } },
+    { paymentState: 'CONFIRMED', autoValidationState: { $in: ['PENDING', 'PROCESSING', 'FAILED'] } }
+  ] });
+  if (activeCheckout) return res.status(409).json({ message: 'Un paiement PawaPay est déjà en cours pour cette annonce.' });
+  const sellerId = String(product.user);
   const normalizedPromo = normalizePromoCode(promoCode);
   const commissionRate = await getListingCommissionRate(product.countryId);
-  const highestListingPrice = getHighestProductPrice({
-    productAttributes: product.attributes,
-    basePrice: product.price
-  });
+  const priceSnapshot = listingPriceSnapshot(product);
+  const highestListingPrice = priceSnapshot.referencePrice;
 
   let promoPreview = null;
   if (normalizedPromo) {
@@ -105,9 +119,9 @@ export const createPayment = asyncHandler(async (req, res) => {
   }
 
   const paymentPayload = {
-    user: req.user.id,
-    buyer: req.user.id,
-    seller: req.user.id,
+    user: sellerId,
+    buyer: sellerId,
+    seller: sellerId,
     product: product._id,
     payerName: hasCommissionDue
       ? payerName
@@ -123,6 +137,7 @@ export const createPayment = asyncHandler(async (req, res) => {
     currency: 'XAF',
     countryId: product.countryId || null,
     commissionReferencePrice: highestListingPrice,
+    listingPriceSnapshot: priceSnapshot,
     commissionBaseAmount: Number(commission.baseAmount || 0),
     commissionDiscountAmount: Number(commission.discountAmount || 0),
     commissionDueAmount: Number(commission.dueAmount || 0),
@@ -137,27 +152,25 @@ export const createPayment = asyncHandler(async (req, res) => {
     status: 'waiting'
   };
 
+  const guard = listingProductGuard(product);
+  const reserved = await Product.findOneAndUpdate({ _id: product._id, ...guard,
+    listingFeeSettled: { $ne: true }, requiresAdditionalPayment: { $ne: true }
+  }, { $set: { listingFeeStatus: 'UNDER_REVIEW' } });
+  if (!reserved) return res.status(409).json({ message: 'Le prix ou le paiement de cette annonce a changé. Actualisez-la.' });
+  const receiptGuard = { listingPriceVersion: guard.listingPriceVersion, payment: guard.payment, listingFeeCheckoutId: guard.listingFeeCheckoutId };
+  const releaseReservation = () => Product.updateOne({
+    _id: product._id, ...receiptGuard, listingFeeStatus: 'UNDER_REVIEW'
+  }, { $set: { listingFeeStatus: product.listingFeeStatus || 'PAYMENT_REQUIRED' } });
   let payment;
   try {
     payment = await Payment.create(paymentPayload);
   } catch (error) {
+    await releaseReservation().catch(() => {});
     if (Number(error?.code) === 11000) {
-      const existing = await Payment.findOne({
-        $or: [
-          { product: product._id, status: { $in: ['waiting', 'verified'] } },
-          hasCommissionDue ? { transactionId: normalizedTransaction } : null,
-          hasCommissionDue ? { transactionNumber: normalizedTransaction } : null
-        ].filter(Boolean)
-      })
-        .select('_id status product user transactionNumber amount expectedAmount createdAt')
-        .lean();
-      if (existing) {
-        return res.status(200).json({
-          ...existing,
-          alreadySubmitted: true,
-          message: 'Paiement déjà enregistré. Il attend une validation.'
-        });
-      }
+      const existing = await Payment.findOne({ product: product._id, status: { $in: ['waiting', 'verified', 'VERIFIED', 'SUBMITTED', 'UNDER_REVIEW'] } })
+        .select('_id status product user transactionNumber amount expectedAmount createdAt').lean();
+      if (existing) return res.status(200).json({ ...existing, alreadySubmitted: true, message: 'Paiement déjà enregistré. Il attend une validation.' });
+      return res.status(409).json({ message: TRANSACTION_CODE_REUSED_MESSAGE });
     }
     throw error;
   }
@@ -188,6 +201,7 @@ export const createPayment = asyncHandler(async (req, res) => {
       }
     } catch (error) {
       await Payment.deleteOne({ _id: payment._id });
+      await releaseReservation();
       return res.status(error.status || 400).json({
         message: error.message || 'Code promo invalide ou expiré.',
         reason: error.code || 'promo_invalid'
@@ -195,9 +209,12 @@ export const createPayment = asyncHandler(async (req, res) => {
     }
   }
 
-  product.payment = payment._id;
-  product.status = 'pending';
-  await product.save();
+  const attached = await Product.updateOne({
+    _id: product._id, ...receiptGuard, status: { $in: ['pending', 'rejected', 'disabled'] }, listingFeeStatus: 'UNDER_REVIEW'
+  }, { $set: { payment: payment._id } });
+  if (!attached.matchedCount) return res.status(409).json({ message: 'Votre justificatif est enregistré, mais l’annonce a changé. Une vérification est nécessaire.' });
+  await Product.updateOne({ _id: product._id, payment: payment._id, status: 'rejected', listingFeeStatus: 'UNDER_REVIEW' }, { $set: { status: 'pending' } });
+  await Product.updateOne({ _id: product._id, payment: payment._id, status: 'disabled', lastStatusBeforeDisable: 'rejected', listingFeeStatus: 'UNDER_REVIEW' }, { $set: { lastStatusBeforeDisable: 'pending' } });
   invalidateVerifiedProductCache();
 
   res.status(201).json(payment);
@@ -476,6 +493,7 @@ export const approveListingFeeReconciliation = async ({ payment, reviewerId, pro
   }
 
   const now = new Date();
+  const expectedRevision = Number(payment.listingPriceVersion || 0);
   const setFields = {
     price: Number(payment.newPrice),
     approvedPrice: Number(payment.newPrice),
@@ -497,27 +515,33 @@ export const approveListingFeeReconciliation = async ({ payment, reviewerId, pro
     setFields.discount = Number(productSnapshot.pendingDiscount);
   }
 
-  const productUpdate = { $set: setFields };
-  if (productSnapshot?.pendingPriceBeforeDiscount == null) {
-    productUpdate.$unset = { priceBeforeDiscount: 1 };
-  }
+  if (productSnapshot?.pendingListingAttributes != null) setFields.attributes = productSnapshot.pendingListingAttributes;
+  const productUpdate = { $set: setFields, $unset: { pendingListingAttributes: 1 } };
+  if (productSnapshot?.pendingPriceBeforeDiscount == null) productUpdate.$unset.priceBeforeDiscount = 1;
   let product = await Product.findOneAndUpdate(
     {
       _id: payment.productId?._id || payment.productId,
       pendingPrice: Number(payment.newPrice),
-      listingFeeStatus: 'UNDER_REVIEW'
+      listingFeeStatus: 'UNDER_REVIEW',
+      listingFeeRequired: Number(payment.requiredFee),
+      listingFeeRemaining: Number(payment.remainingFee),
+      requiresAdditionalPayment: true,
+      listingPriceVersion: expectedRevision === 0 ? { $in: [null, 0] } : expectedRevision,
+      $or: [{ status: 'approved' }, { status: 'disabled', lastStatusBeforeDisable: 'approved' }]
     },
     productUpdate,
     { new: true }
   );
   if (!product) {
     product = await Product.findById(payment.productId?._id || payment.productId).select(
-      '+pendingPrice'
+      '+pendingPrice +listingPriceVersion +listingFeePaid'
     );
     const alreadyApplied =
       product &&
       !product.requiresAdditionalPayment &&
       product.pendingPrice == null &&
+      listingPriceVersion(product) === expectedRevision &&
+      Number(product.listingFeePaid || 0) >= Number(payment.requiredFee) &&
       Math.abs(Number(product.approvedPrice ?? product.price) - Number(payment.newPrice)) < 0.01;
     if (!alreadyApplied) {
       const error = new Error('La demande de prix a changé; impossible de valider cet ancien paiement.');
@@ -539,7 +563,7 @@ const rejectListingFeeReconciliation = async ({ payment, reviewerId }) => {
   if (payment.status === 'REJECTED') {
     return { message: 'Complément déjà rejeté.' };
   }
-  if (payment.status !== 'PENDING') {
+  if (payment.status !== 'PENDING' || payment.pawaPayCheckoutId || !payment.submittedAt) {
     const error = new Error('Ce complément ne peut plus être rejeté.');
     error.status = 409;
     throw error;
@@ -548,7 +572,9 @@ const rejectListingFeeReconciliation = async ({ payment, reviewerId }) => {
   const updateResult = await Product.updateOne(
     {
       _id: payment.productId?._id || payment.productId,
-      pendingPrice: Number(payment.newPrice)
+      pendingPrice: Number(payment.newPrice), listingFeeStatus: 'UNDER_REVIEW',
+      listingFeeRequired: Number(payment.requiredFee), listingFeeRemaining: Number(payment.remainingFee),
+      listingPriceVersion: Number(payment.listingPriceVersion || 0) === 0 ? { $in: [null, 0] } : Number(payment.listingPriceVersion)
     },
     {
       $set: {
@@ -574,7 +600,7 @@ export const verifyPayment = asyncHandler(async (req, res) => {
   if (!payment) {
     const reconciliation = await ListingFeePayment.findById(req.params.id).populate({
       path: 'productId',
-      select: '+pendingPrice +pendingPriceBeforeDiscount +pendingDiscount'
+      select: '+pendingPrice +pendingPriceBeforeDiscount +pendingDiscount +pendingListingAttributes +listingPriceVersion'
     });
     if (!reconciliation) return res.status(404).json({ message: 'Payment not found' });
     const result = await approveListingFeeReconciliation({
@@ -584,33 +610,62 @@ export const verifyPayment = asyncHandler(async (req, res) => {
     return res.json(result);
   }
 
-  payment.status = 'verified';
-  payment.validatedBy = req.user.id;
-  payment.validatedAt = new Date();
-  payment.verifiedBy = req.user.id;
-  payment.verifiedAt = payment.validatedAt;
-  await payment.save();
-
+  if (!isListingPayment(payment)) return res.status(409).json({ message: 'Ce paiement n’est pas un paiement de publication.' });
   const product = await Product.findById(payment.product?._id || payment.product)
-    .select('+listingFeePaid +listingFeeRequired');
+    .select('+listingFeePaid +listingFeeRequired +listingPriceVersion +listingFeeCheckoutId');
   if (!product) return res.status(404).json({ message: 'Product not found' });
-  product.status = 'approved';
-  product.payment = payment._id;
-  const creditedListingFee = Number(
-    payment.commissionBaseAmount ?? payment.commissionDueAmount ?? payment.amountPaid ?? payment.amount ?? 0
-  );
-  product.listingFeePaid = Math.max(Number(product.listingFeePaid || 0), creditedListingFee);
-  product.listingFeeRequired = creditedListingFee;
-  if (payment.commissionReferencePrice > 0) {
-    product.listingFeeRate = creditedListingFee / payment.commissionReferencePrice;
+  const currentReceipt = String(product.payment || '') === String(payment._id);
+  const alreadyApplied = currentReceipt && product.listingFeeSettled;
+  if (isVerifiedListingPayment(payment)) {
+    if (alreadyApplied || currentReceipt) return res.json({ message: 'Ce paiement est déjà validé.' });
+    return res.status(409).json({ message: 'Ce paiement est déjà validé mais n’est plus le justificatif actuel.' });
   }
-  product.listingFeeRemaining = 0;
-  product.approvedPrice = Number(product.price || 0);
-  product.pendingPrice = null;
-  product.requiresAdditionalPayment = false;
-  product.listingFeeStatus = creditedListingFee > 0 ? 'PAID' : 'NOT_REQUIRED';
-  product.listingFeeSettled = true;
-  await product.save();
+  if (!isWaitingListingPayment(payment) || payment.paymentMethod === 'pawapay' || payment.verificationMethod === 'WEBHOOK') {
+    return res.status(409).json({ message: 'Ce paiement n’est pas en attente de validation manuelle.' });
+  }
+  if (String(payment.seller || payment.user || '') !== String(product.user || '')) {
+    return res.status(409).json({ message: 'Le justificatif ne correspond pas au propriétaire de cette annonce.' });
+  }
+  if (!alreadyApplied) {
+    assertListingPriceSnapshot(product, payment.listingPriceSnapshot, payment.commissionReferencePrice);
+    const amount = Number(payment.amountPaid ?? payment.amount ?? 0);
+    const expected = Number(payment.expectedAmount ?? payment.commissionDueAmount ?? amount);
+    if (!Number.isFinite(amount) || !Number.isFinite(expected) || amount + 0.02 < expected ||
+        (Number(payment.commissionDueAmount || 0) > 0 && amount + 0.02 < Number(payment.commissionDueAmount))) {
+      throw listingPriceConflict('Le justificatif ne correspond pas au montant de publication réservé.');
+    }
+    const disabledPending = product.status === 'disabled' && product.lastStatusBeforeDisable === 'pending';
+    if ((!currentReceipt && (product.payment || product.listingFeeStatus !== 'UNDER_REVIEW')) ||
+        (product.status !== 'pending' && !disabledPending) || product.requiresAdditionalPayment ||
+        product.listingFeeCheckoutId || product.listingFeeSettled) throw listingPriceConflict('Ce justificatif ne correspond plus à l’état actuel de l’annonce.');
+    const guard = listingProductGuard(product);
+    if (disabledPending) product.lastStatusBeforeDisable = 'approved';
+    else product.status = 'approved';
+    product.payment = payment._id;
+    const creditedListingFee = Number(payment.commissionBaseAmount || payment.commissionDueAmount || payment.amountPaid || payment.amount || 0);
+    product.listingFeePaid = Math.max(Number(product.listingFeePaid || 0), creditedListingFee);
+    product.listingFeeRequired = creditedListingFee;
+    if (payment.commissionReferencePrice > 0) product.listingFeeRate = creditedListingFee / payment.commissionReferencePrice;
+    product.listingFeeRemaining = 0;
+    product.approvedPrice = Number(product.price || 0);
+    product.pendingPrice = null;
+    product.pendingPriceBeforeDiscount = null;
+    product.pendingDiscount = null;
+    product.pendingListingAttributes = undefined;
+    product.requiresAdditionalPayment = false;
+    product.listingFeeStatus = creditedListingFee > 0 ? 'PAID' : 'NOT_REQUIRED';
+    product.listingFeeSettled = true;
+    await saveListingWithGuard(product, guard);
+  }
+  const now = new Date();
+  const updatedPayment = await Payment.updateOne({ _id: payment._id, status: payment.status }, { $set: {
+    status: 'verified', validatedBy: req.user.id, validatedAt: now, verifiedBy: req.user.id, verifiedAt: now
+  } });
+  if (!updatedPayment.matchedCount) {
+    const currentPayment = await Payment.findById(payment._id);
+    if (!isVerifiedListingPayment(currentPayment)) return res.status(409).json({ message: 'Le justificatif a changé pendant la validation.' });
+    return res.json({ message: 'Ce paiement est déjà validé.' });
+  }
   invalidateVerifiedProductCache();
 
   res.json({ message: 'Payment verified, product approved' });
@@ -655,7 +710,7 @@ export const rejectPayment = asyncHandler(async (req, res) => {
   if (!payment) {
     const reconciliation = await ListingFeePayment.findById(req.params.id).populate({
       path: 'productId',
-      select: '+pendingPrice +pendingPriceBeforeDiscount +pendingDiscount'
+      select: '+pendingPrice +pendingPriceBeforeDiscount +pendingDiscount +pendingListingAttributes +listingPriceVersion'
     });
     if (!reconciliation) return res.status(404).json({ message: 'Payment not found' });
     const result = await rejectListingFeeReconciliation({
@@ -665,17 +720,33 @@ export const rejectPayment = asyncHandler(async (req, res) => {
     return res.json(result);
   }
 
-  payment.status = 'rejected';
-  payment.validatedBy = req.user.id;
-  payment.validatedAt = new Date();
-  payment.rejectedBy = req.user.id;
-  payment.rejectedAt = payment.validatedAt;
-
-  await payment.save();
-
-  const product = await Product.findById(payment.product._id);
-  product.status = 'rejected';
-  await product.save();
+  if (!isListingPayment(payment)) return res.status(409).json({ message: 'Ce paiement n’est pas un paiement de publication.' });
+  if (isRejectedListingPayment(payment)) return res.json({ message: 'Ce paiement est déjà rejeté.' });
+  if (!isWaitingListingPayment(payment) || payment.paymentMethod === 'pawapay' || payment.verificationMethod === 'WEBHOOK') return res.status(409).json({ message: 'Ce paiement ne peut plus être rejeté.' });
+  const product = await Product.findById(payment.product?._id || payment.product).select('+listingPriceVersion +listingFeeCheckoutId +listingFeeRemaining');
+  if (!product) return res.status(404).json({ message: 'Product not found' });
+  const currentReceipt = String(product.payment || '') === String(payment._id);
+  if (!currentReceipt || product.listingFeeSettled || product.listingFeeCheckoutId ||
+      String(payment.seller || payment.user || '') !== String(product.user || '')) throw listingPriceConflict('Ce justificatif ne correspond plus à l’état actuel de l’annonce.');
+  const disabledPending = product.status === 'disabled' && product.lastStatusBeforeDisable === 'pending';
+  const alreadyRejected = product.status === 'rejected' || (product.status === 'disabled' && product.lastStatusBeforeDisable === 'rejected');
+  if (!alreadyRejected) {
+    if (product.status !== 'pending' && !disabledPending) throw listingPriceConflict('Cette annonce ne peut plus être rejetée avec ce justificatif.');
+    const guard = listingProductGuard(product);
+    if (disabledPending) product.lastStatusBeforeDisable = 'rejected';
+    else product.status = 'rejected';
+    product.listingFeeStatus = Number(product.listingFeeRemaining || 0) > 0 ? 'PAYMENT_REQUIRED' : 'NOT_REQUIRED';
+    await saveListingWithGuard(product, guard);
+  }
+  const now = new Date();
+  const updated = await Payment.updateOne({ _id: payment._id, status: payment.status }, { $set: {
+    status: 'rejected', validatedBy: req.user.id, validatedAt: now, rejectedBy: req.user.id, rejectedAt: now
+  } });
+  if (!updated.matchedCount) {
+    const current = await Payment.findById(payment._id);
+    if (!isRejectedListingPayment(current)) return res.status(409).json({ message: 'Le justificatif a changé pendant la validation.' });
+    return res.json({ message: 'Ce paiement est déjà rejeté.' });
+  }
   invalidateVerifiedProductCache();
 
   res.json({ message: 'Payment rejected, product rejected' });

@@ -119,6 +119,7 @@ import { reconcilePendingRefunds } from './services/refundService.js';
 import { processShoppingTransfers } from './services/buyForMeTransferService.js';
 import { blockLegacyShoppingReceipts } from './controllers/buyForMeMediaController.js';
 import { reconcilePendingPawaPayCheckouts } from './controllers/pawapayController.js';
+import { cleanupStagedProductPhotos } from './services/stagedProductPhotoService.js';
 import { cleanupAbandonedShopConversionRequests, reconcilePendingShopConversionRefunds } from './controllers/shopConversionController.js';
 import {
   processSellerSettlements,
@@ -794,6 +795,10 @@ httpServer.listen(port, () => {
   setTimeout(runShopConversionCleanup, 60_000);
   setInterval(runShopConversionCleanup, 60 * 60 * 1000);
 
+  let stagedPhotoCleanupRunning=false;
+  const runStagedPhotoCleanup=async()=>{if(stagedPhotoCleanupRunning)return;stagedPhotoCleanupRunning=true;try{await cleanupStagedProductPhotos();}catch(error){console.error('[staged-photos] cleanup failed:',error?.message);}finally{stagedPhotoCleanupRunning=false;}};
+  setTimeout(runStagedPhotoCleanup,75000);
+  setInterval(runStagedPhotoCleanup,3600000);
   let escrowReleaseRunning = false;
   const runEscrowReleasePass = async () => {
     if (escrowReleaseRunning) return;

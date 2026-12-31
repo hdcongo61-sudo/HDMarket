@@ -81,6 +81,9 @@ export const validate =
     next();
   };
 
+const stagedPhotoKeysPayload=Joi.string().max(800).custom((raw,helpers)=>{
+  try{const keys=JSON.parse(raw);if(!Array.isArray(keys)||keys.length>20||!keys.every(key=>typeof key==='string'&&/^[a-f0-9]{32}$/.test(key))||new Set(keys).size!==keys.length)return helpers.error('any.invalid');return raw;}catch{return helpers.error('any.invalid');}
+}).messages({'any.invalid':'Références photos invalides.'});
 const identifierPattern = Joi.string().pattern(/^[^/]+$/, 'identifiant produit');
 const productAttributeSchema = Joi.object({
   key: Joi.string().max(60).allow('', null),
@@ -366,6 +369,8 @@ export const schemas = {
     ).optional(),
     socialVideoUrl: Joi.string().max(500).allow('', null).optional(),
     videoMuted: Joi.boolean().truthy('true').falsy('false').optional(),
+    creationRequestId: Joi.string().pattern(/^[a-z0-9-]{16,160}$/i).optional(),
+    stagedImageKeys: stagedPhotoKeysPayload.optional(),
     newImageStudioMetadata: imageStudioArrayPayload.optional(),
     imageDescriptions: imageDescriptionsPayload.optional(),
     promoCode: Joi.string().max(60).allow('', null).optional()
@@ -427,6 +432,8 @@ export const schemas = {
       physicalSchema
     ),
     removeImages: Joi.array().items(Joi.string().max(500)).max(20).single(),
+    stagedImageKeys: stagedPhotoKeysPayload.optional(),
+    stagedEditedImageKeys: stagedPhotoKeysPayload.optional(),
     newImageStudioMetadata: imageStudioArrayPayload.optional(),
     imageDescriptions: imageDescriptionsPayload.optional(),
     imageOrder: Joi.string().max(200).custom((value, helpers) =>

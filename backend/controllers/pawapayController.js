@@ -20,6 +20,7 @@ import Refund from '../models/refundModel.js';
 import Product from '../models/productModel.js';
 import ListingFeePayment from '../models/listingFeePaymentModel.js';
 import { approveListingFeeReconciliation } from './paymentController.js';
+import { assertListingPriceSnapshot, listingPriceSnapshot, listingPriceVersion, listingProductGuard, saveListingWithGuard, listingPriceConflict } from '../utils/listingPriceIntegrity.js';
 import ShopConversionRequest from '../models/shopConversionRequestModel.js';
 import User from '../models/userModel.js';
 import Order from '../models/orderModel.js';
@@ -319,7 +320,7 @@ export const createPawaPayCheckout = asyncHandler(async (req, res) => {
       );
     }
     product = await Product.findById(productId)
-      .select('_id user status requiresAdditionalPayment countryId currency price attributes listingFeeStatus approvedPrice +pendingPrice +listingFeeRemaining +listingFeePaid +listingFeeRequired')
+      .select('_id user status requiresAdditionalPayment countryId currency price attributes listingFeeStatus approvedPrice listingFeeSettled payment discount priceBeforeDiscount +pendingPrice +listingFeeRemaining +listingFeePaid +listingFeeRequired +listingPriceVersion +listingFeeCheckoutId +listingFeeCheckoutPhase +listingFeeCheckoutReservedAt')
       .lean();
     if (!product) {
       return sendPawaPayError(res, 404, 'PAWAPAY_PRODUCT_NOT_FOUND', 'Annonce introuvable.');
@@ -327,8 +328,7 @@ export const createPawaPayCheckout = asyncHandler(async (req, res) => {
     resourceCountryId = product.countryId || resourceCountryId;
     resourceCurrency = product.currency || resourceCurrency;
     if (
-      String(product.user) !== String(req.user._id) &&
-      !['admin', 'founder'].includes(String(req.user.role || '').toLowerCase())
+      String(product.user) !== String(req.user._id)
     ) {
       return sendPawaPayError(
         res,
@@ -345,7 +345,7 @@ export const createPawaPayCheckout = asyncHandler(async (req, res) => {
         try {
           listingAdjustment = await ListingFeePayment.findOneAndUpdate(
             { productId: product._id, status: 'PENDING' },
-            { $setOnInsert: { sellerId: product.user, oldPrice: Number(product.approvedPrice ?? product.price), newPrice: Number(product.pendingPrice), oldFee: Number(product.listingFeePaid || 0), requiredFee: Number(product.listingFeeRequired || 0), remainingFee: Number(product.listingFeeRemaining) } },
+            { $setOnInsert: { sellerId: product.user, oldPrice: Number(product.approvedPrice ?? product.price), newPrice: Number(product.pendingPrice), oldFee: Number(product.listingFeePaid || 0), requiredFee: Number(product.listingFeeRequired || 0), remainingFee: Number(product.listingFeeRemaining), listingPriceVersion: listingPriceVersion(product) } },
             { upsert: true, new: true, setDefaultsOnInsert: true }
           );
         } catch (error) {
@@ -364,17 +364,75 @@ export const createPawaPayCheckout = asyncHandler(async (req, res) => {
         return sendPawaPayError(res, 409, 'PAWAPAY_LISTING_PAYMENT_PENDING', 'Ce complément est déjà en cours de vérification.');
       }
       const expectedAmount = getPawaPayListingAmount(listingAdjustment.remainingFee);
-      if (!(expectedAmount > 0) || amount !== expectedAmount || Number(product.pendingPrice) !== Number(listingAdjustment.newPrice) || Number(product.listingFeeRemaining) !== Number(listingAdjustment.remainingFee)) {
+      if (!(expectedAmount > 0) || amount !== expectedAmount || Number(product.pendingPrice) !== Number(listingAdjustment.newPrice) || Number(product.listingFeeRemaining) !== Number(listingAdjustment.remainingFee) || Number(listingAdjustment.listingPriceVersion || 0) !== listingPriceVersion(product)) {
         return sendPawaPayError(res, 409, 'PAWAPAY_LISTING_AMOUNT_CHANGED', 'Le complément de commission a changé. Actualisez l’annonce.', { expectedAmount, retryable: true });
       }
       listingFeeSnapshot = {
         kind: 'reconciliation', reconciliationId: String(listingAdjustment._id),
         newPrice: listingAdjustment.newPrice, requiredFee: listingAdjustment.requiredFee,
-        dueAmount: listingAdjustment.remainingFee, capturedAt: new Date()
+        dueAmount: listingAdjustment.remainingFee, listingPriceVersion: listingPriceVersion(product), capturedAt: new Date()
       };
     } else {
+    if (!['pending', 'rejected'].includes(product.status) || product.listingFeeSettled) {
+      return sendPawaPayError(res, 409, 'PAWAPAY_LISTING_NOT_PAYABLE', 'Cette annonce ne nécessite pas un nouveau paiement de publication.');
+    }
+    if (product.listingFeeCheckoutId) {
+      const previous = await PawaPayCheckout.findOne({ checkoutId: product.listingFeeCheckoutId, product: product._id });
+      if (!previous) {
+        // No provider can be contacted before a persisted checkout and the
+        // PREPARING→INITIATING claim. A vanished process can strand PREPARING;
+        // reclaim only after a lease, absence of any receipt/live checkout,
+        // and a compare-and-set that a delayed worker cannot win afterwards.
+        const cutoff = new Date(Date.now() - 5 * 60 * 1000);
+        if (product.listingFeeCheckoutPhase !== 'PREPARING' ||
+            !product.listingFeeCheckoutReservedAt || new Date(product.listingFeeCheckoutReservedAt) >= cutoff) {
+          return sendPawaPayError(res, 409, 'PAWAPAY_LISTING_PAYMENT_PENDING', 'Paiement en préparation. Réessayez dans un instant.');
+        }
+        const [receiptExists, unresolvedCheckout] = await Promise.all([
+          Payment.exists({ product: product._id }),
+          PawaPayCheckout.exists({ product: product._id, purpose: 'LISTING_FEE_FUNDING', $or: [
+            { checkoutId: product.listingFeeCheckoutId },
+            { status: { $in: ['CREATED', 'PROCESSING', 'WAITING_PAYMENT'] } },
+            { paymentState: 'CONFIRMED' },
+            { 'failureReason.failureCode': { $in: ['AMOUNT_MISMATCH', 'CURRENCY_MISMATCH'] } }
+          ] })
+        ]);
+        if (receiptExists || unresolvedCheckout) return sendPawaPayError(res, 409, 'PAWAPAY_LISTING_PAYMENT_PENDING', 'Un paiement existe déjà. Rapprochement nécessaire.');
+        const released = await Product.updateOne({ _id: product._id, ...listingProductGuard(product),
+          listingFeeCheckoutPhase: 'PREPARING', listingFeeCheckoutReservedAt: { $lt: cutoff }
+        }, { $set: { listingFeeCheckoutId: '', listingFeeCheckoutPhase: '', listingFeeCheckoutReservedAt: null, listingFeeStatus: 'PAYMENT_REQUIRED' } });
+        if (!released.matchedCount) return sendPawaPayError(res, 409, 'PAWAPAY_LISTING_PAYMENT_PENDING', 'Le paiement est en cours de préparation. Réessayez dans un instant.');
+      } else {
+        if (!FINAL_FAILURE.has(previous.status) || previous.paymentState === 'CONFIRMED' ||
+            ['AMOUNT_MISMATCH', 'CURRENCY_MISMATCH'].includes(previous.failureReason?.failureCode)) {
+          const canResume = previous.status === 'WAITING_PAYMENT' && previous.redirectUrl && (!previous.expiresAt || previous.expiresAt > new Date());
+          return res.status(canResume ? 200 : 202).json({ checkoutId: previous.checkoutId, status: previous.status,
+            ...(canResume ? { redirectUrl: previous.redirectUrl } : { pending: true, verificationUrl: checkoutVerificationUrl(previous) }) });
+        }
+        await releaseFailedListingAdjustment(previous);
+      }
+      product.listingFeeCheckoutId = '';
+      product.listingFeeCheckoutPhase = '';
+      product.listingFeeCheckoutReservedAt = null;
+      product.listingFeeStatus = 'PAYMENT_REQUIRED';
+    }
+    if (product.listingFeeStatus === 'UNDER_REVIEW') {
+      return sendPawaPayError(res, 409, 'PAWAPAY_LISTING_PAYMENT_PENDING', 'Une validation de paiement est déjà en cours pour cette annonce.');
+    }
+    const waitingReceipt = await Payment.exists({ product: product._id, status: { $in: ['waiting', 'PENDING_PAYMENT', 'SUBMITTED', 'UNDER_REVIEW', 'verified', 'VERIFIED'] } });
+    if (waitingReceipt) return sendPawaPayError(res, 409, 'PAWAPAY_LISTING_PAYMENT_PENDING', 'Un justificatif de publication existe déjà pour cette annonce.');
+    const priorCheckout = await PawaPayCheckout.findOne({ product: product._id, purpose: 'LISTING_FEE_FUNDING',
+      $or: [{ status: { $in: ['CREATED', 'WAITING_PAYMENT', 'PROCESSING'] } },
+        { paymentState: 'CONFIRMED', autoValidationState: { $in: ['PENDING', 'PROCESSING', 'FAILED'] } }]
+    }).sort({ createdAt: -1 });
+    if (priorCheckout) {
+      const canResume = priorCheckout.status === 'WAITING_PAYMENT' && priorCheckout.redirectUrl && (!priorCheckout.expiresAt || priorCheckout.expiresAt > new Date());
+      return res.status(canResume ? 200 : 202).json({ checkoutId: priorCheckout.checkoutId, status: priorCheckout.status,
+        ...(canResume ? { redirectUrl: priorCheckout.redirectUrl } : { pending: true, verificationUrl: checkoutVerificationUrl(priorCheckout) }) });
+    }
     const commissionRate = await getListingCommissionRate(product.countryId);
-    const referencePrice = getHighestProductPrice({ productAttributes: product.attributes, basePrice: product.price });
+    const priceSnapshot = listingPriceSnapshot(product);
+    const referencePrice = priceSnapshot.referencePrice;
     const preview = promoCode
       ? await previewPromoForSeller({ code: promoCode, sellerId: product.user, productPrice: referencePrice, commissionRate })
       : null;
@@ -389,7 +447,7 @@ export const createPawaPayCheckout = asyncHandler(async (req, res) => {
         { expectedAmount, commissionRate, retryable: true });
     }
     listingFeeSnapshot = {
-      ...commission, referencePrice, ratePercent: commissionRate,
+      ...commission, kind: 'initial', referencePrice, ratePercent: commissionRate, priceSnapshot,
       promo: preview?.promo || null, capturedAt: new Date()
     };
     }
@@ -515,17 +573,32 @@ export const createPawaPayCheckout = asyncHandler(async (req, res) => {
 
   const checkoutId = requestIdentity?.checkoutId || crypto.randomUUID();
   if (listingAdjustment) {
+    const revisionFilter = listingPriceVersion(product) === 0 ? { $in: [0, null] } : listingPriceVersion(product);
+    const locked = await Product.findOneAndUpdate({
+      _id: product._id, pendingPrice: listingAdjustment.newPrice, listingFeeRemaining: listingAdjustment.remainingFee,
+      requiresAdditionalPayment: true, listingFeeStatus: 'PAYMENT_REQUIRED', listingPriceVersion: revisionFilter
+    }, { $set: { listingFeeStatus: 'UNDER_REVIEW' } });
+    if (!locked) return sendPawaPayError(res, 409, 'PAWAPAY_LISTING_ADJUSTMENT_CHANGED', 'Le prix a changé ou un paiement est déjà en cours. Actualisez l’annonce.');
     const reserved = await ListingFeePayment.findOneAndUpdate({
       _id: listingAdjustment._id, status: 'PENDING', newPrice: listingAdjustment.newPrice,
-      remainingFee: listingAdjustment.remainingFee,
+      remainingFee: listingAdjustment.remainingFee, submittedAt: null, listingPriceVersion: revisionFilter,
       pawaPayCheckoutId: listingAdjustment.pawaPayCheckoutId || { $in: ['', null] }
     }, { $set: { pawaPayCheckoutId: checkoutId, paymentMethod: 'pawapay', currency: paymentProvider.currency, countryId: paymentProvider.countryContext.countryId } });
-    if (!reserved) return sendPawaPayError(res, 409, 'PAWAPAY_LISTING_PAYMENT_PENDING', 'Un paiement est déjà en cours pour ce complément.');
-    const locked = await Product.findOneAndUpdate({ _id: product._id, pendingPrice: listingAdjustment.newPrice, listingFeeRemaining: listingAdjustment.remainingFee, requiresAdditionalPayment: true }, { $set: { listingFeeStatus: 'UNDER_REVIEW' } });
-    if (!locked) {
-      await ListingFeePayment.updateOne({ _id: listingAdjustment._id, pawaPayCheckoutId: checkoutId }, { $set: { pawaPayCheckoutId: listingAdjustment.pawaPayCheckoutId || '' } });
-      return sendPawaPayError(res, 409, 'PAWAPAY_LISTING_ADJUSTMENT_CHANGED', 'Le prix a changé. Actualisez l’annonce.');
+    if (!reserved) {
+      const currentPayment = await ListingFeePayment.findById(listingAdjustment._id);
+      if (!currentPayment?.pawaPayCheckoutId && !currentPayment?.submittedAt) {
+        await Product.updateOne({ _id: product._id, pendingPrice: listingAdjustment.newPrice, listingFeeStatus: 'UNDER_REVIEW', listingPriceVersion: revisionFilter },
+          { $set: { listingFeeStatus: 'PAYMENT_REQUIRED' } });
+      }
+      return sendPawaPayError(res, 409, 'PAWAPAY_LISTING_PAYMENT_PENDING', 'Un paiement est déjà en cours pour ce complément.');
     }
+  }
+  if (listingFeeSnapshot?.kind === 'initial') {
+    const locked = await Product.findOneAndUpdate({
+      _id: product._id, ...listingProductGuard(product),
+      requiresAdditionalPayment: { $ne: true }, listingFeeSettled: { $ne: true }
+    }, { $set: { listingFeeCheckoutId: checkoutId, listingFeeStatus: 'UNDER_REVIEW', listingFeeCheckoutPhase: 'PREPARING', listingFeeCheckoutReservedAt: new Date() } });
+    if (!locked) return sendPawaPayError(res, 409, 'PAWAPAY_LISTING_PAYMENT_PENDING', 'Le prix ou le paiement de cette annonce a changé. Actualisez-la.');
   }
   if (imageEditJob) {
     const locked = await ImageEditJob.findOneAndUpdate({ _id: imageEditJob._id, checkoutId: imageEditJob.checkoutId, state: 'AWAITING_PAYMENT' }, { $set: { checkoutId } });
@@ -598,6 +671,10 @@ export const createPawaPayCheckout = asyncHandler(async (req, res) => {
       await ListingFeePayment.updateOne({ _id: listingAdjustment._id, pawaPayCheckoutId: checkoutId }, { $set: { pawaPayCheckoutId: listingAdjustment.pawaPayCheckoutId || '' } });
       await Product.updateOne({ _id: product._id, pendingPrice: listingAdjustment.newPrice, listingFeeStatus: 'UNDER_REVIEW' }, { $set: { listingFeeStatus: 'PAYMENT_REQUIRED' } });
     }
+    if (listingFeeSnapshot?.kind === 'initial' && !duplicate) {
+      await Product.updateOne({ _id: product._id, listingFeeCheckoutId: checkoutId, listingFeeStatus: 'UNDER_REVIEW' },
+        { $set: { listingFeeCheckoutId: '', listingFeeCheckoutPhase: '', listingFeeCheckoutReservedAt: null, listingFeeStatus: 'PAYMENT_REQUIRED' } });
+    }
     if (duplicate) return replay(duplicate);
     if (['ORDER_CHECKOUT', 'ORDER_PAYMENT'].includes(actionContext?.kind) && error.status) {
       return sendPawaPayError(res, error.status, 'ORDER_PAYMENT_INVALID', error.message);
@@ -630,6 +707,20 @@ export const createPawaPayCheckout = asyncHandler(async (req, res) => {
   };
   const pendingResponse = (current) => res.status(202).json({ checkoutId,
     status: current.status, pending: true, verificationUrl: checkoutVerificationUrl(current) });
+  if (listingFeeSnapshot?.kind === 'initial') {
+    const providerClaim = await Product.updateOne({
+      _id: product._id, ...listingProductGuard(product), listingFeeCheckoutId: checkoutId,
+      listingFeeStatus: 'UNDER_REVIEW', listingFeeCheckoutPhase: 'PREPARING'
+    }, { $set: { listingFeeCheckoutPhase: 'INITIATING' } });
+    if (!providerClaim.matchedCount) {
+      // A known local pre-provider failure. Never create a provider payment
+      // from a stale reservation, and release only our own PREPARING lock.
+      await recordInitiation({ status: 'FAILED', paymentState: 'FAILED', failureReason: { failureCode: 'LISTING_RESERVATION_EXPIRED' } });
+      await Product.updateOne({ _id: product._id, listingFeeCheckoutId: checkoutId, listingFeeCheckoutPhase: 'PREPARING' },
+        { $set: { listingFeeCheckoutId: '', listingFeeCheckoutPhase: '', listingFeeCheckoutReservedAt: null, listingFeeStatus: 'PAYMENT_REQUIRED' } });
+      return sendPawaPayError(res, 409, 'PAWAPAY_LISTING_PAYMENT_PENDING', 'La réservation du paiement a changé. Actualisez l’annonce avant de réessayer.');
+    }
+  }
   let result;
   try {
     const returnUrl = new URL(checkoutReturnUrl());
@@ -852,11 +943,20 @@ const normalizedAmount = (payload) => {
 };
 
 const releaseFailedListingAdjustment = async (checkout) => {
-  if (checkout.listingFeeSnapshot?.kind !== 'reconciliation' || !FINAL_FAILURE.has(checkout.status) || checkout.paymentState === 'CONFIRMED') return;
+  if (!FINAL_FAILURE.has(checkout.status) || checkout.paymentState === 'CONFIRMED') return;
   if (['AMOUNT_MISMATCH', 'CURRENCY_MISMATCH'].includes(checkout.failureReason?.failureCode)) return;
+  if (checkout.listingFeeSnapshot?.kind === 'initial') {
+    await Product.updateOne({ _id: checkout.product, listingFeeCheckoutId: checkout.checkoutId, listingFeeStatus: 'UNDER_REVIEW' },
+      { $set: { listingFeeCheckoutId: '', listingFeeCheckoutPhase: '', listingFeeCheckoutReservedAt: null, listingFeeStatus: 'PAYMENT_REQUIRED' } });
+    return;
+  }
+  if (checkout.listingFeeSnapshot?.kind !== 'reconciliation') return;
   const payment = await ListingFeePayment.findOne({ _id: checkout.listingFeeSnapshot.reconciliationId, pawaPayCheckoutId: checkout.checkoutId, status: 'PENDING' });
   if (!payment) return;
-  await Product.updateOne({ _id: checkout.product, pendingPrice: payment.newPrice, listingFeeStatus: 'UNDER_REVIEW' }, { $set: { listingFeeStatus: 'PAYMENT_REQUIRED' } });
+  await ListingFeePayment.updateOne({ _id: payment._id, pawaPayCheckoutId: checkout.checkoutId, status: 'PENDING' }, { $set: { pawaPayCheckoutId: '', paymentMethod: '' } });
+  await Product.updateOne({ _id: checkout.product, pendingPrice: payment.newPrice, listingFeeStatus: 'UNDER_REVIEW',
+    listingPriceVersion: Number(payment.listingPriceVersion || 0) === 0 ? { $in: [null, 0] } : Number(payment.listingPriceVersion) },
+    { $set: { listingFeeStatus: 'PAYMENT_REQUIRED' } });
 };
 
 const reconcilePawaPayCheckout = async ({ resourceType, resourceId, status, amount, currency, payload }) => {
@@ -1430,7 +1530,7 @@ const notifyListingPaymentValidated = async ({ checkout, payment, product, amoun
   const productTitle = String(product.title || '').trim();
   const productSlug = String(product.slug || '').trim();
   const paymentLink = `/admin/payment-verification?status=verified&paymentId=${encodeURIComponent(String(payment._id))}&productId=${encodeURIComponent(String(product._id))}`;
-  const message = `${seller?.name || 'Un vendeur'} a payé ${Number(amount || 0).toLocaleString('fr-FR')} FCFA avec PawaPay pour l’annonce${productTitle ? ` « ${productTitle} »` : ''}. L’annonce a été validée automatiquement.`;
+  const message = `${seller?.name || 'Un vendeur'} a payé ${Number(amount || 0).toLocaleString('fr-FR')} FCFA avec PawaPay pour l’annonce${productTitle ? ` « ${productTitle} »` : ''}. ${product.status === 'disabled' ? 'Les frais sont confirmés ; l’annonce reste désactivée.' : 'L’annonce a été validée automatiquement.'}`;
 
   await Promise.all(
     recipients.map((recipient) =>
@@ -1474,6 +1574,40 @@ const notifyListingPaymentValidated = async ({ checkout, payment, product, amoun
   );
 };
 
+const assertInitialListingCompletion = (product, checkout) => {
+  if (product.requiresAdditionalPayment || product.listingFeeSettled ||
+      (!['pending', 'rejected'].includes(product.status) && !(product.status === 'disabled' && ['pending', 'rejected'].includes(product.lastStatusBeforeDisable)))) {
+    throw listingPriceConflict('L’état de cette annonce a changé. Rapprochement manuel requis.');
+  }
+  if ((product.status === 'rejected' || product.lastStatusBeforeDisable === 'rejected') && product.listingFeeCheckoutId !== checkout.checkoutId) {
+    throw listingPriceConflict('Cette annonce a été rejetée. Rapprochement manuel requis.');
+  }
+  if (product.listingFeeCheckoutId && product.listingFeeCheckoutId !== checkout.checkoutId) throw listingPriceConflict('Un autre paiement est associé à cette annonce.');
+  if (checkout.listingFeeSnapshot?.kind === 'initial' && product.listingFeeCheckoutId !== checkout.checkoutId) throw listingPriceConflict('La réservation de ce paiement n’est plus associée à cette annonce.');
+};
+const applyInitialListingPayment = async ({ product, guard, payment, creditedFee, rate }) => {
+  product.payment = payment._id;
+  if (product.status === 'disabled') product.lastStatusBeforeDisable = 'approved';
+  else product.status = 'approved';
+  if (rate != null) product.listingFeeRate = rate;
+  product.listingFeePaid = Math.max(Number(product.listingFeePaid || 0), creditedFee);
+  product.listingFeeRequired = creditedFee;
+  product.listingFeeRemaining = 0;
+  product.approvedPrice = Number(product.price || 0);
+  product.pendingPrice = null;
+  product.pendingPriceBeforeDiscount = null;
+  product.pendingDiscount = null;
+  product.pendingListingAttributes = undefined;
+  product.requiresAdditionalPayment = false;
+  product.listingFeeStatus = creditedFee > 0 ? 'PAID' : 'NOT_REQUIRED';
+  product.listingFeeCheckoutId = '';
+  product.listingFeeCheckoutPhase = '';
+  product.listingFeeCheckoutReservedAt = null;
+  product.listingFeeSettled = true;
+  await saveListingWithGuard(product, guard);
+  invalidateVerifiedProductCache();
+  await invalidateProductCache();
+};
 const autoValidateListingCheckout = async (checkout) => {
   if (
     !checkout ||
@@ -1507,7 +1641,7 @@ const autoValidateListingCheckout = async (checkout) => {
 
   try {
     const product = await Product.findById(claimed.product)
-      .select('+listingFeePaid +listingFeeRequired +pendingPrice +pendingPriceBeforeDiscount +pendingDiscount +listingFeeRemaining');
+      .select('+listingFeePaid +listingFeeRequired +pendingPrice +pendingPriceBeforeDiscount +pendingDiscount +pendingListingAttributes +listingFeeRemaining +listingPriceVersion +listingFeeCheckoutId +listingFeeCheckoutPhase +listingFeeCheckoutReservedAt');
     if (!product) throw new Error('Annonce introuvable pendant la validation automatique PawaPay.');
     if (String(product.user) !== String(claimed.user)) {
       throw new Error('Le bénéficiaire de l’annonce ne correspond pas au paiement PawaPay.');
@@ -1520,7 +1654,7 @@ const autoValidateListingCheckout = async (checkout) => {
           Number(adjustment.newPrice) !== Number(quote.newPrice) ||
           Number(adjustment.requiredFee) !== Number(quote.requiredFee) ||
           Number(adjustment.remainingFee) !== Number(quote.dueAmount) ||
-          Number(claimed.amount) !== getPawaPayListingAmount(quote.dueAmount)) {
+          Number(claimed.amount) !== getPawaPayListingAmount(quote.dueAmount) || Number(adjustment.listingPriceVersion || 0) !== Number(quote.listingPriceVersion || 0)) {
         throw new Error('Le complément confirmé ne correspond plus à la demande de prix.');
       }
       if (adjustment.status !== 'APPROVED') {
@@ -1547,49 +1681,38 @@ const autoValidateListingCheckout = async (checkout) => {
       return adjustment;
     }
 
-    const existingPayment = await Payment.findOne({
-      product: product._id,
-      status: { $in: ['VERIFIED', 'verified'] }
-    });
+    const guard = listingProductGuard(product);
+    const priceQuote = claimed.listingFeeSnapshot;
+    const existingPayment = await Payment.findOne({ product: product._id, status: { $in: ['VERIFIED', 'verified'] } });
     if (existingPayment) {
-      product.payment = existingPayment._id;
-      product.status = 'approved';
-      const creditedFee = Number(
-        existingPayment.commissionBaseAmount ??
-          existingPayment.commissionDueAmount ??
-          existingPayment.amountPaid ??
-          existingPayment.amount ??
-          0
-      );
-      product.listingFeePaid = Math.max(Number(product.listingFeePaid || 0), creditedFee);
-      product.listingFeeRequired = creditedFee;
-      product.listingFeeRemaining = 0;
-      product.approvedPrice = Number(product.price || 0);
-      product.pendingPrice = null;
-      product.requiresAdditionalPayment = false;
-      product.listingFeeStatus = creditedFee > 0 ? 'PAID' : 'NOT_REQUIRED';
-      product.listingFeeSettled = true;
-      await product.save();
+      const sameReceipt = String(existingPayment.transactionId || '') === `pawapay-listing-${claimed.checkoutId}` ||
+        String(existingPayment.gateway?.externalTransactionId || '') === String(claimed.checkoutId) ||
+        (existingPayment.paymentMethod === 'pawapay' && String(existingPayment.transactionNumber || '') === String(claimed.checkoutId));
+      if (!sameReceipt) throw listingPriceConflict('Un paiement de publication différent a déjà été validé. Rapprochement manuel requis.');
+      const alreadyApplied = String(product.payment || '') === String(existingPayment._id) && product.listingFeeSettled;
+      if (!alreadyApplied) {
+        assertListingPriceSnapshot(product, priceQuote?.priceSnapshot || existingPayment.listingPriceSnapshot, priceQuote?.referencePrice ?? existingPayment.commissionReferencePrice);
+        assertInitialListingCompletion(product, claimed);
+        const creditedFee = Number(existingPayment.commissionBaseAmount ?? existingPayment.commissionDueAmount ?? existingPayment.amountPaid ?? existingPayment.amount ?? 0);
+        await applyInitialListingPayment({ product, guard, payment: existingPayment, creditedFee,
+          rate: priceQuote?.ratePercent == null ? undefined : Number(priceQuote.ratePercent) / 100 });
+      }
       claimed.autoValidationState = 'COMPLETED';
       claimed.autoValidatedPayment = existingPayment._id;
       claimed.autoValidatedAt = new Date();
+      claimed.autoValidationError = '';
       claimed.completionResult = {
-        actionKind: 'LISTING_FEE_FUNDING',
-        entityId: String(product._id),
+        actionKind: 'LISTING_FEE_FUNDING', entityId: String(product._id), orderIds: [],
         successPath: claimed.returnPath || `/my/annonce/${product.slug || product._id}`,
-        orderIds: [],
-        message: 'Annonce validée automatiquement avec PawaPay.'
+        message: product.status === 'disabled' ? 'Frais confirmés. L’annonce demeure désactivée.' : 'Annonce validée automatiquement avec PawaPay.'
       };
       await claimed.save();
-      await notifyListingPaymentValidated({
-        checkout: claimed,
-        payment: existingPayment,
-        product,
-        amount: existingPayment.amountPaid || existingPayment.amount
-      });
+      await notifyListingPaymentValidated({ checkout: claimed, payment: existingPayment, product, amount: existingPayment.amountPaid || existingPayment.amount });
       return existingPayment;
     }
 
+    assertListingPriceSnapshot(product, priceQuote?.priceSnapshot, priceQuote?.referencePrice);
+    assertInitialListingCompletion(product, claimed);
     const commission = getConfirmedListingFee(claimed);
     const commissionRate = commission.ratePercent;
     const referencePrice = commission.referencePrice ?? getHighestProductPrice({
@@ -1598,6 +1721,7 @@ const autoValidateListingCheckout = async (checkout) => {
     });
     const normalizedPromo = normalizePromoCode(claimed.promoCode);
     const dueAmount = commission.dueAmount;
+    if (priceQuote && getPawaPayListingAmount(dueAmount) !== Number(claimed.amount)) throw listingPriceConflict('Le montant confirmé ne correspond plus aux frais de publication réservés.');
 
     const payment = await Payment.create({
       user: claimed.user,
@@ -1614,6 +1738,7 @@ const autoValidateListingCheckout = async (checkout) => {
       currency: claimed.currency || product.currency || 'XAF',
       countryId: claimed.countryId || product.countryId || null,
       commissionReferencePrice: referencePrice,
+      listingPriceSnapshot: priceQuote?.priceSnapshot || listingPriceSnapshot(product),
       commissionBaseAmount: Number(commission.baseAmount || 0),
       commissionDiscountAmount: Number(commission.discountAmount || 0),
       commissionDueAmount: dueAmount,
@@ -1671,23 +1796,9 @@ const autoValidateListingCheckout = async (checkout) => {
       throw error;
     }
 
-    product.payment = payment._id;
-    product.status = 'approved';
     const creditedFee = Number(commission.baseAmount || dueAmount || 0);
-    product.listingFeeRate = commissionRate !== null
-      ? commissionRate / 100
-      : referencePrice > 0 ? creditedFee / referencePrice : 0;
-    product.listingFeePaid = Math.max(Number(product.listingFeePaid || 0), creditedFee);
-    product.listingFeeRequired = creditedFee;
-    product.listingFeeRemaining = 0;
-    product.approvedPrice = Number(product.price || 0);
-    product.pendingPrice = null;
-    product.requiresAdditionalPayment = false;
-    product.listingFeeStatus = creditedFee > 0 ? 'PAID' : 'NOT_REQUIRED';
-    product.listingFeeSettled = true;
-    await product.save();
-    invalidateVerifiedProductCache();
-    await invalidateProductCache();
+    const rate = commissionRate !== null ? commissionRate / 100 : referencePrice > 0 ? creditedFee / referencePrice : 0;
+    await applyInitialListingPayment({ product, guard, payment, creditedFee, rate });
 
     claimed.autoValidationState = 'COMPLETED';
     claimed.autoValidatedPayment = payment._id;
@@ -1698,7 +1809,7 @@ const autoValidateListingCheckout = async (checkout) => {
       entityId: String(product._id),
       successPath: claimed.returnPath || `/my/annonce/${product.slug || product._id}`,
       orderIds: [],
-      message: 'Annonce validée automatiquement avec PawaPay.'
+      message: product.status === 'disabled' ? 'Frais confirmés. L’annonce demeure désactivée.' : 'Annonce validée automatiquement avec PawaPay.'
     };
     await claimed.save();
 

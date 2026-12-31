@@ -7,7 +7,9 @@ import rateLimit from 'express-rate-limit';
 import { protect } from '../middlewares/authMiddleware.js';
 import { requireRole } from '../middlewares/roleMiddleware.js';
 import { getBundleSuggestions } from '../services/bundleService.js';
-import { upload } from '../utils/upload.js';
+import { upload, stagedPhotoUpload } from '../utils/upload.js';
+import { getStagedPhotoStatus, uploadStagedPhoto } from '../controllers/stagedProductPhotoController.js';
+import { validateStageKey } from '../services/stagedProductPhotoService.js';
 import { validate, schemas } from '../middlewares/validate.js';
 import { cacheMiddleware } from '../utils/cache.js';
 import { idempotencyMiddleware } from '../middlewares/idempotencyMiddleware.js';
@@ -22,6 +24,7 @@ import {
   getPublicProductById,
   registerPublicProductView,
   getMyProducts,
+  getMyProductByCreationRequest,
   getAssistantShopProducts,
   requestAssistantProductAction,
   getAllProductsAdmin,
@@ -51,7 +54,7 @@ import {
 } from '../controllers/ratingController.js';
 import { getUserRecommendations } from '../controllers/recommendationController.js';
 
-import { getRestrictionMessage } from '../utils/restrictionCheck.js';
+import { getRestrictionMessage, isRestricted } from '../utils/restrictionCheck.js';
 
 const requirePublishing = (req, res, next) => req.user.publishingRestricted
   ? res.status(403).json({ message: getRestrictionMessage('canPublish'), restrictionType: 'canPublish' })
@@ -126,6 +129,40 @@ router.get('/public/:id', cacheMiddleware({
   skipCache: (req) => req.headers['x-skip-cache'] === '1'
 }), getPublicProductById);
 router.post('/public/:id/whatsapp-click', validate(schemas.identifierParam, 'params'), registerWhatsappClick);
+
+// Authenticated, bounded, independent photo transfer and receipt check.
+const stagePhotoLimiter=rateLimit({windowMs:3600000,max:180,standardHeaders:true,legacyHeaders:false,keyGenerator:req=>String(req.user._id||req.user.id),message:{message:'Trop de tentatives d’envoi de photos.'}});
+const requireImageUpload=(req,res,next)=>isRestricted(req.user,'canUploadImages')?res.status(403).json({message:getRestrictionMessage('canUploadImages')}):next();
+const activeStageUploads=new Map();let activeStageUploadCount=0;
+const admitStageUpload=(req,res,next)=>{
+  if(!validateStageKey(req.params.key))return res.status(400).json({message:'Identifiant photo invalide.'});
+  if(req.user.countryId&&req.countryContext?.countryId&&String(req.user.countryId)!==String(req.countryContext.countryId))return res.status(403).json({message:'Marché incompatible.'});
+  const owner=String(req.user.id||req.user._id), count=activeStageUploads.get(owner)||0;
+  if(count>=2||activeStageUploadCount>=4)return res.status(503).json({message:'Plusieurs photos sont en cours d’envoi. Réessayez.',code:'PHOTO_STAGE_BUSY'});
+  activeStageUploads.set(owner,count+1);activeStageUploadCount++;
+  let released=false;const release=()=>{if(released)return;released=true;activeStageUploadCount--;const current=(activeStageUploads.get(owner)||1)-1;if(current>0)activeStageUploads.set(owner,current);else activeStageUploads.delete(owner);};
+  req.releaseStageUpload = release;
+  // A disconnected client must not free a Cloudinary-processing slot while
+  // the upload still holds its buffer. Before Multer completes, close can
+  // safely release the slot; afterwards the controller owns release.
+  const releaseBeforeProcessing = () => { if (!req.stageUploadProcessing) release(); };
+  res.once('finish',releaseBeforeProcessing);
+  res.once('close',releaseBeforeProcessing);
+  next();
+};
+const performStageUpload = async (req,res,next) => {
+  req.stageUploadProcessing = true;
+  try {
+    await uploadStagedPhoto(req,res);
+  } catch (error) {
+    next(error);
+  } finally {
+    req.releaseStageUpload?.();
+  }
+};
+router.get('/creation-request/:requestId',protect,getMyProductByCreationRequest);
+router.get('/media/stage/:key',protect,requirePublishing,requireImageUpload,stagePhotoLimiter,getStagedPhotoStatus);
+router.post('/media/stage/:key',protect,requirePublishing,requireImageUpload,stagePhotoLimiter,admitStageUpload,stagedPhotoUpload,performStageUpload);
 
 // Détail protégé si non approuvé
 router.post('/:id/comments', protect, validate(schemas.identifierParam, 'params'), validate(schemas.commentCreate), addComment);

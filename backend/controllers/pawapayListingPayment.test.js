@@ -9,11 +9,12 @@ import { getListingCommissionRate } from '../services/listingCommissionService.j
 import * as provider from '../services/pawapayService.js';
 import * as paymentService from '../services/paymentService.js';
 import * as cache from '../utils/cache.js';
+import { listingPriceSnapshot } from '../utils/listingPriceIntegrity.js';
 
 vi.mock('../services/listingCommissionService.js', () => ({ getListingCommissionRate: vi.fn() }));
 afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); });
 const response = () => { const res = { status: vi.fn(() => res), json: vi.fn(() => res) }; return res; };
-const product = { _id: '507f1f77bcf86cd799439011', user: 'seller', price: 190000, countryId: 'country', attributes: [] };
+const product = { _id: '507f1f77bcf86cd799439011', user: 'seller', price: 190000, countryId: 'country', attributes: [], status: 'pending' };
 
 describe('PawaPay publication checkout', () => {
   it.each([false, true])('reserves only the top-up and releases a failed provider attempt (failed: %s)', async failed => {
@@ -24,6 +25,7 @@ describe('PawaPay publication checkout', () => {
     const reserve = vi.spyOn(ListingFeePayment, 'findOneAndUpdate').mockResolvedValue(adjustment);
     vi.spyOn(Product, 'findOneAndUpdate').mockResolvedValue(listing);
     const release = vi.spyOn(Product, 'updateOne').mockResolvedValue({});
+    vi.spyOn(ListingFeePayment, 'updateOne').mockResolvedValue({ matchedCount: 1 });
     vi.spyOn(paymentService, 'resolvePaymentProvider').mockResolvedValue({ currency: 'XAF', countryContext: { iso3: 'COG', countryId: 'country' } });
     const create = vi.spyOn(PawaPayCheckout, 'create').mockImplementation(async data => ({ ...data, save: vi.fn() }));
     vi.spyOn(PawaPayCheckout, 'findOneAndUpdate').mockImplementation(async (_query, update) => ({ ...await create.mock.results.at(-1).value, ...update.$set }));
@@ -86,6 +88,8 @@ describe('PawaPay publication checkout', () => {
     }
   });
   it.each([0, 3])('rejects an old 0.1%% amount before charging when the current rate is %s%%', async (rate) => {
+    vi.spyOn(Payment, 'exists').mockResolvedValue(null);
+    vi.spyOn(PawaPayCheckout, 'findOne').mockReturnValue({ sort: async () => null });
     getListingCommissionRate.mockResolvedValue(rate);
     vi.spyOn(Product, 'findById').mockReturnValue({ select: () => ({ lean: async () => product }) });
     const initiate = vi.spyOn(provider, 'initiatePawaPayCheckout').mockRejectedValue(new Error('Must not contact provider'));
@@ -101,8 +105,12 @@ describe('PawaPay publication checkout', () => {
   });
 
   it('saves the current fractional rate and amount before opening the provider', async () => {
+    vi.spyOn(Payment, 'exists').mockResolvedValue(null);
+    vi.spyOn(PawaPayCheckout, 'findOne').mockReturnValue({ sort: async () => null });
     getListingCommissionRate.mockResolvedValue(0.1);
     vi.spyOn(Product, 'findById').mockReturnValue({ select: () => ({ lean: async () => product }) });
+    const lock = vi.spyOn(Product, 'findOneAndUpdate').mockResolvedValue(product);
+    const providerClaim = vi.spyOn(Product, 'updateOne').mockResolvedValue({ matchedCount: 1 });
     vi.spyOn(paymentService, 'resolvePaymentProvider').mockResolvedValue({ currency: 'XAF', countryContext: { iso3: 'COG', countryId: 'country' } });
     const create = vi.spyOn(PawaPayCheckout, 'create').mockImplementation(async (data) => ({ ...data, save: vi.fn() }));
     vi.spyOn(PawaPayCheckout, 'findOneAndUpdate').mockImplementation(async (_query, update) => ({ ...await create.mock.results.at(-1).value, ...update.$set }));
@@ -111,6 +119,8 @@ describe('PawaPay publication checkout', () => {
     const next = vi.fn();
     await createPawaPayCheckout({ user: { _id: 'seller' }, body: { purpose: 'LISTING_FEE_FUNDING', productId: product._id, amount: 190 } }, res, next);
     expect(next).not.toHaveBeenCalled();
+    expect(lock).toHaveBeenCalledOnce();
+    expect(providerClaim).toHaveBeenCalledWith(expect.objectContaining({ listingFeeCheckoutPhase: 'PREPARING' }), { $set: { listingFeeCheckoutPhase: 'INITIATING' } });
     expect(getListingCommissionRate).toHaveBeenCalledWith('country');
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ amount: 190, listingFeeSnapshot: expect.objectContaining({ ratePercent: 0.1, baseAmount: 190, dueAmount: 190 }) }));
   });
@@ -141,4 +151,97 @@ describe('PawaPay publication checkout', () => {
       expect(create).toHaveBeenCalledTimes(1);
     }
   );
+});
+
+describe('Initial listing confirmation: stale revision, old receipts and disabled listings', () => {
+  const quote = { ratePercent: 0.1, referencePrice: 190000, baseAmount: 190, dueAmount: 190 };
+  const run = async ({ listing, snapshot = quote, oldPayment = null }) => {
+    const checkout = { _id: 'checkout', checkoutId: 'audit-local', user: 'seller', product: product._id,
+      amount: 190, purpose: 'LISTING_FEE_FUNDING', status: 'COMPLETED', paymentState: 'CONFIRMED',
+      autoValidationState: 'FAILED', listingFeeSnapshot: snapshot, save: vi.fn() };
+    vi.spyOn(PawaPayCheckout, 'findOne').mockResolvedValue(checkout);
+    vi.spyOn(PawaPayCheckout, 'findOneAndUpdate').mockResolvedValue(checkout);
+    vi.spyOn(PawaPayCheckout, 'findById').mockResolvedValue(checkout);
+    vi.spyOn(Product, 'findById').mockReturnValue({ select: async () => listing });
+    vi.spyOn(Payment, 'findOne').mockResolvedValue(oldPayment);
+    const create = vi.spyOn(Payment, 'create').mockImplementation(async data => ({ ...data, _id: 'payment', save: vi.fn() }));
+    vi.spyOn(User, 'find').mockReturnValue({ select: () => ({ lean: async () => [] }) });
+    vi.spyOn(cache, 'invalidateProductCache').mockResolvedValue();
+    await retryPawaPayCheckoutCompletionAdmin({ user: { role: 'founder' }, params: { checkoutId: 'audit-local' } }, response(), vi.fn());
+    return { checkout, create };
+  };
+  it('rejects the exact stale initial price from the audit', async () => {
+    const listing = { ...product, price: 390000, save: vi.fn() };
+    const { checkout, create } = await run({ listing });
+    expect(checkout.autoValidationState).toBe('FAILED');
+    expect(listing.status).toBe('pending');
+    expect(create).not.toHaveBeenCalled();
+    expect(listing.save).not.toHaveBeenCalled();
+  });
+  it('rejects a variant-price revision even with unchanged highest price', async () => {
+    const attributes = [{ key: 'color', name: 'Couleur', type: 'select', options: ['Blue', 'Red'], optionPrices: { blue: 100000, red: 190000 } }];
+    const before = { ...product, attributes, listingPriceVersion: 3 };
+    const listing = { ...before, listingPriceVersion: 4, attributes: [{ ...attributes[0], optionPrices: { blue: 180000, red: 190000 } }], save: vi.fn() };
+    const { checkout, create } = await run({ listing, snapshot: { ...quote, priceSnapshot: listingPriceSnapshot(before) } });
+    expect(checkout.autoValidationState).toBe('FAILED');
+    expect(create).not.toHaveBeenCalled();
+  });
+  it('settles a valid payment without resurrecting a disabled listing', async () => {
+    const listing = { ...product, status: 'disabled', lastStatusBeforeDisable: 'pending', disabledByAdmin: true, save: vi.fn() };
+    const { checkout, create } = await run({ listing });
+    expect(checkout.autoValidationState).toBe('COMPLETED');
+    expect(create).toHaveBeenCalledOnce();
+    expect(listing).toMatchObject({ status: 'disabled', disabledByAdmin: true, lastStatusBeforeDisable: 'approved', listingFeeSettled: true });
+  });
+  it('does not repurpose an unrelated historical receipt', async () => {
+    const listing = { ...product, status: 'rejected', save: vi.fn() };
+    const { checkout, create } = await run({ listing, oldPayment: { _id: 'old', status: 'verified' } });
+    expect(checkout.autoValidationState).toBe('FAILED');
+    expect(listing.status).toBe('rejected');
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe('recover only abandoned pre-provider listing reservations', () => {
+  it.each([false, true])('expired PREPARING claim, existing receipt=%s', async receipt => {
+    const listing = { ...product, listingFeeCheckoutId: 'old-reservation', listingFeeCheckoutPhase: 'PREPARING',
+      listingFeeCheckoutReservedAt: new Date(Date.now() - 6 * 60 * 1000), listingFeeStatus: 'UNDER_REVIEW' };
+    vi.spyOn(Product, 'findById').mockReturnValue({ select: () => ({ lean: async () => listing }) });
+    vi.spyOn(PawaPayCheckout, 'findOne').mockReturnValueOnce(Promise.resolve(null)).mockReturnValue({ sort: async () => null });
+    vi.spyOn(Payment, 'exists').mockResolvedValue(receipt ? { _id: 'receipt' } : null);
+    vi.spyOn(PawaPayCheckout, 'exists').mockResolvedValue(null);
+    getListingCommissionRate.mockResolvedValue(0.1);
+    const release = vi.spyOn(Product, 'updateOne').mockResolvedValue({ matchedCount: 1 });
+    vi.spyOn(Product, 'findOneAndUpdate').mockResolvedValue(product);
+    vi.spyOn(paymentService, 'resolvePaymentProvider').mockResolvedValue({ currency: 'XAF', countryContext: { iso3: 'COG', countryId: 'country' } });
+    const create = vi.spyOn(PawaPayCheckout, 'create').mockImplementation(async data => ({ ...data, save: vi.fn() }));
+    vi.spyOn(PawaPayCheckout, 'findOneAndUpdate').mockImplementation(async (_query, update) => ({ ...await create.mock.results.at(-1).value, ...update.$set }));
+    const initiate = vi.spyOn(provider, 'initiatePawaPayCheckout').mockResolvedValue({ status: 'ACCEPTED', redirectUrl: 'https://example.test' });
+    const res = response(), next = vi.fn();
+    await createPawaPayCheckout({ user: { _id: 'seller' }, body: { purpose: 'LISTING_FEE_FUNDING', productId: product._id, amount: 190 } }, res, next);
+    expect(next).not.toHaveBeenCalled();
+    if (receipt) { expect(release).not.toHaveBeenCalled(); expect(initiate).not.toHaveBeenCalled(); expect(res.status).toHaveBeenCalledWith(409); }
+    else {
+      expect(release).toHaveBeenCalledWith(expect.objectContaining({ listingFeeCheckoutId: 'old-reservation', listingFeeCheckoutPhase: 'PREPARING' }),
+        expect.objectContaining({ $set: expect.objectContaining({ listingFeeCheckoutId: '' }) }));
+      expect(initiate).toHaveBeenCalledOnce();
+    }
+  });
+  it('no provider call if delayed writer loses its phase CAS', async () => {
+    vi.spyOn(Product, 'findById').mockReturnValue({ select: () => ({ lean: async () => product }) });
+    vi.spyOn(Payment, 'exists').mockResolvedValue(null);
+    vi.spyOn(PawaPayCheckout, 'findOne').mockReturnValue({ sort: async () => null });
+    vi.spyOn(Product, 'findOneAndUpdate').mockResolvedValue(product);
+    vi.spyOn(Product, 'updateOne').mockResolvedValue({ matchedCount: 0 });
+    getListingCommissionRate.mockResolvedValue(0.1);
+    vi.spyOn(paymentService, 'resolvePaymentProvider').mockResolvedValue({ currency: 'XAF', countryContext: { iso3: 'COG', countryId: 'country' } });
+    const create = vi.spyOn(PawaPayCheckout, 'create').mockImplementation(async data => ({ ...data, save: vi.fn() }));
+    vi.spyOn(PawaPayCheckout, 'findOneAndUpdate').mockImplementation(async (_query, update) => ({ ...await create.mock.results.at(-1).value, ...update.$set }));
+    const initiate = vi.spyOn(provider, 'initiatePawaPayCheckout');
+    const res = response(), next = vi.fn();
+    await createPawaPayCheckout({ user: { _id: 'seller' }, body: { purpose: 'LISTING_FEE_FUNDING', productId: product._id, amount: 190 } }, res, next);
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(409);
+    expect(initiate).not.toHaveBeenCalled();
+  });
 });

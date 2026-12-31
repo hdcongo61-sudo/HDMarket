@@ -102,7 +102,12 @@ const productSchema = new mongoose.Schema(
     listingFeePaid: { type: Number, min: 0, default: 0, select: false },
     listingFeeRequired: { type: Number, min: 0, default: 0, select: false },
     listingFeeRemaining: { type: Number, min: 0, default: 0, select: false },
+    listingPriceVersion: { type: Number, min: 0, default: 0, select: false },
+    listingFeeCheckoutId: { type: String, default: '', select: false },
+    listingFeeCheckoutPhase: { type: String, enum: ['', 'PREPARING', 'INITIATING'], default: '', select: false },
+    listingFeeCheckoutReservedAt: { type: Date, default: null, select: false },
     approvedPrice: { type: Number, min: 0, default: null },
+    pendingListingAttributes: { type: [productAttributeSchema], default: undefined, select: false },
     pendingPrice: { type: Number, min: 0, default: null, select: false },
     // Internal companions preserve the promotion representation while the
     // public price remains unchanged during fee review.

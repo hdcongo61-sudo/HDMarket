@@ -16,6 +16,7 @@ const listingFeePaymentSchema = new mongoose.Schema(
     },
     oldPrice: { type: Number, required: true, min: 0 },
     newPrice: { type: Number, required: true, min: 0 },
+    listingPriceVersion: { type: Number, min: 0, default: undefined },
     oldFee: { type: Number, required: true, min: 0 },
     requiredFee: { type: Number, required: true, min: 0 },
     remainingFee: { type: Number, required: true, min: 0 },

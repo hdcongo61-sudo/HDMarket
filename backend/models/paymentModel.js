@@ -190,6 +190,7 @@ const paymentSchema = new mongoose.Schema(
     amount: { type: Number, min: 0 },
     commissionBaseAmount: { type: Number, min: 0, default: 0 },
     commissionReferencePrice: { type: Number, min: 0, default: 0 },
+    listingPriceSnapshot: { type: mongoose.Schema.Types.Mixed, default: null },
     commissionDiscountAmount: { type: Number, min: 0, default: 0 },
     commissionDueAmount: { type: Number, min: 0, default: 0 },
     paymentMethod: {
