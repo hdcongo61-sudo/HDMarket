@@ -1,3 +1,5 @@
+import '../components/admin/adminToolsWorkspace.css';
+import { AdminOpsShell, AdminOpsMetrics, AdminOpsTabs, AdminOpsRefresh } from '../components/admin/AdminOperationsSurface';
 import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { ChatBubbleLeftRightIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, PencilSquareIcon, PlusIcon, QuestionMarkCircleIcon, TrashIcon } from '@heroicons/react/24/outline';
 import api from '../services/api';
@@ -102,7 +104,8 @@ export default function AdminChatTemplates() {
   const [accessLoading, setAccessLoading] = useState(false);
   const [accessSearch, setAccessSearch] = useState('');
   const [accessSavingUserId, setAccessSavingUserId] = useState('');
-  const [showGuide, setShowGuide] = useState(true);
+  const [showGuide, setShowGuide] = useState(false);
+  const [view, setView] = useState('tree');
 
   const tree = useMemo(() => buildTree(templates), [templates]);
   const parentOptions = useMemo(() => flattenTreeLabels(tree), [tree]);
@@ -195,6 +198,7 @@ export default function AdminChatTemplates() {
       }
       await loadTemplates();
       resetForm();
+      setView('tree');
     } catch (err) {
       setError(err?.response?.data?.message || 'Impossible de sauvegarder le template.');
     } finally {
@@ -203,6 +207,7 @@ export default function AdminChatTemplates() {
   };
 
   const handleEdit = (node) => {
+    setView('editor');
     setEditingId(node.id);
     setForm({
       title: node.title,
@@ -251,12 +256,12 @@ export default function AdminChatTemplates() {
     nodes.map((node) => (
       <div key={node.id} className="space-y-2">
         <div
-          className="flex items-start justify-between rounded-2xl border border-neutral-200 bg-white px-3 py-2.5 text-sm dark:border-neutral-800 dark:bg-neutral-900"
+          className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm dark:border-neutral-800 dark:bg-neutral-900"
           style={{ marginLeft: `${Math.min(24, level * 12)}px` }}
         >
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="truncate font-semibold text-neutral-900 dark:text-neutral-100">{node.title}</span>
+              <span className="break-words font-semibold text-neutral-900 dark:text-neutral-100">{node.title}</span>
               <span className="rounded-full border border-neutral-300 px-2 py-0.5 text-[10px] font-medium text-neutral-600 dark:border-neutral-700 dark:text-neutral-300">
                 {nodeTypeLabel(node.type)}
               </span>
@@ -279,7 +284,7 @@ export default function AdminChatTemplates() {
               {node.roles?.length ? <span>Rôles: {node.roles.join(', ')}</span> : null}
             </div>
           </div>
-          <div className="ml-3 flex items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => handleEdit(node)}
@@ -303,22 +308,10 @@ export default function AdminChatTemplates() {
     ));
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5 bg-[#f7f3ee] px-4 pb-8 pt-1 dark:bg-neutral-950">
-      <header className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
-        <div className="bg-[#e85d00] px-5 py-5 text-white">
-          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-white/75">Centre assistant</p>
-          <h1 className="mt-1 flex items-center gap-2 text-2xl font-extrabold tracking-tight">
-            <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-white/18 ring-1 ring-white/25">
-              <ChatBubbleLeftRightIcon className="h-5 w-5" />
-            </span>
-            Assistant guidé · Templates
-        </h1>
-          <p className="mt-2 max-w-2xl text-sm font-medium leading-6 text-white/82">
-            Organisez les réponses officielles comme un parcours commerce: rapide, clair et sans saisie libre.
-          </p>
-        </div>
-      </header>
-
+    <AdminOpsShell page="chat-templates" title="Assistant guidé" description="Gérez les réponses et les parcours d’aide proposés dans le chat." actions={<AdminOpsRefresh loading={loading} onClick={loadTemplates}/>}>
+      <AdminOpsMetrics items={[{label:'Nœuds',value:loading ? undefined : templates.length},{label:'Actifs',value:loading ? undefined : templates.filter(item => item.active).length},{label:'Entrées racine',value:loading ? undefined : tree.length}]}/>
+      {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">{error}</p>}
+      <AdminOpsTabs label="Gestion de l’assistant" items={[{value:'tree',label:'Arborescence'},{value:'editor',label:editingId ? 'Modifier le nœud' : 'Nouveau nœud'}, ...(isAdmin ? [{value:'access',label:'Accès gestion'}] : [])]} value={view} onChange={setView}/>
       <section className="rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
         <button
           type="button"
@@ -383,7 +376,7 @@ export default function AdminChatTemplates() {
         )}
       </section>
 
-      {isAdmin && (
+      {isAdmin && view === 'access' && (
         <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -451,9 +444,9 @@ export default function AdminChatTemplates() {
         </section>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
-        <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
-          <h2 className="mb-3 text-sm font-extrabold text-neutral-950 dark:text-neutral-100">
+      <div className={view === 'access' ? 'hidden' : 'grid min-w-0 gap-4'}>
+        <section hidden={view !== 'editor'} className="rounded-xl border border-gray-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-950">
+          <h2 className="mb-3 text-base font-semibold text-neutral-950 dark:text-neutral-100">
             {editingId ? 'Modifier le nœud' : 'Nouveau nœud'}
           </h2>
 
@@ -601,7 +594,7 @@ export default function AdminChatTemplates() {
               Actif
             </label>
 
-            {error ? <p className="text-xs text-red-600 dark:text-red-400">{error}</p> : null}
+
 
             <div className="flex items-center gap-2 pt-1">
               <button
@@ -625,8 +618,8 @@ export default function AdminChatTemplates() {
           </form>
         </section>
 
-        <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
-          <h2 className="mb-3 text-sm font-extrabold text-neutral-950 dark:text-neutral-100">Arborescence</h2>
+        <section hidden={view !== 'tree'} className="rounded-xl border border-gray-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-950">
+          <h2 className="mb-3 text-base font-semibold text-neutral-950 dark:text-neutral-100">Arborescence</h2>
           {loading ? (
             <p className="text-sm text-neutral-500 dark:text-neutral-400">Chargement...</p>
           ) : tree.length ? (
@@ -649,6 +642,6 @@ export default function AdminChatTemplates() {
           </div>
         </section>
       </div>
-    </div>
+    </AdminOpsShell>
   );
 }

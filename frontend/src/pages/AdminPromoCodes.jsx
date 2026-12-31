@@ -1,3 +1,5 @@
+import { AdminOpsShell, AdminOpsButton, AdminOpsRefresh, AdminOpsTabs } from '../components/admin/AdminOperationsSurface';
+import './adminMarketingWorkspace.css';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatPriceWithStoredSettings } from "../utils/priceFormatter";
 import { ArrowPathIcon, BoltIcon, ChartBarIcon, CheckCircleIcon, MagnifyingGlassIcon, PlusIcon, ShieldCheckIcon, TicketIcon, XCircleIcon } from '@heroicons/react/24/outline';
@@ -46,6 +48,7 @@ const initialForm = {
 
 export default function AdminPromoCodes() {
   const { commissionRateLabel } = useCommissionRate();
+  const [view, setView] = useState('codes');
   const [items, setItems] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
   const [analytics, setAnalytics] = useState(null);
@@ -106,6 +109,7 @@ export default function AdminPromoCodes() {
     } catch (e) {
       setError(e.response?.data?.message || e.message || 'Impossible de charger les codes promo.');
       setItems([]);
+      setPagination({page:1,pages:1,total:0});
     } finally {
       setLoading(false);
     }
@@ -133,12 +137,12 @@ export default function AdminPromoCodes() {
   }, [loadPromoCodes]);
 
   useEffect(() => {
-    loadAnalytics();
-  }, [loadAnalytics]);
+    if (view === 'performance') loadAnalytics();
+  }, [view, loadAnalytics]);
 
   useEffect(() => {
     setPage(1);
-  }, [statusFilter]);
+  }, [statusFilter, search]);
 
   const resetForm = () => {
     setEditingId('');
@@ -178,6 +182,7 @@ export default function AdminPromoCodes() {
       }
 
       resetForm();
+      setView('codes');
       await Promise.all([loadPromoCodes(), loadAnalytics()]);
     } catch (e) {
       setError(e.response?.data?.message || e.message || 'Impossible d’enregistrer le code promo.');
@@ -187,6 +192,7 @@ export default function AdminPromoCodes() {
   };
 
   const startEdit = (item) => {
+    setView('form');
     setEditingId(item.id || item._id);
     setForm({
       code: item.code || '',
@@ -208,6 +214,7 @@ export default function AdminPromoCodes() {
   };
 
   const toggleStatus = async (item) => {
+    if (!window.confirm(`${item.isActive ? 'Désactiver' : 'Activer'} le code ${item.code} ?`)) return;
     try {
       await api.patch(`/admin/promo-codes/${item.id || item._id}/toggle`, {
         isActive: !item.isActive
@@ -222,31 +229,10 @@ export default function AdminPromoCodes() {
   const topCodes = useMemo(() => analytics?.topCodes || [], [analytics]);
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="max-w-7xl mx-auto px-4 py-8 space-y-6">
-        <header className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div>
-            <h1 className="text-3xl font-black text-gray-900 flex items-center gap-3">
-              <TicketIcon className="w-8 h-8 text-neutral-600" />
-              Codes Promo Commission
-            </h1>
-            <p className="text-sm text-gray-600 mt-1">
-              Administration des exonérations de commission ({commissionRateLabel}%) pour validation des produits.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              loadPromoCodes();
-              loadAnalytics();
-            }}
-            className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
-          >
-            <ArrowPathIcon className="w-4 h-4" />
-            Rafraîchir
-          </button>
-        </header>
-
+    <AdminOpsShell page="promo-codes" className="marketing-workspace" title="Codes promo commission"
+      description={`Exonérations des frais de publication (commission de ${commissionRateLabel} %).`}
+      actions={<><AdminOpsRefresh loading={loading || analyticsLoading} onClick={() => { loadPromoCodes(); loadAnalytics(); }} /><AdminOpsButton primary onClick={() => setView('form')}>{isEditing ? 'Reprendre la modification' : 'Créer un code'}</AdminOpsButton></>}>
+        <AdminOpsTabs items={[{value:'codes',label:'Codes promo'},{value:'form',label:isEditing?'Modification':'Création'},{value:'performance',label:'Performance'}]} value={view} onChange={setView} />
         {(error || success) && (
           <div className="space-y-2">
             {error && <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</div>}
@@ -254,34 +240,34 @@ export default function AdminPromoCodes() {
           </div>
         )}
 
-        <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-3">
+        <section hidden={view !== "performance"} className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
           <div className="ui-card ui-card-interactive ui-card-fade-in p-4">
             <p className="text-xs text-gray-500">Total codes</p>
-            <p className="text-2xl font-bold text-gray-900">{Number(overview.totalCodes || 0).toLocaleString('fr-FR')}</p>
+            <p className="text-2xl font-bold text-gray-900">{overview.totalCodes == null ? '—' : Number(overview.totalCodes).toLocaleString('fr-FR')}</p>
           </div>
           <div className="ui-card ui-card-interactive ui-card-fade-in border-emerald-200 !bg-emerald-50 p-4">
             <p className="text-xs text-emerald-600">Codes actifs</p>
-            <p className="text-2xl font-bold text-emerald-700">{Number(overview.activeCodes || 0).toLocaleString('fr-FR')}</p>
+            <p className="text-2xl font-bold text-emerald-700">{overview.activeCodes == null ? '—' : Number(overview.activeCodes).toLocaleString('fr-FR')}</p>
           </div>
           <div className="ui-card ui-card-interactive ui-card-fade-in border-amber-200 !bg-amber-50 p-4">
             <p className="text-xs text-amber-700">Flash promos</p>
-            <p className="text-2xl font-bold text-amber-800">{Number(overview.flashPromoCodes || 0).toLocaleString('fr-FR')}</p>
+            <p className="text-2xl font-bold text-amber-800">{overview.flashPromoCodes == null ? '—' : Number(overview.flashPromoCodes).toLocaleString('fr-FR')}</p>
           </div>
           <div className="ui-card ui-card-interactive ui-card-fade-in !bg-neutral-50 p-4">
             <p className="text-xs text-neutral-700">Utilisations (30j)</p>
-            <p className="text-2xl font-bold text-neutral-800">{Number(overview.usageLast30Days || 0).toLocaleString('fr-FR')}</p>
+            <p className="text-2xl font-bold text-neutral-800">{overview.usageLast30Days == null ? '—' : Number(overview.usageLast30Days).toLocaleString('fr-FR')}</p>
           </div>
           <div className="ui-card ui-card-interactive ui-card-fade-in !bg-neutral-50 p-4">
             <p className="text-xs text-neutral-700">Commission annulée</p>
-            <p className="text-xl font-bold text-neutral-800">{formatCurrency(overview.totalCommissionWaived || 0)}</p>
+            <p className="text-xl font-bold text-neutral-800">{overview.totalCommissionWaived == null ? '—' : formatCurrency(overview.totalCommissionWaived)}</p>
           </div>
           <div className="ui-card ui-card-interactive ui-card-fade-in !bg-neutral-50 p-4">
             <p className="text-xs text-neutral-700">Acquisition nouveaux vendeurs</p>
-            <p className="text-xl font-bold text-neutral-800">{Number(overview.newSellerAcquisitionRate || 0).toLocaleString('fr-FR')}%</p>
+            <p className="text-xl font-bold text-neutral-800">{overview.newSellerAcquisitionRate == null ? '—' : Number(overview.newSellerAcquisitionRate).toLocaleString('fr-FR') + '%'}</p>
           </div>
         </section>
 
-        <section className="ui-card ui-card-interactive ui-card-fade-in p-5">
+        <section hidden={view !== "form"} className="marketing-panel p-4 sm:p-5">
           <h2 className="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
             <PlusIcon className="w-5 h-5 text-neutral-600" />
             {isEditing ? 'Modifier le code promo' : 'Créer un code promo'}
@@ -453,7 +439,7 @@ export default function AdminPromoCodes() {
               {isEditing && (
                 <button
                   type="button"
-                  onClick={resetForm}
+                  onClick={() => { resetForm(); setView("codes"); }}
                   className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
                 >
                   Annuler
@@ -463,13 +449,13 @@ export default function AdminPromoCodes() {
           </form>
         </section>
 
-        <section className="ui-card ui-card-interactive ui-card-fade-in p-5">
+        <section hidden={view !== "codes"} className="marketing-panel p-4 sm:p-5">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
             <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
               <MagnifyingGlassIcon className="w-5 h-5 text-neutral-600" />
               Liste des codes promo
             </h2>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <select
                 className="rounded-xl border border-gray-200 px-3 py-2 text-sm"
                 value={statusFilter}
@@ -482,7 +468,7 @@ export default function AdminPromoCodes() {
                 <option value="upcoming">À venir</option>
               </select>
               <input
-                className="rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                className="min-w-0 flex-1 rounded-xl border border-gray-200 px-3 py-2 text-sm"
                 placeholder="Rechercher un code"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -496,7 +482,7 @@ export default function AdminPromoCodes() {
             <div className="py-8 text-center text-sm text-gray-500">Aucun code promo trouvé.</div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="min-w-full text-sm">
+              <table className="marketing-responsive-table w-full text-sm">
                 <thead>
                   <tr className="text-left text-gray-500 border-b border-gray-200">
                     <th className="py-2 pr-3">Code</th>
@@ -510,26 +496,26 @@ export default function AdminPromoCodes() {
                 <tbody>
                   {items.map((item) => (
                     <tr key={item.id || item._id} className="border-b border-gray-100">
-                      <td className="py-3 pr-3 font-semibold text-gray-900">
+                      <td data-label="Code" className="py-3 pr-3 font-semibold text-gray-900">
                         <div className="flex items-center gap-2">
                           <span>{item.code}</span>
                           {item.isFlashPromo && <BoltIcon className="w-4 h-4 text-amber-500" />}
                         </div>
                         {item.referralTag && <p className="text-xs text-gray-500">{item.referralTag}</p>}
                       </td>
-                      <td className="py-3 pr-3">
+                      <td data-label="Réduction" className="py-3 pr-3">
                         {item.discountType === 'full_waiver'
                           ? 'Exonération totale'
                           : `${Number(item.discountValue || 0).toLocaleString('fr-FR')}%`}
                       </td>
-                      <td className="py-3 pr-3">
+                      <td data-label="Usage" className="py-3 pr-3">
                         {Number(item.usedCount || 0).toLocaleString('fr-FR')} / {Number(item.usageLimit || 0).toLocaleString('fr-FR')}
                       </td>
-                      <td className="py-3 pr-3">
+                      <td data-label="Période" className="py-3 pr-3">
                         <p>{formatDateTime(item.startDate)}</p>
                         <p className="text-xs text-gray-500">au {formatDateTime(item.endDate)}</p>
                       </td>
-                      <td className="py-3 pr-3">
+                      <td data-label="Statut" className="py-3 pr-3">
                         <span
                           className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${
                             item.isActive && !item.isExpired
@@ -545,7 +531,7 @@ export default function AdminPromoCodes() {
                           {item.isActive && !item.isExpired ? 'Actif' : 'Inactif'}
                         </span>
                       </td>
-                      <td className="py-3 pr-3">
+                      <td data-label="Actions" className="py-3 pr-3">
                         <div className="flex flex-wrap gap-2">
                           <button
                             type="button"
@@ -570,7 +556,7 @@ export default function AdminPromoCodes() {
             </div>
           )}
 
-          <div className="mt-4 flex items-center justify-between text-sm text-gray-600">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600">
             <p>
               {Number(pagination.total || 0).toLocaleString('fr-FR')} code(s) promo
             </p>
@@ -598,7 +584,7 @@ export default function AdminPromoCodes() {
           </div>
         </section>
 
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <section hidden={view !== "performance"} className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <div className="ui-card ui-card-interactive ui-card-fade-in p-5">
             <h3 className="text-base font-bold text-gray-900 flex items-center gap-2 mb-3">
               <ChartBarIcon className="w-5 h-5 text-neutral-600" />
@@ -661,7 +647,6 @@ export default function AdminPromoCodes() {
             )}
           </div>
         </section>
-      </div>
-    </div>
+    </AdminOpsShell>
   );
 }

@@ -1,3 +1,5 @@
+import { AdminOpsShell, AdminOpsPriority, AdminOpsButton, AdminOpsRefresh } from '../components/admin/AdminOperationsSurface';
+import '../components/admin/adminLogistics.css';
 import { LoadingRows } from '../components/RoutePageSkeleton';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -5,7 +7,6 @@ import { AdjustmentsHorizontalIcon, ArrowLeftIcon, ArrowPathIcon, BoltIcon, Buil
 import api from '../services/api';
 import { useToast } from '../context/ToastContext';
 import { formatPriceWithStoredSettings as formatCurrency } from '../utils/priceFormatter';
-import { AdminSegmentedControl } from '../components/admin/AdminCommandSurface';
 import HelpGuidePanel from '../components/admin/deliveryPricing/HelpGuidePanel';
 import GeneralSettingsPanel from '../components/admin/deliveryPricing/GeneralSettingsPanel';
 import ZonesPanel from '../components/admin/deliveryPricing/ZonesPanel';
@@ -194,40 +195,22 @@ export default function AdminDeliveryPricing() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 px-3 py-4 sm:px-6 sm:py-8">
-      <div className="mx-auto max-w-5xl space-y-5">
-        <header className="flex flex-col gap-4 rounded-2xl border border-gray-100 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <Link to="/admin" className="mb-2 inline-flex items-center gap-1 text-xs font-bold text-gray-500 hover:text-gray-900">
-              <ArrowLeftIcon className="h-4 w-4" />
-              Administration
-            </Link>
-            <h1 className="text-2xl font-black text-slate-950">Prix de livraison</h1>
-            <p className="mt-1 text-sm text-gray-500">Moteur de tarification des courses colis et frais de livraison par commune.</p>
-          </div>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <button
-              type="button"
-              onClick={() => setActiveTab('landmarks')}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#e85d00] px-4 text-sm font-black text-white"
-            >
-              <BuildingLibraryIcon className="h-4 w-4" />
-              Ajouter un repère
-            </button>
-            <button
-              type="button"
-              onClick={load}
-              disabled={loading}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-gray-200 px-4 text-sm font-bold text-gray-700 disabled:opacity-50"
-            >
-              <ArrowPathIcon className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-              Actualiser
-            </button>
-          </div>
-        </header>
-
-        <AdminSegmentedControl options={TABS} value={activeTab} onChange={setActiveTab} />
-
+    <AdminOpsShell page="delivery-pricing" className="admin-logistics" title="Prix de livraison" description="Configurer les tarifs colis, les zones et les frais par commune." actions={<><AdminOpsButton primary onClick={()=>setActiveTab('landmarks')}>Ajouter un repère</AdminOpsButton><AdminOpsRefresh onClick={load} loading={loading}/></>}>
+      <AdminOpsPriority title="Les règles s’appliquent aux futures estimations" description="Vérifiez les montants et la politique de chaque commune avant d’enregistrer." tone="neutral" />
+      <section className="admin-ops-panel p-3">
+        <label className="block text-sm font-semibold" htmlFor="delivery-pricing-section">Réglage à consulter</label>
+        <select id="delivery-pricing-section" className="admin-logistics-select mt-2 w-full" value={activeTab} onChange={event=>setActiveTab(event.target.value)}>
+          <optgroup label="Comprendre et configurer">
+            {TABS.filter(t=>['guide','system','general'].includes(t.value)).map(t=><option key={t.value} value={t.value}>{t.label}</option>)}
+          </optgroup>
+          <optgroup label="Géographie et tarifs">
+            {TABS.filter(t=>['communes','zones','zone-matrix','landmarks'].includes(t.value)).map(t=><option key={t.value} value={t.value}>{t.label}</option>)}
+          </optgroup>
+          <optgroup label="Règles complémentaires">
+            {TABS.filter(t=>['package-types','weight-rules','speed-rules','peak-hours','promotions'].includes(t.value)).map(t=><option key={t.value} value={t.value}>{t.label}</option>)}
+          </optgroup>
+        </select>
+      </section>
         {activeTab === 'guide' && <HelpGuidePanel />}
         {activeTab === 'system' && <DeliverySystemPanel />}
         {activeTab === 'zones' && <ZonesPanel />}
@@ -495,7 +478,6 @@ export default function AdminDeliveryPricing() {
             </section>
           </>
         ))}
-      </div>
-    </div>
+    </AdminOpsShell>
   );
 }

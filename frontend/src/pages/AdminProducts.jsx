@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatPriceWithStoredSettings } from '../utils/priceFormatter';
 import { ArrowLeftIcon, ArrowPathIcon, ArrowTrendingUpIcon, CalendarIcon, ChartBarIcon, CheckCircleIcon, ChevronRightIcon, ClockIcon, Cog6ToothIcon, CubeIcon, CurrencyDollarIcon, EnvelopeIcon, ExclamationCircleIcon, EyeIcon, FunnelIcon, MagnifyingGlassIcon, PhoneIcon, PhotoIcon, ShieldCheckIcon, SparklesIcon, TagIcon, UserIcon, UserMinusIcon, UserPlusIcon, UsersIcon, XMarkIcon } from '@heroicons/react/24/outline';
@@ -6,6 +6,9 @@ import api from '../services/api';
 import useCategories from '../hooks/useCategories';
 import AuthContext from '../context/AuthContext';
 import BaseModal, { ModalBody, ModalFooter, ModalHeader } from '../components/modals/BaseModal';
+
+import { AdminOpsShell, AdminOpsMetrics, AdminOpsPriority, AdminOpsTabs, AdminOpsPanel, AdminOpsRefresh, AdminOpsButton } from '../components/admin/AdminOperationsSurface';
+import { appConfirm } from '../utils/appDialog';
 
 const STATUS_LABELS = {
   pending: 'En attente',
@@ -163,6 +166,9 @@ export default function AdminProducts() {
     user?.role === 'founder' ||
     user?.role === 'manager' ||
     user?.canManageProducts;
+  const requestSequence = useRef(0);
+  const [section, setSection] = useState('products');
+  const [advanced, setAdvanced] = useState(false);
   const [products, setProducts] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -194,6 +200,7 @@ export default function AdminProducts() {
   const [managerBusyId, setManagerBusyId] = useState('');
 
   const fetchProducts = useCallback(async () => {
+    const sequence = ++requestSequence.current;
     setLoading(true);
     setError('');
     try {
@@ -207,15 +214,17 @@ export default function AdminProducts() {
       if (certifiedFilter) params.certified = certifiedFilter;
       if (searchTerm) params.search = searchTerm.trim();
       const { data } = await api.get('/admin/products', { params });
+      if (sequence !== requestSequence.current) return;
       setProducts(Array.isArray(data?.items) ? data.items : []);
       setTotalPages(data?.pagination?.pages || 1);
       setTotalProducts(data?.pagination?.total || 0);
       setStats(data?.stats || null);
     } catch (err) {
+      if (sequence !== requestSequence.current) return;
       console.error('Erreur chargement produits admin', err);
       setError(err?.response?.data?.message || err.message || 'Impossible de charger les produits.');
     } finally {
-      setLoading(false);
+      if (sequence === requestSequence.current) setLoading(false);
     }
   }, [page, statusFilter, categoryFilter, certifiedFilter, searchTerm, sortBy]);
 
@@ -223,7 +232,7 @@ export default function AdminProducts() {
     const handler = setTimeout(() => {
       fetchProducts();
     }, 250);
-    return () => clearTimeout(handler);
+    return () => { clearTimeout(handler); requestSequence.current++; };
   }, [fetchProducts]);
 
   const loadHistory = useCallback(async (identifier) => {
@@ -344,6 +353,7 @@ export default function AdminProducts() {
   const handleDisableProduct = useCallback(
     async (product) => {
       if (!product?._id || !canManageProducts) return;
+      if (!(await appConfirm(`Désactiver l’annonce « ${product.title} » ? Elle ne sera plus visible dans le catalogue.`))) return;
       setActionBusyId(product._id);
       setActionMessage('');
       setActionError('');
@@ -354,6 +364,7 @@ export default function AdminProducts() {
         const { data } = await api.patch(`/products/${identifier}/disable`);
         const nextStatus = data?.status || 'disabled';
         applyStatusUpdate(product._id, product.status, nextStatus);
+        await fetchProducts();
         setActionMessage("Annonce désactivée avec succès.");
       } catch (err) {
         setActionError(err?.response?.data?.message || err.message || "Impossible de désactiver l'annonce.");
@@ -361,7 +372,7 @@ export default function AdminProducts() {
         setActionBusyId('');
       }
     },
-    [applyStatusUpdate, canManageProducts]
+    [applyStatusUpdate, canManageProducts, fetchProducts]
   );
 
   const handleEnableProduct = useCallback(
@@ -377,6 +388,7 @@ export default function AdminProducts() {
         const { data } = await api.patch(`/products/${identifier}/enable`);
         const nextStatus = data?.status || 'approved';
         applyStatusUpdate(product._id, product.status, nextStatus);
+        await fetchProducts();
         setActionMessage("Annonce réactivée avec succès.");
       } catch (err) {
         setActionError(err?.response?.data?.message || err.message || "Impossible de réactiver l'annonce.");
@@ -384,7 +396,7 @@ export default function AdminProducts() {
         setActionBusyId('');
       }
     },
-    [applyStatusUpdate, canManageProducts]
+    [applyStatusUpdate, canManageProducts, fetchProducts]
   );
 
   useEffect(() => {
@@ -422,8 +434,8 @@ export default function AdminProducts() {
   }, [isAdminUser]);
 
   useEffect(() => {
-    loadManagers();
-  }, [loadManagers]);
+    if (section === 'managers') loadManagers();
+  }, [loadManagers, section]);
 
   const handleSearchUsers = async () => {
     if (!userSearchQuery.trim()) return;
@@ -478,134 +490,21 @@ export default function AdminProducts() {
   const topCategories = stats?.topCategories || [];
 
   return (
-    <div className="min-h-screen bg-[#f5f5f5] dark:bg-slate-950">
-      <div className="max-w-7xl mx-auto px-4 py-8 space-y-6 sm:px-6 lg:px-8">
-        <header className="flex flex-col gap-4 rounded-2xl border border-gray-100 bg-white p-5 dark:border-slate-700 dark:bg-slate-900 md:flex-row md:items-center md:justify-between">
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-[#FFF0E4] text-[#e85d00]">
-              <CubeIcon strokeWidth={2.2} className="h-6 w-6" />
-            </div>
-            <div>
-              <p className="inline-flex items-center rounded-full bg-[#FFF0E4] px-2.5 py-0.5 text-[11px] font-black uppercase tracking-wide text-[#e85d00]">
-                Catalogue
-              </p>
-              <h1 className="mt-1 text-2xl font-black tracking-tight text-gray-900 dark:text-slate-100 sm:text-3xl">
-                Gestion des produits
-              </h1>
-              <p className="mt-1 text-sm text-gray-500 dark:text-slate-300">
-                Visualisez les annonces, filtrez-les et certifiez celles qui respectent la charte HDMarket.
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Link
-              to="/admin"
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 text-xs font-black text-gray-700 transition hover:bg-gray-50 active:scale-[0.97] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200"
-            >
-              <ArrowLeftIcon className="h-4 w-4" />
-              Tableau de bord
-            </Link>
-            <button
-              type="button"
-              onClick={fetchProducts}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 text-xs font-black text-gray-700 transition hover:bg-gray-50 active:scale-[0.97] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200"
-            >
-              <ArrowPathIcon className="h-4 w-4" />
-              Actualiser
-            </button>
-            <Link
-              to="/admin/product-boosts"
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#e85d00] px-3 text-xs font-black text-white shadow-sm transition active:scale-[0.97]"
-            >
-              <SparklesIcon className="h-4 w-4" />
-              Boosts
-            </Link>
-          </div>
-        </header>
-
-        <section className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          <StatCard 
-            title="Produits total" 
-            value={totalProducts} 
-            helper={`${totalPages} page(s)`}
-            icon={CubeIcon}
-          />
-          <StatCard
-            title="Produits certifiés"
-            value={stats?.certifiedCount ?? 0}
-            helper={`${stats?.uncertifiedCount ?? 0} non certifiés`}
-            icon={ShieldCheckIcon}
-            highlight
-          />
-          <StatCard
-            title="Certifications en attente"
-            value={statusCards[0]?.value || 0}
-            helper="Suivre les validations"
-            icon={ClockIcon}
-          />
-          <StatCard
-            title="Produits désactivés"
-            value={statusCards[3]?.value || 0}
-            helper="Vérifier les suspensions"
-            icon={ExclamationCircleIcon}
-          />
-        </section>
-
-        <section className="rounded-2xl border border-gray-100 bg-white p-5 dark:border-slate-700 dark:bg-slate-900">
-          <div className="flex flex-col gap-4">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FFF0E4] text-[#e85d00]">
-                  <FunnelIcon className="h-5 w-5" />
-                </div>
-                <div>
-                  <h2 className="text-lg font-black tracking-tight text-gray-900 dark:text-slate-100">Filtres rapides</h2>
-                  <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">Recherchez et filtrez les produits</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-black text-gray-600 transition hover:bg-gray-50 active:scale-[0.97] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-              >
-                <XMarkIcon className="h-3.5 w-3.5" />
-                Réinitialiser
-              </button>
-            </div>
-            {/* Statuts en chips avec compteurs — un statut se choisit d'un tap, pas dans un menu */}
-            <div className="flex flex-wrap gap-2">
-              {[
-                { value: '', title: 'Tous', count: totalProducts },
-                { value: 'pending', title: 'En attente', count: Number(stats?.statusCounts?.pending || 0) },
-                { value: 'approved', title: 'Validés', count: Number(stats?.statusCounts?.approved || 0) },
-                { value: 'rejected', title: 'Rejetés', count: Number(stats?.statusCounts?.rejected || 0) },
-                { value: 'disabled', title: 'Désactivés', count: Number(stats?.statusCounts?.disabled || 0) }
-              ].map((option) => {
-                const active = statusFilter === option.value;
-                return (
-                  <button
-                    key={option.value || 'all'}
-                    type="button"
-                    onClick={() => {
-                      setStatusFilter(option.value);
-                      setPage(1);
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition active:scale-[0.97] ${
-                      active
-                        ? 'bg-[#e85d00] text-white shadow-sm'
-                        : 'border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
-                    }`}
-                  >
-                    {option.title}
-                    {Number(option.count) > 0 ? (
-                      <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${active ? 'bg-white/25 text-white' : 'bg-[#FFF0E4] text-[#e85d00]'}`}>
-                        {Number(option.count) > 999 ? '999+' : Number(option.count)}
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
+    <AdminOpsShell page="products" title="Gestion des produits" description="Consultez les annonces, leur statut et leur certification." actions={<><AdminOpsRefresh loading={loading} onClick={fetchProducts}/><Link to="/admin/product-boosts" className="admin-ops-button">Boosts</Link><Link to="/admin" className="admin-ops-button">Tableau de bord</Link></>}>
+        <AdminOpsMetrics items={[
+          {label:'Catalogue',value:stats?.totalProducts,detail:'Toutes les annonces',onClick:()=>{resetFilters();setSection('products');}},
+          {label:'En attente',value:stats?.statusCounts?.pending,tone:'amber',onClick:()=>{resetFilters();setStatusFilter('pending');setSection('products');}},
+          {label:'Certifiés',value:stats?.certifiedCount,onClick:()=>{resetFilters();setCertifiedFilter('true');setSection('products');}},
+          {label:'Désactivés',value:stats?.statusCounts?.disabled,onClick:()=>{resetFilters();setStatusFilter('disabled');setSection('products');}}
+        ]}/>
+        {stats?.statusCounts?.pending > 0 && <AdminOpsPriority title={`${stats.statusCounts.pending} annonces en attente`} description="Vérifiez les annonces avant leur publication." action="Voir les annonces" onClick={()=>{resetFilters();setStatusFilter('pending');setSection('products');}}/>}
+        <AdminOpsTabs items={[{value:'products',label:'Annonces'},{value:'categories',label:'Catégories'},...(isAdminUser?[{value:'managers',label:'Accès gestion'}]:[])]} value={section} onChange={setSection}/>
+        {section === 'products' && <>
+        <AdminOpsPanel title="Annonces" description={`${totalProducts} résultat(s) pour les filtres actuels`} actions={<AdminOpsButton onClick={resetFilters}>Réinitialiser</AdminOpsButton>}>
+            <AdminOpsTabs label="Statut" value={statusFilter} onChange={value=>{setStatusFilter(value);setPage(1);}} items={[
+              {value:'',label:'Tous',count:stats?.totalProducts},
+              ...Object.entries(STATUS_LABELS).map(([value,label])=>({value,label,count:stats?.statusCounts?.[value]}))
+            ]}/>
             <div className="flex flex-col gap-4">
               <div className="relative">
                 <MagnifyingGlassIcon className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 dark:text-slate-500 h-[18px] w-[18px]" />
@@ -619,7 +518,8 @@ export default function AdminProducts() {
                   className="w-full rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-900 px-4 py-3 pl-11 text-sm transition focus:border-[#e85d00] focus:bg-white focus:outline-none"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              <AdminOpsButton aria-expanded={advanced} onClick={()=>setAdvanced(v=>!v)}>Filtres avancés{categoryFilter || certifiedFilter || sortBy!=='recent' ? ' · actifs' : ''}</AdminOpsButton>
+              {advanced && <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <select
                   value={certifiedFilter}
                   onChange={(e) => {
@@ -661,19 +561,18 @@ export default function AdminProducts() {
                     </option>
                   ))}
                 </select>
-              </div>
+              </div>}
             </div>
-          </div>
-        </section>
+        </AdminOpsPanel>
 
-        <section className="space-y-4">
+        <section className="space-y-4" aria-busy={loading}>
           {error && <p className="text-sm text-red-600">{error}</p>}
           {(actionMessage || actionError) && (
             <p className={`text-sm ${actionError ? 'text-red-600' : 'text-green-600'}`}>
               {actionError || actionMessage}
             </p>
           )}
-          {loading ? (
+          {loading && !products.length ? (
             <div className="space-y-3">
               {Array.from({ length: 3 }).map((_, idx) => (
                 <div
@@ -690,15 +589,15 @@ export default function AdminProducts() {
             </div>
           ) : products.length ? (
             <>
-              <div className="grid grid-cols-1 gap-4">
+              <div className="grid grid-cols-1 gap-2">
                 {products.map((product) => (
                   <article
                     key={product._id}
-                    className="rounded-2xl border border-gray-100 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-sm"
+                    className="admin-ops-panel p-3"
                   >
                     <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                       <div className="flex items-start gap-3">
-                        <div className="h-20 w-20 rounded-2xl bg-gray-100 dark:bg-slate-800 overflow-hidden">
+                        <div className="h-16 w-16 shrink-0 rounded-xl bg-gray-100 dark:bg-slate-800 overflow-hidden">
                           <img
                             src={product.images?.[0] || '/api/placeholder/120/120'}
                             alt={product.title}
@@ -710,7 +609,7 @@ export default function AdminProducts() {
                           <p className="text-xs uppercase tracking-wide text-gray-500 dark:text-slate-400">
                             {product.category || '—'}
                           </p>
-                          <h3 className="text-lg font-semibold text-gray-900 dark:text-slate-100">{product.title}</h3>
+                          <h3 className="text-base font-semibold break-words text-gray-900 dark:text-slate-100">{product.title}</h3>
                           <p className="text-xs text-gray-500 dark:text-slate-400">
                             {product.user?.shopName || product.user?.name || 'Vendeur indisponible'}
                           </p>
@@ -750,7 +649,7 @@ export default function AdminProducts() {
                             setDetailMessage('');
                             setDetailError('');
                           }}
-                          className="inline-flex items-center gap-2 rounded-full bg-[#FFF0E4] px-3 py-1 text-xs font-black text-[#e85d00] transition hover:bg-orange-100"
+                          className="inline-flex items-center gap-2 rounded-xl bg-[#FFF0E4] px-3 min-h-11 text-xs font-black text-[#e85d00] transition hover:bg-orange-100"
                         >
                           Détails
                           <ChevronRightIcon className="w-3 h-3" />
@@ -761,8 +660,8 @@ export default function AdminProducts() {
                               <button
                                 type="button"
                                 onClick={() => handleDisableProduct(product)}
-                                disabled={actionBusyId === product._id}
-                                className="inline-flex items-center gap-2 rounded-full border border-red-200 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
+                                disabled={loading || !!actionBusyId}
+                                className="inline-flex items-center gap-2 rounded-xl border border-red-200 px-3 min-h-11 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
                               >
                                 Désactiver
                               </button>
@@ -770,8 +669,8 @@ export default function AdminProducts() {
                               <button
                                 type="button"
                                 onClick={() => handleEnableProduct(product)}
-                                disabled={actionBusyId === product._id}
-                                className="inline-flex items-center gap-2 rounded-full border border-green-200 px-3 py-1 text-xs font-semibold text-green-700 hover:bg-green-50 disabled:opacity-60"
+                                disabled={loading || !!actionBusyId}
+                                className="inline-flex items-center gap-2 rounded-xl border border-green-200 px-3 min-h-11 text-xs font-semibold text-green-700 hover:bg-green-50 disabled:opacity-60"
                               >
                                 Activer
                               </button>
@@ -814,7 +713,8 @@ export default function AdminProducts() {
           )}
         </section>
 
-        {isAdminUser && (
+        </>}
+        {section === 'managers' && isAdminUser && (
           <section className="rounded-2xl border border-neutral-100 bg-white dark:bg-slate-900 p-6 shadow-sm space-y-4">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-neutral-50 flex items-center justify-center text-neutral-600">
@@ -941,7 +841,7 @@ export default function AdminProducts() {
           </section>
         )}
 
-        {topCategories.length > 0 && (
+        {section === 'categories' && (
           <section className="rounded-2xl border border-gray-100 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-sm">
             <div className="flex items-center justify-between mb-3 text-xs uppercase tracking-wide text-gray-500 dark:text-slate-400">
               <span>Catégories les plus populaires</span>
@@ -957,7 +857,6 @@ export default function AdminProducts() {
             </div>
           </section>
         )}
-      </div>
 
       <BaseModal
         isOpen={Boolean(selectedProduct)}
@@ -1178,6 +1077,6 @@ export default function AdminProducts() {
           </>
         ) : null}
       </BaseModal>
-    </div>
+    </AdminOpsShell>
   );
 }

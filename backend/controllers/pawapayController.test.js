@@ -143,7 +143,7 @@ describe('PawaPay admin checkout refresh', () => {
     const claim = vi.spyOn(PawaPayCheckout, 'findOneAndUpdate').mockResolvedValue(checkout);
     vi.spyOn(PawaPayCheckout, 'findById').mockResolvedValue(checkout);
     const req = {
-      user: { role: 'admin' },
+      user: { role: 'founder' }, // Legacy countryless checkout: founder-only access.
       params: { checkoutId: checkout.checkoutId }
     };
     const res = makeResponse();

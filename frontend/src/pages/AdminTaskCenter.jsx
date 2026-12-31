@@ -1,10 +1,11 @@
+import '../components/admin/adminToolsWorkspace.css';
+import { AdminOpsShell, AdminOpsMetrics, AdminOpsTabs, AdminOpsRefresh } from '../components/admin/AdminOperationsSurface';
 import React, { useContext, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { ArrowPathIcon, CheckCircleIcon, ClockIcon, CubeIcon, ExclamationCircleIcon, FunnelIcon, MegaphoneIcon, ShieldExclamationIcon, TruckIcon } from '@heroicons/react/24/outline';
+import { CheckCircleIcon, ClockIcon, CubeIcon, ExclamationCircleIcon, FunnelIcon, MegaphoneIcon, ShieldExclamationIcon, TruckIcon } from '@heroicons/react/24/outline';
 import api from '../services/api';
 import AuthContext from '../context/AuthContext';
-import { AdminCommandHero, AdminSegmentedControl } from '../components/admin/AdminCommandSurface';
 
 const VALIDATION_TYPE_OPTIONS = [
   { value: '', label: 'Toutes', icon: FunnelIcon },
@@ -24,10 +25,11 @@ export default function AdminTaskCenter() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { user } = useContext(AuthContext);
+  const scope = [String(user?._id || user?.id || ''),String(user?.selectedCountryId || user?.countryId || '')].join(':');
   const isFounder = String(user?.role || '').toLowerCase() === 'founder';
 
   const summaryQuery = useQuery({
-    queryKey: ['admin', 'tasks', 'summary', isFounder ? 'founder' : 'admin'],
+    queryKey: ['admin', 'tasks', 'summary', isFounder ? 'founder' : 'admin', scope],
     queryFn: async () => {
       const res = await api.get(isFounder ? '/founder/tasks/summary' : '/admin/tasks/summary');
       return res.data || {};
@@ -36,7 +38,7 @@ export default function AdminTaskCenter() {
   });
 
   const listQuery = useQuery({
-    queryKey: ['admin', 'tasks', 'list', isFounder ? 'founder' : 'admin', validationType],
+    queryKey: ['admin', 'tasks', 'list', isFounder ? 'founder' : 'admin', scope, validationType],
     queryFn: async () => {
       const res = await api.get(isFounder ? '/founder/tasks/validation' : '/admin/tasks/validation', {
         params: { status: 'PENDING', validationType, limit: 100 }
@@ -57,8 +59,8 @@ export default function AdminTaskCenter() {
         queryClient.cancelQueries({ queryKey: ['admin', 'tasks', 'summary'] })
       ]);
 
-      const listKey = ['admin', 'tasks', 'list', isFounder ? 'founder' : 'admin', validationType];
-      const summaryKey = ['admin', 'tasks', 'summary', isFounder ? 'founder' : 'admin'];
+      const listKey = ['admin', 'tasks', 'list', isFounder ? 'founder' : 'admin', scope, validationType];
+      const summaryKey = ['admin', 'tasks', 'summary', isFounder ? 'founder' : 'admin', scope];
       const previousList = queryClient.getQueryData(listKey);
       const previousSummary = queryClient.getQueryData(summaryKey);
 
@@ -78,11 +80,10 @@ export default function AdminTaskCenter() {
         };
       });
 
-      return { previousList, previousSummary };
+      return { previousList, previousSummary, listKey, summaryKey };
     },
     onError: (_error, _taskId, context) => {
-      const listKey = ['admin', 'tasks', 'list', isFounder ? 'founder' : 'admin', validationType];
-      const summaryKey = ['admin', 'tasks', 'summary', isFounder ? 'founder' : 'admin'];
+      const {listKey, summaryKey} = context || {};
       if (context?.previousList) {
         queryClient.setQueryData(listKey, context.previousList);
       }
@@ -104,40 +105,14 @@ export default function AdminTaskCenter() {
   }));
 
   return (
-    <div className="min-h-screen bg-neutral-50 px-3 py-4 text-neutral-950 dark:bg-neutral-950 dark:text-white md:px-6">
-      <div className="mx-auto max-w-6xl space-y-4">
-        <AdminCommandHero
-          eyebrow={isFounder ? 'Founder operations' : 'Admin operations'}
-          title="Centre de commande"
-          subtitle="Une file unique pour les validations qui demandent une action humaine: produits, paiements, livraisons, litiges et conversions boutique."
-          meta={summaryQuery.data ? `${pendingTotal} tâche${pendingTotal > 1 ? 's' : ''} en attente` : 'Chargement des compteurs...'}
-          metrics={[
-            { label: 'En attente', value: pendingTotal, help: 'Toutes validations', icon: ClockIcon },
-            { label: 'Produits', value: Number(taskTypeCounts?.productValidation || 0), help: 'Paiements inclus', icon: CubeIcon },
-            { label: 'Livraison', value: Number(taskTypeCounts?.deliveryOps || 0), help: 'À surveiller', icon: TruckIcon },
-            { label: 'Litiges', value: Number(taskTypeCounts?.disputes || 0), help: 'Priorité élevée', icon: ShieldExclamationIcon }
-          ]}
-          actions={[
-            {
-              label: 'Actualiser',
-              description: 'Synchroniser les compteurs',
-              icon: ArrowPathIcon,
-              tone: 'dark',
-              loading: summaryQuery.isFetching || listQuery.isFetching,
-              onClick: () => {
-                summaryQuery.refetch();
-                listQuery.refetch();
-              }
-            }
-          ]}
-        />
-
-        <AdminSegmentedControl
-          options={filterOptions}
-          value={validationType}
-          onChange={(value) => setValidationType(value)}
-        />
-
+    <AdminOpsShell page="task-center" title="Centre de commande" description="Traitez les validations en attente en commençant par les tâches prioritaires." actions={<AdminOpsRefresh loading={summaryQuery.isFetching || listQuery.isFetching} onClick={() => {summaryQuery.refetch();listQuery.refetch();}}/>}>
+      <AdminOpsMetrics items={[
+        {label:'En attente',value:summaryQuery.data ? pendingTotal : null,onClick:()=>setValidationType(''),active:validationType===''},
+        ...[['productValidation','Produits et paiements'],['deliveryOps','Livraisons'],['disputes','Litiges']].map(([key,label])=>({label,value:summaryQuery.data ? Number(taskTypeCounts[key] || 0) : null,onClick:()=>setValidationType(key),active:validationType===key}))
+      ]}/>
+      <AdminOpsTabs label="Types de validation" items={filterOptions.map(item=>({...item,count:summaryQuery.data ? item.count : undefined}))} value={validationType} onChange={setValidationType}/>
+      <p className="text-xs text-neutral-500">Affichage de {tasks.length} tâche(s), limité aux 100 premières du filtre.</p>
+      {(listQuery.isError || summaryQuery.isError || completeTaskMutation.isError) && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">Impossible de synchroniser les tâches. Actualisez pour vérifier leur état.</p>}
         <section className="space-y-3">
           {listQuery.isLoading ? (
             <div className="rounded-2xl border border-neutral-200 bg-white p-4 text-sm text-neutral-600 shadow-sm dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300">
@@ -146,19 +121,19 @@ export default function AdminTaskCenter() {
           ) : null}
 
           {tasks.map((task) => (
-            <article key={task.id} className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-neutral-800 dark:bg-neutral-950">
+            <article key={task.id} className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm transition  dark:border-neutral-800 dark:bg-neutral-950">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0">
                   <div className="mb-2 flex flex-wrap items-center gap-2">
                     <span className="rounded-full bg-neutral-100 px-2.5 py-1 text-[11px] font-bold text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200">
-                      {task.validationType || 'other'}
+                      {VALIDATION_TYPE_OPTIONS.find(item=>item.value===task.validationType)?.label || task.validationType || 'Autre'}
                     </span>
                     <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
                       String(task.priority || '').toUpperCase() === 'HIGH' || String(task.priority || '').toUpperCase() === 'CRITICAL'
                         ? 'bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-300'
                         : 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300'
                     }`}>
-                      {task.priority || 'NORMAL'}
+                      {({HIGH:'Haute',CRITICAL:'Critique',NORMAL:'Normale',LOW:'Basse'}[String(task.priority || 'NORMAL').toUpperCase()] || task.priority)}
                     </span>
                   </div>
                   <p className="text-sm font-bold text-neutral-950 dark:text-white">
@@ -170,14 +145,14 @@ export default function AdminTaskCenter() {
                     {task.actionDueAt ? ` · Échéance: ${formatDateTime(task.actionDueAt)}` : ''}
                   </p>
                 </div>
-                <div className="flex shrink-0 gap-2 sm:flex-col">
+                <div className="flex flex-wrap shrink-0 gap-2 sm:flex-col">
                   {task.deepLink ? (
                     <button
                       type="button"
                       onClick={() => {
                         navigate(task.deepLink);
                       }}
-                      className="inline-flex min-h-[40px] flex-1 items-center justify-center rounded-xl border border-neutral-300 px-3 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-900 sm:flex-none"
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-xl border border-neutral-300 px-3 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-900 sm:flex-none"
                     >
                       Ouvrir
                     </button>
@@ -185,7 +160,7 @@ export default function AdminTaskCenter() {
                   <button
                     type="button"
                     onClick={() => completeTaskMutation.mutate(task.id)}
-                    className="inline-flex min-h-[40px] flex-1 items-center justify-center rounded-xl bg-neutral-950 px-3 text-xs font-semibold text-white hover:bg-black disabled:opacity-60 dark:bg-white dark:text-neutral-950 sm:flex-none"
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-xl bg-neutral-950 px-3 text-xs font-semibold text-white hover:bg-black disabled:opacity-60 dark:bg-white dark:text-neutral-950 sm:flex-none"
                     disabled={completeTaskMutation.isPending}
                   >
                     Marquer fait
@@ -195,7 +170,7 @@ export default function AdminTaskCenter() {
             </article>
           ))}
 
-          {!listQuery.isLoading && tasks.length === 0 ? (
+          {!listQuery.isLoading && !listQuery.isError && tasks.length === 0 ? (
             <div className="rounded-2xl border border-neutral-200 bg-white p-8 text-center shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
                 <ShieldExclamationIcon className="h-5 w-5" />
@@ -212,7 +187,6 @@ export default function AdminTaskCenter() {
             Le centre de commande lit les mêmes files que les compteurs du panneau admin/founder.
           </p>
         </footer>
-      </div>
-    </div>
+    </AdminOpsShell>
   );
 }

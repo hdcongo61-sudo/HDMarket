@@ -8,6 +8,9 @@ import ShopReview from '../models/shopReviewModel.js';
 import { createNotification } from '../utils/notificationService.js';
 import { invalidateAdminCache, invalidateSellerCache, invalidateUserCache } from '../utils/cache.js';
 import { getManyRuntimeConfigs } from './configService.js';
+import { getAdminOrderQueueFilter } from '../utils/adminOrderQueue.js';
+import { buildSearchRegex } from '../utils/searchText.js';
+import { getAdminCountryFilter } from './countryService.js';
 
 const TERMINAL_STATUSES = ['cancelled', 'completed', 'confirmed_by_client'];
 const DELIVERED_LIKE_STATUSES = ['delivery_proof_submitted', 'delivered', 'picked_up_confirmed', 'confirmed_by_client', 'completed'];
@@ -440,9 +443,11 @@ const ensureOrderTimelineSeed = (order) => {
   }
 };
 
-export const buildAdminOrderFilter = async (query = {}) => {
+export const buildAdminOrderFilter = async (query = {}, user = null) => {
   const {
     status,
+    statusGroup,
+    countryId,
     search = '',
     orderId,
     city,
@@ -458,8 +463,19 @@ export const buildAdminOrderFilter = async (query = {}) => {
 
   const filter = { isDraft: false };
 
-  if (status) {
-    filter.status = String(status);
+  if (status && status !== 'all') filter.status = String(status);
+  const queueFilter = getAdminOrderQueueFilter(String(statusGroup || ''));
+  if (queueFilter) filter.$and = [queueFilter];
+
+  // Mongo aggregate does not cast ObjectIds automatically. Use the same
+  // country filter in the order list and summary, and fail closed on bad IDs.
+  if (user) {
+    const country = getAdminCountryFilter(user, { countryId });
+    if (country?.countryId) {
+      filter.countryId = typeof country.countryId === 'object'
+        ? { $in: country.countryId.$in.map(toObjectId).filter(Boolean) }
+        : toObjectId(country.countryId) || { $in: [] };
+    }
   }
 
   const orderObjectId = toObjectId(orderId);
@@ -468,14 +484,14 @@ export const buildAdminOrderFilter = async (query = {}) => {
   }
 
   if (city && String(city).trim()) {
-    filter.deliveryCity = new RegExp(`^${String(city).trim()}$`, 'i');
+    filter.deliveryCity = buildSearchRegex(String(city).trim(), { exact: true }) || { $in: [] };
   }
 
   const shopObjectId = toObjectId(shopId || shop);
   if (shopObjectId) {
     filter['items.snapshot.shopId'] = shopObjectId;
   } else if (shop && String(shop).trim()) {
-    filter['items.snapshot.shopName'] = new RegExp(String(shop).trim(), 'i');
+    filter['items.snapshot.shopName'] = buildSearchRegex(String(shop).trim()) || { $in: [] };
   }
 
   if (deliveryMode && ['PICKUP', 'DELIVERY'].includes(String(deliveryMode))) {
@@ -508,7 +524,8 @@ export const buildAdminOrderFilter = async (query = {}) => {
 
   const term = String(search || '').trim();
   if (term) {
-    const regex = new RegExp(term, 'i');
+    const regex = buildSearchRegex(term);
+    if (!regex) { filter._id = { $in: [] }; return filter; }
     const customerIds = await User.find({
       $or: [{ name: regex }, { email: regex }, { phone: regex }]
     })
@@ -535,6 +552,11 @@ export const buildAdminOrderFilter = async (query = {}) => {
       or.push({ 'items.snapshot.shopId': maybeObjectId });
     }
 
+    // Match the short reference rendered by the admin order row.
+    const shortRef = term.replace(/^#/, '');
+    if (/^[a-f0-9]{6}$/i.test(shortRef)) {
+      or.push({ $expr: { $regexMatch: { input: { $toString: '$_id' }, regex: shortRef + '$', options: 'i' } } });
+    }
     filter.$or = or;
   }
 

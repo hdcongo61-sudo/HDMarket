@@ -66,3 +66,20 @@ describe('seller payout filters', () => {
     expect(countPayoutsByGroup(payouts, 'processing')).toBe(1);
   });
 });
+
+it('formats recorded payout amounts without catalogue preference conversion', async () => {
+  const { formatPayoutAmount } = await import('./sellerPayoutFilters');
+  expect(formatPayoutAmount(75000, 'XAF').replace(/[\s\u202f\u00a0]/g, '')).toBe('75000FCFA');
+  expect(formatPayoutAmount(12.5, 'USD')).toMatch(/12,50.*USD/);
+  expect(formatPayoutAmount(null, 'USD')).toBe('Montant non renseigné');
+  expect(formatPayoutAmount(123, '')).toContain('devise inconnue');
+});
+it('normalizes filter URL values and keeps full history selectable', async () => {
+  const { normalizeAdminPayoutFilters } = await import('./sellerPayoutFilters');
+  expect(normalizeAdminPayoutFilters(new URLSearchParams('status=history&page=7&provider=AIRTEL_COG&sort=oldest&search=Test'))).toEqual({
+    status: 'history', page: 7, provider: 'AIRTEL_COG', sort: 'oldest', search: 'Test'
+  });
+  expect(normalizeAdminPayoutFilters(new URLSearchParams('status=__proto__&page=-1&sort=invalid&provider=.*'))).toEqual({
+    status: 'all', page: 1, provider: 'all', sort: 'newest', search: ''
+  });
+});

@@ -2,6 +2,9 @@ import { accountPhoneCandidates } from '../utils/firebaseVerification.js';
 import asyncHandler from 'express-async-handler';
 import mongoose from 'mongoose';
 import User from '../models/userModel.js';
+import ShopConversionRequest from '../models/shopConversionRequestModel.js';
+import { hasPermission } from '../services/rbacService.js';
+import { buildAdminDirectoryFilter, combineDirectoryRoleTotals, directorySummaryPipeline, normalizeDirectoryPage } from '../utils/adminUserDirectory.js';
 import Country from '../models/countryModel.js';
 import Product from '../models/productModel.js';
 import Payment from '../models/paymentModel.js';
@@ -1181,6 +1184,44 @@ export const getFeatureEngagement = asyncHandler(async (req, res) => {
   });
 });
 
+// Opt-in paginated directory. Legacy consumers keep the array response.
+const paginatedUserDirectory = async (req,res,countryFilter) => {
+  const now = new Date();
+  const scope = countryFilter || {};
+  const canViewConversions = hasPermission(req.user,'manage_sellers');
+  const conversionScope = { ...scope, status:'pending' };
+  const needsPendingIds = req.query.conversion === 'pending_conversion' || req.query.review === 'attention';
+  const pendingUserIds = canViewConversions && needsPendingIds
+    ? await ShopConversionRequest.distinct('user',conversionScope) : [];
+  const query = buildAdminDirectoryFilter(req.query,scope,{now,pendingUserIds,canViewConversions});
+  const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0,200) : '';
+  if (/^\+?[\d\s().-]+$/.test(search)) {
+    const searchClause = query.$and.find(clause => clause.$or?.some(part => part.name instanceof RegExp));
+    searchClause?.$or.push({ phone: { $in: accountPhoneCandidates(search) } });
+  }
+  const {page:requestedPage,limit}=normalizeDirectoryPage(req.query);
+  // Mongo aggregates do not cast IDs; normal query casting preserves country scope.
+  const aggregateScope=User.find(scope).cast(User);
+  const [total,roleTotals,pendingConversion]=await Promise.all([
+    User.countDocuments(query),User.aggregate(directorySummaryPipeline(aggregateScope,now)),
+    canViewConversions?ShopConversionRequest.countDocuments(conversionScope):Promise.resolve(null)
+  ]);
+  const totalPages=Math.max(1,Math.ceil(total/limit)),page=Math.min(requestedPage,totalPages);
+  const users=await User.find(query).sort({createdAt:-1,_id:-1}).skip((page-1)*limit).limit(limit)
+    .select('name email emailVerified phone phoneVerified role accountType gender city preferredCity shopName slug shopAddress shopLogo profileImage shopVerified shopVerifiedBy shopVerifiedAt shopLocation shopLocationAccuracy shopLocationVerified shopLocationUpdatedAt shopLocationTrustScore shopLocationNeedsReview shopLocationReviewStatus shopLocationReviewFlags shopLocationHistory createdAt updatedAt isActive deactivatedAt deactivationReason reactivationRequest betaTester betaTesterApplication isBlocked blockedAt blockedReason isLocked lockedAt lockReason adminCountryIds followersCount restrictions canReadFeedback canVerifyPayments canManageBoosts canManageComplaints canManageProducts canManageDelivery canManageChatTemplates canManageHelpCenter')
+    .populate('shopVerifiedBy','name email');
+  // Only page-level metadata; payment documents require the existing detail endpoint.
+  const conversionRequests=canViewConversions&&users.length
+    ? await ShopConversionRequest.find({...conversionScope,user:{$in:users.map(user=>user._id)}})
+        .select('_id user shopName status').sort({createdAt:-1,_id:-1}).lean() : [];
+  res.set('Cache-Control','private, no-store');
+  res.json({
+    items:users.map(user=>({...toAdminUserResponse(user),isLocked:Boolean(user.isLocked),lockedAt:user.lockedAt||null,lockReason:user.lockReason||'',...(req.user.role==='founder'?{adminCountryIds:user.adminCountryIds||[]}:{})})),
+    conversionRequests,summary:{...combineDirectoryRoleTotals(roleTotals),pendingConversion},
+    pagination:{page,limit,total,pages:totalPages}
+  });
+};
+
 export const listUsers = asyncHandler(async (req, res) => {
   ensureAdminRole(req);
   const { search = '', accountType, reactivationStatus, role, betaTester, limit = 25 } = req.query;
@@ -1190,6 +1231,7 @@ export const listUsers = asyncHandler(async (req, res) => {
   // sees everyone or one country via ?countryId=.
   const countryFilter = getAdminCountryFilter(req.user, { countryId: req.query?.countryId });
   if (countryFilter) Object.assign(query, countryFilter);
+  if (req.query.paginated === 'true' || req.query.paginated === '1') return paginatedUserDirectory(req,res,countryFilter);
   if (accountType && ['person', 'shop'].includes(accountType)) {
     query.accountType = accountType;
   }

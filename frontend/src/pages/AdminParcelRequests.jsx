@@ -1,3 +1,5 @@
+import { AdminOpsShell, AdminOpsMetrics, AdminOpsPriority, AdminOpsTabs, AdminOpsRefresh, AdminOpsEmpty } from '../components/admin/AdminOperationsSurface';
+import '../components/admin/adminLogistics.css';
 import { LoadingRows } from '../components/RoutePageSkeleton';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -109,13 +111,13 @@ function ParcelRequestCard({ item, deliveryGuys, onChange, showToast }) {
             </p>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span
             className={`rounded-full px-2 py-1 text-[10px] font-bold ${
-              item.paymentMethod === 'PAWAPAY' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+              'bg-neutral-100 text-neutral-700'
             }`}
           >
-            {item.paymentMethod === 'PAWAPAY' ? 'PawaPay' : 'Cash'}
+            {item.paymentMethod === 'PAWAPAY' ? 'Mode : PawaPay' : 'Mode : espèces'}
           </span>
           <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${STATUS_BADGE[item.status] || 'bg-neutral-100 text-neutral-600'}`}>
             {item.status}
@@ -255,6 +257,7 @@ export default function AdminParcelRequests() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     const timer = setTimeout(() => setSearch(searchInput.trim()), 400);
@@ -263,19 +266,18 @@ export default function AdminParcelRequests() {
 
   const load = () => {
     setLoading(true);
-    Promise.all([
-      api.get('/parcels/admin/list', { params: { status: statusFilter, search, page } }),
-      api.get('/admin/delivery-guys?limit=200'),
-      api.get('/parcels/admin/stats')
-    ])
-      .then(([requestsRes, guysRes, statsRes]) => {
+    setError('');
+    api.get('/parcels/admin/list', { params: { status: statusFilter, search, page } })
+      .then(requestsRes => {
         setItems(Array.isArray(requestsRes.data?.items) ? requestsRes.data.items : []);
         setTotalPages(Math.max(1, Number(requestsRes.data?.totalPages || 1)));
-        setDeliveryGuys(Array.isArray(guysRes.data?.items) ? guysRes.data.items : guysRes.data || []);
-        setStats(statsRes.data || null);
       })
-      .catch(() => setItems([]))
+      .catch(err => setError(getApiErrorMessage(err, 'Impossible de charger les courses colis.')))
       .finally(() => setLoading(false));
+    api.get('/admin/delivery-guys?limit=200').then(({data}) => {
+      setDeliveryGuys(Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : []);
+    }).catch(() => setDeliveryGuys([]));
+    api.get('/parcels/admin/stats').then(({data})=>setStats(data||null)).catch(()=>setStats(null));
   };
 
   useEffect(() => {
@@ -297,45 +299,18 @@ export default function AdminParcelRequests() {
   };
 
   return (
-    <div className="min-h-screen bg-neutral-50">
-      <div className="border-b border-neutral-200 bg-white px-4 py-3.5 sm:px-6">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Link to="/admin" className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-neutral-200 text-neutral-600">
-              <ArrowLeftIcon className="h-[15px] w-[15px]" />
-            </Link>
-            <div>
-              <h1 className="text-lg font-black text-neutral-900">Courses colis</h1>
-              <p className="text-xs text-neutral-500">Livraisons de colis à la demande</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={load}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-neutral-200 text-neutral-600"
-          >
-            <ArrowPathIcon className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
-
-        {stats && (
-          <>
-            <div className="mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-xl bg-neutral-100 sm:grid-cols-6">
-              <StatCard icon={CubeIcon} label="Total" value={stats.total} tone="bg-neutral-100 text-neutral-600" />
-              <StatCard icon={ClockIcon} label="En attente" value={stats.pending} tone="bg-amber-100 text-amber-600" />
-              <StatCard icon={TruckIcon} label="Assignées" value={stats.accepted + stats.inProgress} tone="bg-blue-100 text-blue-600" />
-              <StatCard icon={CheckCircleIcon} label="Livrées" value={stats.delivered} tone="bg-emerald-100 text-emerald-600" />
-              <StatCard icon={NoSymbolIcon} label="Annulées" value={stats.canceled} tone="bg-red-100 text-red-600" />
-              <StatCard icon={BanknotesIcon} label="Revenu" value={formatCurrency(stats.totalRevenue)} tone="bg-violet-100 text-violet-600" />
-            </div>
-            <div className="mt-2 grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-neutral-100">
-              <StatCard icon={BanknotesIcon} label="Commission plateforme" value={formatCurrency(stats.totalCommission)} tone="bg-emerald-100 text-emerald-700" />
-              <StatCard icon={TruckIcon} label="Revenu livreurs" value={formatCurrency(stats.totalCourierEarnings)} tone="bg-sky-100 text-sky-700" />
-            </div>
-          </>
-        )}
-
-        <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+    <AdminOpsShell page="parcel-requests" className="admin-logistics" title="Courses colis" description="Livraisons à la demande : assignation, suivi et preuves." actions={<AdminOpsRefresh onClick={load} loading={loading}/>}>
+      <AdminOpsMetrics items={[
+        {label:'Total', value:stats?.total, onClick:()=>setStatusFilter('all'),active:statusFilter==='all'},
+        {label:'En attente', value:stats?.pending, tone:'amber',onClick:()=>setStatusFilter('PENDING'),active:statusFilter==='PENDING'},
+        {label:'En cours', value:stats?.inProgress, onClick:()=>setStatusFilter('IN_PROGRESS'),active:statusFilter==='IN_PROGRESS'},
+        {label:'Livrées',value:stats?.delivered,tone:'green',onClick:()=>setStatusFilter('DELIVERED'),active:statusFilter==='DELIVERED'}
+      ]}/>
+      {stats?.pending > 0 && <AdminOpsPriority title={`${stats.pending} course(s) en attente`} description="Vérifiez les informations et choisissez un livreur disponible." action="Ouvrir la file" onClick={()=>setStatusFilter('PENDING')}/>}
+      {stats && <details className="admin-logistics-details"><summary>Revenus et répartition</summary><AdminOpsMetrics items={[
+        {label:'Assignées',value:stats.accepted},{label:'Annulées',value:stats.canceled},{label:'Revenu',value:formatCurrency(stats.totalRevenue)},{label:'Commission plateforme',value:formatCurrency(stats.totalCommission)},{label:'Revenu livreurs',value:formatCurrency(stats.totalCourierEarnings)}
+      ]}/></details>}
+      <section className="admin-ops-panel p-3 space-y-2">
           <div className="relative flex-1">
             <MagnifyingGlassIcon className="absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400 h-3.5 w-3.5" />
             <input
@@ -343,32 +318,16 @@ export default function AdminParcelRequests() {
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Rechercher client (nom, téléphone)"
-              className="w-full rounded-lg border border-neutral-200 bg-neutral-50 py-1.5 pl-8 pr-3 text-xs outline-none focus:border-neutral-400"
+              className="w-full rounded-lg border border-neutral-200 bg-neutral-50 py-1.5 pl-8 pr-3 text-sm outline-none focus:border-neutral-400"
             />
           </div>
-          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-            {STATUS_FILTERS.map((filter) => (
-              <button
-                key={filter.value}
-                type="button"
-                onClick={() => setStatusFilter(filter.value)}
-                className={`shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
-                  statusFilter === filter.value
-                    ? 'bg-neutral-900 text-white'
-                    : 'border border-neutral-200 bg-neutral-50 text-neutral-600'
-                }`}
-              >
-                {filter.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <div className="mx-auto max-w-3xl space-y-2.5 p-4">
+          <AdminOpsTabs label="Statut des courses" items={STATUS_FILTERS} value={statusFilter} onChange={setStatusFilter}/>
+      </section>
+      {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-red-700">{error}</p>}
+      <div className="space-y-3">
         {loading ? (
           <LoadingRows />
-        ) : items.length === 0 ? (
+        ) : error ? <AdminOpsEmpty message="Chargement indisponible." action="Réessayer" onAction={load}/> : items.length === 0 ? (
           <div className="rounded-2xl border border-neutral-200 bg-white p-6 text-center">
             <CubeIcon className="mx-auto h-8 w-8 text-neutral-300" />
             <p className="mt-2 text-sm text-neutral-500">Aucune course colis.</p>
@@ -407,6 +366,6 @@ export default function AdminParcelRequests() {
           </div>
         )}
       </div>
-    </div>
+    </AdminOpsShell>
   );
 }

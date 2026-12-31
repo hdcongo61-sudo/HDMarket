@@ -1,3 +1,5 @@
+import BoostRequest from '../models/boostRequestModel.js';
+import { MANUAL_BOOST_STATES, manualBoostStatus, manualBoostFilter, countManualBoosts, prepareManualBoostUpdate, paidBoostTargetFilter, protectedPaidBoostIds } from '../utils/adminBoostStatus.js';
 import { buildSearchRegex, MAX_SEARCH_LENGTH } from '../utils/searchText.js';
 import { buildCatalogCategoryFilter } from '../services/catalogCategoryService.js';
 import { photoRatioIndex } from '../utils/productPhotoRatios.js';
@@ -3993,11 +3995,24 @@ export const listBoostProductCandidatesAdmin = asyncHandler(async (req, res) => 
   const boostedFilter = req.query.boosted;
 
   if (q) {
-    const matcher = new RegExp(q.trim(), 'i');
-    filter.$or = [{ title: matcher }, { description: matcher }];
+    const matcher = buildSearchRegex(q);
+    if (!matcher && (typeof q !== 'string' || q.length > MAX_SEARCH_LENGTH)) return res.status(400).json({ message: 'Recherche invalide.' });
+    if (matcher) {
+      const sellers = await User.distinct('_id', { $or: [{ name: matcher }, { shopName: matcher }] });
+      filter.$or = [{ title: matcher }, { description: matcher }, { category: matcher }, { user: { $in: sellers } }];
+    }
   }
-  if (category) filter.category = new RegExp(`^${category.trim()}$`, 'i');
-  if (boostedFilter !== undefined) {
+  if (category) {
+    const matcher = buildSearchRegex(category, { exact: true });
+    if (!matcher) return res.status(400).json({ message: 'Catégorie invalide.' });
+    filter.category = matcher;
+  }
+  const now = new Date();
+  const boostStatus = req.query.boostStatus;
+  if (boostStatus !== undefined) {
+    if (!['all', ...MANUAL_BOOST_STATES].includes(boostStatus)) return res.status(400).json({ message: 'Statut de boost invalide.' });
+    filter.$and = [manualBoostFilter('product', boostStatus, now)];
+  } else if (boostedFilter !== undefined) {
     if (boostedFilter === 'true' || boostedFilter === true) {
       filter.boosted = true;
       // Add date range check for currently active boosts
@@ -4032,10 +4047,10 @@ export const listBoostProductCandidatesAdmin = asyncHandler(async (req, res) => 
   }
 
   const sortOptions = {
-    boosted: { boosted: -1, boostScore: -1, createdAt: -1 },
-    recent: { createdAt: -1 },
-    price_asc: { price: 1 },
-    price_desc: { price: -1 }
+    boosted: { boosted: -1, boostScore: -1, createdAt: -1, _id: -1 },
+    recent: { createdAt: -1, _id: -1 },
+    price_asc: { price: 1, _id: 1 },
+    price_desc: { price: -1, _id: -1 }
   };
 
   const pageNumber = Math.max(1, Number(page) || 1);
@@ -4053,9 +4068,10 @@ export const listBoostProductCandidatesAdmin = asyncHandler(async (req, res) => 
   ]);
 
   await ensureModelSlugsForItems({ Model: Product, items, sourceValueKey: 'title' });
+  const protectedIds = await protectedPaidBoostIds(BoostRequest, 'product', items.map(item => item._id));
 
   res.json({
-    items,
+    items: items.map(item => ({ ...item, manualBoostStatus: manualBoostStatus(item, 'product', now), paidBoostProtected: protectedIds.has(String(item._id)) })),
     pagination: {
       page: pageNumber,
       limit: pageSize,
@@ -4126,27 +4142,41 @@ export const toggleProductBoost = asyncHandler(async (req, res) => {
   
   const product = await Product.findById(id).populate('user', '_id');
   if (!product) return res.status(404).json({ message: 'Produit introuvable.' });
+  if (await BoostRequest.exists(paidBoostTargetFilter('product', [product._id]))) return res.status(409).json({ message: 'Une demande payante est en cours pour ce contenu. Gérez-la dans Demandes de boost.' });
   
+  const explicit = Object.hasOwn(req.body, 'enabled');
+  if (explicit && product.status !== 'approved') return res.status(400).json({ message: 'Ce contenu n’est plus éligible au boost.' });
+  const prepared = explicit ? prepareManualBoostUpdate(product, 'product', req.body) : null;
+  if (prepared?.error) return res.status(prepared.status).json({ message: prepared.error });
+  const previousStatus = manualBoostStatus(product, 'product');
   const wasBoosted = product.boosted;
-  product.boosted = !product.boosted;
-  product.boostScore = product.boosted ? Date.now() : 0;
+  if (explicit) product.$where = { ...prepared.where, status: 'approved' };
+  product.boosted = explicit ? prepared.enabled : !product.boosted;
+  const preservingActivation = explicit && prepared.enabled && ['active', 'scheduled'].includes(previousStatus);
+  if (!preservingActivation) product.boostScore = product.boosted ? Date.now() : 0;
   
   // Store who boosted the product and when
   if (product.boosted) {
     // Fetch the user who is boosting to get their name
-    const boosterUser = await User.findById(req.user.id).select('name');
-    product.boostedBy = req.user.id;
-    product.boostedAt = new Date();
-    product.boostedByName = boosterUser?.name || 'Administrateur';
+    if (!preservingActivation) {
+      const boosterUser = await User.findById(req.user.id).select('name');
+      product.boostedBy = req.user.id;
+      product.boostedAt = new Date();
+      product.boostedByName = boosterUser?.name || 'Administrateur';
+    }
     
     // Set boost date range if provided
-    if (boostStartDate) {
+    if (explicit) {
+      product.boostStartDate = prepared.startDate;
+    } else if (boostStartDate) {
       product.boostStartDate = new Date(boostStartDate);
     } else {
       product.boostStartDate = new Date(); // Default to now if not provided
     }
     
-    if (boostEndDate) {
+    if (explicit) {
+      product.boostEndDate = prepared.endDate;
+    } else if (boostEndDate) {
       product.boostEndDate = new Date(boostEndDate);
     } else {
       product.boostEndDate = null; // No end date means boost indefinitely
@@ -4160,7 +4190,13 @@ export const toggleProductBoost = asyncHandler(async (req, res) => {
     product.boostEndDate = null;
   }
   
-  await product.save();
+  try {
+    await product.save();
+  } catch (error) {
+    if (explicit && ['DocumentNotFoundError', 'VersionError'].includes(error.name)) return res.status(409).json({ message: 'Ce boost a changé. Actualisez la liste.' });
+    throw error;
+  }
+  await invalidateProductCache();
 
   await logProductAction({
     productId: product._id,
@@ -4174,7 +4210,7 @@ export const toggleProductBoost = asyncHandler(async (req, res) => {
   });
   
   // Send notification to product owner when product is boosted (not when unboosted)
-  if (product.boosted && !wasBoosted && product.user) {
+  if (product.boosted && (!wasBoosted || (explicit && previousStatus === 'expired')) && product.user) {
     await createNotification({
       userId: product.user._id,
       actorId: req.user.id,
@@ -4208,6 +4244,11 @@ export const getBoostStatistics = asyncHandler(async (req, res) => {
   const canManageBoosts = req.user.canManageBoosts === true;
   if (!isAdmin && !canManageBoosts) {
     return res.status(403).json({ message: 'Vous n\'êtes pas autorisé à voir les statistiques de boost.' });
+  }
+
+  if (req.query.summary === '1') {
+    const statusCounts = await countManualBoosts(Product, { status: 'approved' }, 'product');
+    return res.json({ statusCounts });
   }
 
   const [

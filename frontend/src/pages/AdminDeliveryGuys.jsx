@@ -1,3 +1,5 @@
+import { AdminOpsShell, AdminOpsMetrics, AdminOpsPriority, AdminOpsTabs, AdminOpsButton } from '../components/admin/AdminOperationsSurface';
+import '../components/admin/adminLogistics.css';
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import api from '../services/api';
 import { ArrowPathIcon, ArrowTopRightOnSquareIcon, CheckCircleIcon, CheckIcon, ExclamationCircleIcon, MagnifyingGlassIcon, PencilSquareIcon, PhoneIcon, PlusIcon, TrashIcon, TruckIcon, UserMinusIcon, UserPlusIcon, UsersIcon, XCircleIcon } from '@heroicons/react/24/outline';
@@ -23,6 +25,7 @@ export default function AdminDeliveryGuys() {
     vehicleType: '',
     notes: ''
   });
+  const [section, setSection] = useState('couriers');
   const [editingId, setEditingId] = useState(null);
   const [searchDraft, setSearchDraft] = useState('');
   const [searchValue, setSearchValue] = useState('');
@@ -45,7 +48,7 @@ export default function AdminDeliveryGuys() {
   const summary = items.reduce(
     (acc, item) => {
       acc.total += 1;
-      if (item.active) acc.active += 1;
+      if (item.isActive ?? item.active) acc.active += 1;
       const stats = item.stats || {};
       acc.assigned += Number(stats.totalAssigned || 0);
       acc.delivering += Number(stats.delivering || 0);
@@ -140,8 +143,8 @@ export default function AdminDeliveryGuys() {
   }, [isAdmin]);
 
   useEffect(() => {
-    loadManagers();
-  }, [loadManagers]);
+    if (section === 'access') loadManagers();
+  }, [loadManagers, section]);
 
   const loadApplications = useCallback(async () => {
     setApplicationsLoading(true);
@@ -227,6 +230,7 @@ export default function AdminDeliveryGuys() {
       }
       await loadDeliveryGuys();
       resetForm();
+      setSection('couriers');
     } catch (err) {
       setError(err.response?.data?.message || "Impossible d'enregistrer le livreur.");
     } finally {
@@ -235,6 +239,7 @@ export default function AdminDeliveryGuys() {
   };
 
   const handleEdit = (deliveryGuy) => {
+    setSection('form');
     setEditingId(deliveryGuy._id);
     setFormState({
       name: deliveryGuy.fullName || deliveryGuy.name || '',
@@ -305,46 +310,24 @@ export default function AdminDeliveryGuys() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto p-6 space-y-6">
-      <div className="flex items-center gap-3">
-        <div className="w-12 h-12 rounded-2xl bg-neutral-100 flex items-center justify-center text-neutral-600">
-          <TruckIcon className="h-[22px] w-[22px]" />
-        </div>
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Gestion des livreurs</h1>
-          <p className="text-sm text-gray-500">Ajoutez, modifiez et activez les livreurs disponibles.</p>
-        </div>
-      </div>
-
+    <AdminOpsShell page="delivery-guys" className="admin-logistics" title="Gestion des livreurs" description="Pilotez le réseau de livraison et les nouvelles candidatures." actions={<AdminOpsButton primary onClick={()=>{resetForm();setSection('form')}}>Ajouter un livreur</AdminOpsButton>}>
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
         </div>
       )}
 
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
-          <p className="text-xs font-semibold uppercase text-gray-400">Livreurs</p>
-          <p className="mt-2 text-2xl font-semibold text-gray-900">{summary.total}</p>
-          <p className="text-xs text-gray-500">Total enregistrés</p>
-        </div>
-        <div className="rounded-2xl border border-emerald-100 bg-emerald-50/40 p-4">
-          <p className="text-xs font-semibold uppercase text-emerald-500">Actifs</p>
-          <p className="mt-2 text-2xl font-semibold text-emerald-800">{summary.active}</p>
-          <p className="text-xs text-emerald-700">{summary.inactive} inactif(s)</p>
-        </div>
-        <div className="rounded-2xl border border-neutral-100 bg-neutral-50/40 p-4">
-          <p className="text-xs font-semibold uppercase text-neutral-500">Commandes assignées</p>
-          <p className="mt-2 text-2xl font-semibold text-neutral-800">{summary.assigned}</p>
-          <p className="text-xs text-neutral-700">Toutes périodes</p>
-        </div>
-        <div className="rounded-2xl border border-amber-100 bg-amber-50/40 p-4">
-          <p className="text-xs font-semibold uppercase text-amber-500">En livraison</p>
-          <p className="mt-2 text-2xl font-semibold text-amber-800">{summary.delivering}</p>
-          <p className="text-xs text-amber-700">{summary.delivered} livrée(s)</p>
-        </div>
-      </section>
-
+      <AdminOpsMetrics items={[
+        {label:'Livreurs enregistrés',value:loading||error?'—':meta.total,detail:'Total du filtre'},
+        {label:'Actifs',value:loading||error?'—':summary.active,detail:'Sur cette page',tone:'green'},
+        {label:'En livraison',value:loading||error?'—':summary.delivering,detail:'Sur cette page'},
+        {label:'Candidatures',value:applicationsLoading?'—':applications.length,detail:'En attente',tone:'amber',onClick:()=>setSection('applications'),active:section==='applications'}
+      ]}/>
+      {applications.length>0 && <AdminOpsPriority title={`${applications.length} candidature(s) à examiner`} description="Vérifiez les pièces avant d’activer un livreur." action="Examiner" onClick={()=>setSection('applications')}/>}
+      <AdminOpsTabs label="Gestion des livreurs" value={section} onChange={setSection} items={[
+        {value:'couriers',label:'Livreurs'},{value:'applications',label:'Candidatures'},{value:'form',label:editingId?'Modifier':'Ajouter'}, ...(isAdmin?[{value:'access',label:'Accès gestion'}]:[])
+      ]}/>
+      {section==='applications' && (
       <section className="rounded-2xl border border-orange-100 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -484,9 +467,9 @@ export default function AdminDeliveryGuys() {
             })}
           </div>
         )}
-      </section>
+      </section>)}
 
-      {isAdmin && (
+      {isAdmin && section==='access' && (
         <section className="rounded-2xl border border-amber-100 bg-white p-5 shadow-sm space-y-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-amber-50 flex items-center justify-center text-amber-600">
@@ -613,7 +596,7 @@ export default function AdminDeliveryGuys() {
         </section>
       )}
 
-      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+      {section==='form' && <section className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
         <h2 className="text-sm font-semibold text-gray-700 uppercase tracking-wide">
           {editingId ? 'Modifier un livreur' : 'Ajouter un livreur'}
         </h2>
@@ -735,9 +718,9 @@ export default function AdminDeliveryGuys() {
             </div>
           </div>
         </form>
-      </section>
+      </section>}
 
-      <section className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-5">
+      {section==='couriers' && <section className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-sm font-semibold text-gray-700 uppercase tracking-wide">Livreurs</h2>
@@ -891,7 +874,7 @@ export default function AdminDeliveryGuys() {
             </div>
           </div>
         )}
-      </section>
-    </div>
+      </section>}
+    </AdminOpsShell>
   );
 }

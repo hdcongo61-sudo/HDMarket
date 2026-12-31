@@ -74,14 +74,14 @@ describe('PawaPay publication checkout', () => {
     const create = vi.spyOn(Payment, 'create');
     vi.spyOn(cache, 'invalidateProductCache').mockResolvedValue();
     const res = response(); const next = vi.fn();
-    await retryPawaPayCheckoutCompletionAdmin({ user: { role: 'admin' }, params: { checkoutId: 'top-up' } }, res, next);
+    await retryPawaPayCheckoutCompletionAdmin({ user: { role: 'admin', adminCountryIds: [product.countryId] }, params: { checkoutId: 'top-up' } }, res, next);
     expect(initial).not.toHaveBeenCalled(); expect(create).not.toHaveBeenCalled();
     expect(adjustment.amountPaid).toBe(11);
     expect(checkout.autoValidationState).toBe(stale ? 'FAILED' : 'COMPLETED');
     expect(adjustment.status).toBe(stale ? 'PENDING' : 'APPROVED');
     if (!stale) {
       expect(update).toHaveBeenCalledWith(expect.objectContaining({ pendingPrice: 200000, listingFeeStatus: 'UNDER_REVIEW' }), expect.objectContaining({ $set: expect.objectContaining({ price: 200000, listingFeePaid: 200, requiresAdditionalPayment: false }) }), { new: true });
-      await retryPawaPayCheckoutCompletionAdmin({ user: { role: 'admin' }, params: { checkoutId: 'top-up' } }, response(), vi.fn());
+      await retryPawaPayCheckoutCompletionAdmin({ user: { role: 'admin', adminCountryIds: [product.countryId] }, params: { checkoutId: 'top-up' } }, response(), vi.fn());
       expect(update).toHaveBeenCalledOnce();
     }
   });
@@ -130,7 +130,7 @@ describe('PawaPay publication checkout', () => {
       vi.spyOn(User, 'find').mockReturnValue({ select: () => ({ lean: async () => [] }) });
       vi.spyOn(cache, 'invalidateProductCache').mockResolvedValue();
       getListingCommissionRate.mockResolvedValue(0);
-      const req = { user: { role: 'admin' }, params: { checkoutId: 'test-checkout' } };
+      const req = { user: { role: 'founder' }, params: { checkoutId: 'test-checkout' } };
       const next = vi.fn();
       await retryPawaPayCheckoutCompletionAdmin(req, response(), next);
       expect(next).not.toHaveBeenCalled();

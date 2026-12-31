@@ -1,3 +1,5 @@
+import { AdminOpsShell, AdminOpsButton, AdminOpsRefresh, AdminOpsPanel } from '../components/admin/AdminOperationsSurface';
+import './adminMarketingWorkspace.css';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeftIcon, ArrowPathIcon, ChartBarIcon, MegaphoneIcon, PaperAirplaneIcon, PauseIcon, PlayIcon, PlusIcon, TrashIcon, XCircleIcon, XMarkIcon } from '@heroicons/react/24/outline';
@@ -133,7 +135,7 @@ export default function AdminNotificationCampaigns() {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [composerOpen, form.audience]);
 
-  const openComposer = () => { setForm(emptyForm()); setEstimatedRecipients(null); setComposerOpen(true); };
+  const openComposer = () => { setComposerOpen(true); };
 
   const updateAudience = (patch) => setForm((prev) => ({ ...prev, audience: { ...prev.audience, ...patch } }));
   const toggleInList = (key, value) =>
@@ -149,6 +151,7 @@ export default function AdminNotificationCampaigns() {
       const { data } = await api.post('/admin/notification-campaigns', form);
       showToast('Campagne enregistrée en brouillon.', { variant: 'success' });
       setComposerOpen(false);
+      setForm(emptyForm());
       await load();
       return data?.item;
     } catch (requestError) {
@@ -165,6 +168,7 @@ export default function AdminNotificationCampaigns() {
       const { data } = await api.post('/admin/notification-campaigns', form);
       const campaignId = data?.item?._id;
       setComposerOpen(false);
+      setForm(emptyForm());
       await load();
       if (campaignId) setConfirmSend(campaignId);
     } catch (requestError) {
@@ -229,26 +233,10 @@ export default function AdminNotificationCampaigns() {
   const canSubmitComposer = form.title.trim() && form.message.trim();
 
   return (
-    <div className="min-h-screen bg-gray-50 px-3 py-4 sm:px-6 sm:py-8">
-      <div className="mx-auto max-w-6xl space-y-5">
-        <header className="flex flex-col gap-4 rounded-2xl border border-gray-100 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <Link to="/admin" className="mb-2 inline-flex items-center gap-1 text-xs font-bold text-gray-500 hover:text-gray-900">
-              <ArrowLeftIcon className="h-4 w-4" /> Admin
-            </Link>
-            <h1 className="text-2xl font-black text-slate-950">Campagnes de notifications</h1>
-            <p className="mt-1 text-sm text-gray-500">Annonces, promotions et notices ciblées — distinct des notifications sponsorisées vendeurs.</p>
-          </div>
-          <div className="flex gap-2">
-            <button type="button" onClick={load} disabled={loading} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-gray-200 px-4 text-sm font-bold text-gray-700 disabled:opacity-50">
-              <ArrowPathIcon className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
-            <button type="button" onClick={openComposer} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#e85d00] px-4 text-sm font-black text-white">
-              <PlusIcon className="h-4 w-4" /> Nouvelle campagne
-            </button>
-          </div>
-        </header>
-
+    <AdminOpsShell page="AdminNotificationCampaigns" className="marketing-workspace" title="Campagnes de notifications" description="Annonces et promotions HDMarket. Préparez le contenu, vérifiez l’audience, puis confirmez la diffusion."
+      actions={<><AdminOpsRefresh loading={loading} onClick={load} /><AdminOpsButton primary onClick={openComposer}>{form.title || form.message ? 'Reprendre le brouillon' : 'Nouvelle campagne'}</AdminOpsButton></>}>
+      <div hidden={composerOpen} className="space-y-5">
+        <AdminOpsPanel title="Campagnes" description="Filtrez par état de diffusion. Jusqu’à 50 résultats récents.">
         <section className="flex flex-wrap gap-2">
           {['', 'draft', 'scheduled', 'active', 'paused', 'completed', 'cancelled'].map((status) => (
             <button
@@ -261,6 +249,7 @@ export default function AdminNotificationCampaigns() {
             </button>
           ))}
         </section>
+        </AdminOpsPanel>
 
         {error ? <p className="rounded-2xl border border-red-100 bg-red-50 p-4 text-sm font-semibold text-red-700">{error}</p> : null}
 
@@ -281,10 +270,10 @@ export default function AdminNotificationCampaigns() {
                       <span className="rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-bold text-gray-600">{TYPE_LABELS[item.type] || item.type}</span>
                       <span className="text-xs text-gray-400">{formatDate(item.createdAt)}</span>
                     </div>
-                    <p className="mt-1 truncate text-sm font-black text-slate-950">{item.title}</p>
-                    <p className="mt-0.5 line-clamp-2 text-xs text-gray-600">{item.message}</p>
+                    <p className="mt-1 break-words text-sm font-black text-slate-950">{item.title}</p>
+                    <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-gray-600">{item.message}</p>
                   </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1 text-right">
+                  <div className="flex shrink-0 flex-col items-start sm:items-end gap-1 text-left sm:text-right">
                     <span className="inline-flex items-center gap-1 text-xs text-gray-400">
                       <MegaphoneIcon className="h-3 w-3" /> {item.stats?.sent || 0} / {item.stats?.targeted || 0} envoyées
                     </span>
@@ -296,7 +285,7 @@ export default function AdminNotificationCampaigns() {
                   {['draft', 'paused'].includes(item.status) && (
                     <button
                       type="button"
-                      onClick={() => setConfirmSend(item._id)}
+                      onClick={() => { setEstimatedRecipients(null); setConfirmSend(item._id); }}
                       disabled={actioningId === item._id}
                       className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#0b6b4f] px-3.5 text-xs font-bold text-white disabled:opacity-50"
                     >
@@ -310,7 +299,7 @@ export default function AdminNotificationCampaigns() {
                       disabled={actioningId === item._id}
                       className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-gray-200 px-3.5 text-xs font-bold text-gray-700 disabled:opacity-50"
                     >
-                      <PauseIcon className="h-3.5 w-3.5" /> PauseIcon
+                      <PauseIcon className="h-3.5 w-3.5" /> Mettre en pause
                     </button>
                   )}
                   {item.status === 'paused' && (
@@ -348,7 +337,7 @@ export default function AdminNotificationCampaigns() {
                     onClick={() => openAnalytics(item._id)}
                     className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-gray-200 px-3.5 text-xs font-bold text-gray-700"
                   >
-                    <ChartBarIcon className="h-3.5 w-3.5" /> Analytics
+                    <ChartBarIcon className="h-3.5 w-3.5" /> Performance
                   </button>
                 </div>
               </article>
@@ -358,16 +347,16 @@ export default function AdminNotificationCampaigns() {
       </div>
 
       {composerOpen ? (
-        <div className="fixed inset-0 z-[180] flex items-end justify-center bg-black/50 sm:items-center sm:p-6" onMouseDown={(e) => e.target === e.currentTarget && setComposerOpen(false)}>
-          <section className="max-h-[94dvh] w-full max-w-2xl overflow-y-auto rounded-t-[28px] bg-white p-5 sm:rounded-[28px] sm:p-7">
+        <div className="marketing-panel">
+          <section className="w-full bg-white p-4 sm:p-6">
             <div className="flex items-center justify-between">
               <h2 className="text-xl font-black text-slate-950">Nouvelle campagne</h2>
-              <button type="button" onClick={() => setComposerOpen(false)} className="grid h-10 w-10 place-items-center rounded-full bg-gray-100"><XMarkIcon className="h-[18px] w-[18px]" /></button>
+              <button type="button" aria-label="Revenir aux campagnes sans perdre le brouillon" onClick={() => setComposerOpen(false)} className="grid h-10 w-10 place-items-center rounded-full bg-gray-100"><XMarkIcon className="h-[18px] w-[18px]" /></button>
             </div>
 
             <div className="mt-5 space-y-5">
               <div className="space-y-3">
-                <p className="text-xs font-black uppercase tracking-wide text-[#e85d00]">Contenu</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#a34000]">1. Contenu de la notification</p>
                 <input value={form.title} onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))} placeholder="Titre" maxLength={120} className="ui-input min-h-12 w-full rounded-xl px-4" />
                 <textarea value={form.message} onChange={(e) => setForm((p) => ({ ...p, message: e.target.value }))} placeholder="Message" maxLength={500} rows={3} className="ui-input w-full rounded-xl px-4 py-3" />
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -489,6 +478,7 @@ export default function AdminNotificationCampaigns() {
             </div>
 
             <div className="mt-6 flex flex-wrap justify-end gap-3">
+              <button type="button" disabled={saving} onClick={() => { if (window.confirm("Effacer ce brouillon non enregistré ?")) { setForm(emptyForm()); setEstimatedRecipients(null); } }} className="min-h-11 rounded-xl px-3 text-sm text-gray-600">Effacer le brouillon</button>
               <button type="button" disabled={!canSubmitComposer || saving} onClick={saveDraft} className="inline-flex min-h-12 items-center gap-2 rounded-2xl border border-gray-200 px-5 font-bold text-gray-700 disabled:opacity-40">
                 Enregistrer en brouillon
               </button>
@@ -505,7 +495,7 @@ export default function AdminNotificationCampaigns() {
           <section className="w-full max-w-sm rounded-[26px] bg-white p-6 shadow-2xl" role="alertdialog" aria-modal="true">
             <h2 className="text-xl font-black text-slate-950">Confirmer l’envoi</h2>
             <p className="mt-2 text-sm leading-6 text-gray-600">
-              {estimatedRecipients !== null ? `Destinataires estimés : ${estimatedRecipients}. ` : ''}
+              {estimatedRecipients !== null ? `Destinataires estimés : ${estimatedRecipients}. ` : 'Le nombre de destinataires n’est pas disponible. '}
               Cette action ne peut pas être annulée une fois la diffusion commencée.
             </p>
             <div className="mt-5 grid grid-cols-2 gap-3">
@@ -522,7 +512,7 @@ export default function AdminNotificationCampaigns() {
         <div className="fixed inset-0 z-[190] grid place-items-center bg-black/50 p-5" onMouseDown={(e) => e.target === e.currentTarget && setAnalyticsFor(null)}>
           <section className="w-full max-w-md rounded-[26px] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h2 className="text-xl font-black text-slate-950">Analytics</h2>
+              <h2 className="text-xl font-bold text-slate-950">Performance</h2>
               <button type="button" onClick={() => setAnalyticsFor(null)} className="grid h-9 w-9 place-items-center rounded-full bg-gray-100"><XMarkIcon className="h-4 w-4" /></button>
             </div>
             {!analytics ? (
@@ -538,6 +528,6 @@ export default function AdminNotificationCampaigns() {
           </section>
         </div>
       ) : null}
-    </div>
+    </AdminOpsShell>
   );
 }

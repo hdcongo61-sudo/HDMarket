@@ -1,0 +1,16 @@
+.marketing-workspace [hidden] { display: none !important; }
+.marketing-workspace .marketing-panel { min-width:0; background:white; border:1px solid #e6e3df; border-radius:14px; }
+.marketing-workspace button:not(.admin-ops-metric) { min-height:44px !important; }
+.marketing-workspace input:not([type=checkbox]):not([type=radio]), .marketing-workspace select { min-height:44px; max-width:100%; }
+.marketing-workspace .marketing-responsive-table { overflow-wrap:anywhere; }
+@media (max-width: 767px) {
+  .marketing-workspace .marketing-responsive-table,
+  .marketing-workspace .marketing-responsive-table tbody { display:block; width:100%; }
+  .marketing-workspace .marketing-responsive-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .marketing-workspace .marketing-responsive-table tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; padding:16px 0; }
+  .marketing-workspace .marketing-responsive-table td { display:block; min-width:0; padding:0; }
+  .marketing-workspace .marketing-responsive-table td::before { content:attr(data-label); display:block; font-size:11px; color:#68625b; font-weight:600; margin-bottom:4px; }
+  .marketing-workspace .marketing-responsive-table td:first-child,
+  .marketing-workspace .marketing-responsive-table td[data-label="Actions"],
+  .marketing-workspace .marketing-responsive-table td[data-label="Période"] { grid-column:1/-1; }
+}

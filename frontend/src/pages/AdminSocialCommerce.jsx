@@ -1,3 +1,5 @@
+import { AdminOpsShell, AdminOpsRefresh, AdminOpsTabs } from '../components/admin/AdminOperationsSurface';
+import './adminMarketingWorkspace.css';
 import React, { useCallback, useContext, useEffect, useState } from 'react';
 import { ArrowPathIcon, BookOpenIcon, BuildingOffice2Icon, ChartBarIcon, ChatBubbleLeftIcon, CheckCircleIcon, ChevronDownIcon, CpuChipIcon, KeyIcon, LinkIcon, LinkSlashIcon, ShareIcon, ShieldCheckIcon, XCircleIcon } from '@heroicons/react/24/outline';
 import { FacebookIcon, InstagramIcon, TikTokIcon } from '../components/icons/BrandIcons';
@@ -258,6 +260,8 @@ export default function AdminSocialCommerce() {
   const [interactions, setInteractions] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [visited, setVisited] = useState({});
+  const [error, setError] = useState('');
   const [openChannel, setOpenChannel] = useState('');
   const [busyChannel, setBusyChannel] = useState('');
 
@@ -276,12 +280,21 @@ export default function AdminSocialCommerce() {
     setAnalytics(data?.data || null);
   }, []);
 
-  useEffect(() => {
+  const loadTab = useCallback(async (tab) => {
+    if (tab === 'guide') return;
     setLoading(true);
-    Promise.all([loadChannels(), loadInteractions(), loadAnalytics()])
-      .catch(() => showToast('Impossible de charger le Social Commerce Hub.', { variant: 'error' }))
-      .finally(() => setLoading(false));
-  }, [loadChannels, loadInteractions, loadAnalytics, showToast]);
+    setError('');
+    try {
+      await ({channels: loadChannels, interactions: loadInteractions, analytics: loadAnalytics}[tab])();
+      setVisited(prev => ({...prev, [tab]:true}));
+    } catch {
+      setError('Impossible de charger cette section. Réessayez.');
+    } finally { setLoading(false); }
+  }, [loadChannels, loadInteractions, loadAnalytics]);
+
+  useEffect(() => {
+    if (!visited[activeTab] && activeTab !== 'guide') loadTab(activeTab);
+  }, [activeTab, visited, loadTab]);
 
   const handleConnect = async (channel, credentials) => {
     setBusyChannel(channel);
@@ -313,7 +326,7 @@ export default function AdminSocialCommerce() {
   };
 
   const handleDisconnect = async (connectionId, channel) => {
-    if (!connectionId) return;
+    if (!connectionId || !window.confirm('Déconnecter ce canal ? Les interactions automatiques de ce canal seront interrompues.')) return;
     setBusyChannel(channel);
     try {
       await api.delete(`/admin/social-commerce/connections/${connectionId}`);
@@ -327,35 +340,13 @@ export default function AdminSocialCommerce() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5 px-3 py-4 sm:px-5">
-      <header className="flex items-center gap-3">
-        <span className="grid h-11 w-11 place-items-center rounded-2xl bg-[#fff0e4] text-[#e85d00]">
-          <ShareIcon className="h-5 w-5" />
-        </span>
-        <div>
-          <p className="text-[11px] font-black uppercase tracking-wide text-[#e85d00]">Admin</p>
-          <h1 className="text-xl font-black text-[#141210]">Social Commerce Hub</h1>
-        </div>
-      </header>
-
-      <div className="flex gap-1.5 overflow-x-auto rounded-2xl bg-neutral-100 p-1">
-        {TABS.map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            onClick={() => setActiveTab(tab.key)}
-            className={`min-h-9 flex-1 rounded-xl px-3 text-xs font-black transition ${
-              activeTab === tab.key ? 'bg-white text-[#141210] shadow-sm' : 'text-neutral-500'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
+    <AdminOpsShell page="social-commerce" className="marketing-workspace" title="Commerce social" description="Connexions, conversations récentes et commandes attribuées sur les 30 derniers jours."
+      actions={activeTab !== 'guide' && <AdminOpsRefresh loading={loading} onClick={() => loadTab(activeTab)} />}>
+      <AdminOpsTabs items={TABS.map(tab => ({value:tab.key,label:tab.label}))} value={activeTab} onChange={setActiveTab} />
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {activeTab === 'guide' ? (
         <GuideAccordion />
-      ) : loading ? (
+      ) : (!visited[activeTab] && !error) ? (
         <div className="space-y-3">
           {[0, 1, 2].map((i) => (
             <div key={i} className="h-24 animate-pulse rounded-2xl bg-neutral-100" />
@@ -363,6 +354,8 @@ export default function AdminSocialCommerce() {
         </div>
       ) : activeTab === 'channels' ? (
         <div className="space-y-3">
+          <p className="text-sm text-neutral-600">Les états reflètent la configuration des canaux, pas le nombre d’abonnés.</p>
+          {!connections.length && <p className="marketing-panel p-4 text-sm text-neutral-600">Aucun canal chargé.</p>}
           {connections.map((connection) => {
             const meta = CHANNEL_META[connection.channel] || {};
             const Icon = meta.icon || ShareIcon;
@@ -448,6 +441,7 @@ export default function AdminSocialCommerce() {
         </div>
       ) : activeTab === 'interactions' ? (
         <div className="space-y-2">
+          <p className="text-sm text-neutral-600">50 interactions récentes au maximum.</p>
           {interactions.length === 0 && (
             <p className="rounded-2xl border border-dashed border-neutral-200 bg-white p-6 text-center text-sm text-neutral-400">
               Aucune conversation pour le moment.
@@ -462,10 +456,10 @@ export default function AdminSocialCommerce() {
                   <Icon className="h-4 w-4" />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-bold text-[#141210]">
+                  <p className="break-words text-sm font-bold text-[#141210]">
                     {interaction.productId?.title || 'Produit non résolu'} {interaction.socialCode ? `· ${interaction.socialCode}` : ''}
                   </p>
-                  <p className="truncate text-[11px] text-neutral-400">
+                  <p className="break-all text-xs text-neutral-400">
                     {interaction.intent} · {interaction.externalUserId} · {new Date(interaction.createdAt).toLocaleString('fr-FR')}
                   </p>
                 </div>
@@ -484,7 +478,7 @@ export default function AdminSocialCommerce() {
             { label: 'Clics sociaux', value: analytics.clicks },
             { label: 'Conversations', value: analytics.conversations },
             { label: 'Commandes attribuées', value: analytics.orders },
-            { label: 'Taux de conversion', value: `${analytics.conversionRate}%` }
+            { label: 'Taux de conversion', value: analytics.conversionRate == null ? '—' : `${analytics.conversionRate}%` }
           ].map((stat) => (
             <div key={stat.label} className="rounded-2xl border border-neutral-100 bg-white p-4">
               <p className="text-2xl font-black text-[#141210]">{stat.value}</p>
@@ -512,6 +506,6 @@ export default function AdminSocialCommerce() {
           </div>
         </div>
       ) : null}
-    </div>
+    </AdminOpsShell>
   );
 }

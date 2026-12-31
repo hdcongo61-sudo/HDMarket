@@ -1,0 +1,12 @@
+.admin-logistics {overflow-wrap:anywhere}
+.admin-logistics-toolbar {border:0;background:transparent;padding:0}
+.admin-logistics-details {border:1px solid var(--ops-border);border-radius:12px;background:var(--ops-panel);padding:0 12px 0}
+.admin-logistics-details[open] {padding-bottom:12px}
+.admin-logistics-details summary {cursor:pointer;padding:12px 0;min-height:44px;font-size:14px;font-weight:700;color:var(--ops-ink)}
+.admin-logistics-details summary::marker {color:var(--ops-accent)}
+.admin-logistics button:not(.admin-ops-metric),.admin-logistics a[role=button],.admin-logistics select,.admin-logistics input:not([type=checkbox]):not([type=radio]):not([type=file]) {min-height:44px!important}
+.admin-logistics select,.admin-logistics input,.admin-logistics textarea {min-width:0;max-width:100%}
+.admin-logistics-select {border:1px solid var(--ops-border);border-radius:10px;background:var(--ops-panel);color:var(--ops-ink);padding:10px 12px}
+.admin-logistics article,.admin-logistics section,.admin-logistics li,.admin-logistics dd {min-width:0}
+.admin-logistics dd {text-align:right}
+@media(max-width:767px){.admin-logistics article,.admin-logistics li{overflow-wrap:anywhere}.admin-logistics .truncate {white-space:normal;text-overflow:clip;overflow-wrap:anywhere}}

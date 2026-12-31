@@ -76,9 +76,11 @@ test('admin can review a dispute and request safe transfer recovery', async ({ p
   await page.route('**/api/buy-for-me/admin/disputes/d', route => { actions.push(route.request().postDataJSON()); return route.fulfill({ json: {} }); });
   await page.route('**/api/buy-for-me/admin/transfers/t/retry', route => { actions.push('retry'); return route.fulfill({ json: {} }); });
   await page.goto('/e2e/fixtures/buy-for-me.html?screen=admin', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('navigation', { name: 'Sections Acheter Pour Moi' }).getByRole('button', { name: 'Litiges' }).click();
   await page.getByLabel('Décision expliquée au client').fill('Nous examinons le reçu.');
   await page.getByRole('button', { name: 'Prendre en charge' }).click();
   await expect.poll(() => actions[0]?.status).toBe('IN_REVIEW');
+  await page.getByRole('navigation', { name: 'Sections Acheter Pour Moi' }).getByRole('button', { name: 'Transferts' }).click();
   await page.getByRole('button', { name: 'Vérifier / relancer' }).click();
   await expect.poll(() => actions.includes('retry')).toBe(true);
 });

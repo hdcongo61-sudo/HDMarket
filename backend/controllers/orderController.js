@@ -41,7 +41,8 @@ import {
   invalidateUserCache
 } from '../utils/cache.js';
 import { buildAdminOrderFilter as buildAdvancedAdminOrderFilter } from '../services/adminOrderAutomationService.js';
-import { getAdminCountryFilter, buildCountryDataFilter } from '../services/countryService.js';
+import { buildCountryDataFilter } from '../services/countryService.js';
+import { buildAdminOrderQueueFacets, readAdminOrderQueueCounts } from '../utils/adminOrderQueue.js';
 import { getRuntimeConfig } from '../services/configService.js';
 import {
   assertSellerCanSubmitDeliveryProof,
@@ -2898,6 +2899,8 @@ export const adminPayForOtherStats = asyncHandler(async (req, res) => {
 export const adminListOrders = asyncHandler(async (req, res) => {
   const {
     status,
+    statusGroup,
+    countryId,
     search = '',
     page = 1,
     limit = 20,
@@ -2915,6 +2918,8 @@ export const adminListOrders = asyncHandler(async (req, res) => {
 
   const filter = await buildAdvancedAdminOrderFilter({
     status,
+    statusGroup,
+    countryId,
     search,
     orderId: orderIdParam,
     city,
@@ -2926,10 +2931,7 @@ export const adminListOrders = asyncHandler(async (req, res) => {
     paymentType,
     delayed,
     priority
-  });
-  // Country admins only see their market's orders.
-  const countryFilter = getAdminCountryFilter(req.user, { countryId: req.query?.countryId });
-  if (countryFilter) Object.assign(filter, countryFilter);
+  }, req.user);
 
   const pageNumber = Math.max(1, Number(page) || 1);
   const pageSize = Math.max(1, Math.min(Number(limit) || 20, 100));
@@ -2938,7 +2940,7 @@ export const adminListOrders = asyncHandler(async (req, res) => {
   const [orders, total] = await Promise.all([
     baseOrderQuery()
       .find(filter)
-      .sort({ createdAt: -1 })
+      .sort(statusGroup === 'incidents' ? { delayDays: -1, createdAt: -1, _id: -1 } : { createdAt: -1, _id: -1 })
       .skip(skip)
       .limit(pageSize),
     Order.countDocuments(filter)
@@ -3359,10 +3361,10 @@ export const adminDeleteOrder = asyncHandler(async (req, res) => {
 });
 
 export const adminOrderStats = asyncHandler(async (req, res) => {
-  const matchStage = await buildAdvancedAdminOrderFilter(req.query || {});
+  const matchStage = await buildAdvancedAdminOrderFilter(req.query || {}, req.user);
   const pipeline = Object.keys(matchStage).length ? [{ $match: matchStage }] : [];
 
-  const [statusAgg, recentAgg] = await Promise.all([
+  const [statusAgg, recentAgg, queueAgg] = await Promise.all([
     Order.aggregate([
       ...pipeline,
       { $group: { _id: '$status', count: { $sum: 1 } } }
@@ -3377,6 +3379,10 @@ export const adminOrderStats = asyncHandler(async (req, res) => {
       },
       { $sort: { _id: 1 } },
       { $limit: 12 }
+    ]),
+    Order.aggregate([
+      ...pipeline,
+      { $facet: buildAdminOrderQueueFacets() }
     ])
   ]);
 
@@ -3399,6 +3405,7 @@ export const adminOrderStats = asyncHandler(async (req, res) => {
 
   res.json({
     statusCounts,
+    queueCounts: readAdminOrderQueueCounts(queueAgg[0]),
     total: statusAgg.reduce((sum, item) => sum + item.count, 0),
     timeline
   });

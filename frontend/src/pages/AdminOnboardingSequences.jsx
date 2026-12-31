@@ -1,3 +1,5 @@
+import { AdminOpsShell, AdminOpsButton, AdminOpsRefresh, AdminOpsMetrics } from '../components/admin/AdminOperationsSurface';
+import './adminMarketingWorkspace.css';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeftIcon, ArrowPathIcon, ChartBarIcon, ChevronDownIcon, ChevronUpIcon, DocumentDuplicateIcon, PlusIcon, PowerIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline';
@@ -77,8 +79,9 @@ export default function AdminOnboardingSequences() {
     api.get('/features').then(({ data }) => setFeatureFlags(Array.isArray(data?.items) ? data.items : [])).catch(() => {});
   }, []);
 
-  const openCreate = () => { setEditingId(null); setForm(emptyForm()); setBuilderOpen(true); };
+  const openCreate = () => { setBuilderOpen(true); };
   const openRecommended = async () => {
+    if ((editingId || form.name) && !window.confirm('Remplacer le brouillon non enregistré par ce modèle ?')) return;
     setLoadingTemplate(true);
     try {
       const { data } = await api.get('/admin/onboarding-sequences/recommended');
@@ -89,6 +92,8 @@ export default function AdminOnboardingSequences() {
     } finally { setLoadingTemplate(false); }
   };
   const openEdit = (sequence) => {
+    if (editingId === sequence._id) { setBuilderOpen(true); return; }
+    if ((editingId || form.name) && !window.confirm('Remplacer le brouillon non enregistré ?')) return;
     setEditingId(sequence._id);
     setForm({
       name: sequence.name,
@@ -146,6 +151,8 @@ export default function AdminOnboardingSequences() {
         showToast('Séquence créée.', { variant: 'success' });
       }
       setBuilderOpen(false);
+      setEditingId(null);
+      setForm(emptyForm());
       await load();
     } catch (requestError) {
       showToast(getApiErrorMessage(requestError, 'Enregistrement impossible.'), { variant: 'error' });
@@ -192,26 +199,9 @@ export default function AdminOnboardingSequences() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 px-3 py-4 sm:px-6 sm:py-8">
-      <div className="mx-auto max-w-6xl space-y-5">
-        <header className="flex flex-col gap-4 rounded-2xl border border-gray-100 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <Link to="/admin" className="mb-2 inline-flex items-center gap-1 text-xs font-bold text-gray-500 hover:text-gray-900">
-              <ArrowLeftIcon className="h-4 w-4" /> Admin
-            </Link>
-            <h1 className="text-2xl font-black text-slate-950">Séquences d’onboarding</h1>
-            <p className="mt-1 text-sm text-gray-500">Notifications automatiques envoyées progressivement aux nouveaux comptes.</p>
-          </div>
-          <div className="flex gap-2">
-            <button type="button" onClick={load} disabled={loading} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-gray-200 px-4 text-sm font-bold text-gray-700 disabled:opacity-50">
-              <ArrowPathIcon className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
-            <button type="button" onClick={openCreate} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#e85d00] px-4 text-sm font-black text-white">
-              <PlusIcon className="h-4 w-4" /> Nouvelle séquence
-            </button>
-          </div>
-        </header>
-
+    <AdminOpsShell page="AdminOnboardingSequences" className="marketing-workspace" title="Séquences d’onboarding" description="Séquences automatiques pour les nouveaux comptes. Créez des brouillons avant une activation explicite."
+      actions={<><AdminOpsRefresh loading={loading} onClick={load} /><AdminOpsButton primary onClick={openCreate}>{editingId || form.name ? "Reprendre le brouillon" : "Nouvelle séquence"}</AdminOpsButton></>}>
+      <div hidden={builderOpen} className="space-y-5">
         <section className="flex flex-col items-start gap-3 rounded-2xl border border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <h2 className="font-bold text-slate-950">Parcours recommandé : première commande</h2>
@@ -223,6 +213,7 @@ export default function AdminOnboardingSequences() {
           </button>
         </section>
 
+        <AdminOpsMetrics items={[{label:"Séquences chargées",value:loading?null:items.length},{label:"Actives",value:loading?null:items.filter(row=>row.isActive).length},{label:"Inactives",value:loading?null:items.filter(row=>!row.isActive).length}]} />
         {error ? <p className="rounded-2xl border border-red-100 bg-red-50 p-4 text-sm font-semibold text-red-700">{error}</p> : null}
 
         <section className="space-y-3">
@@ -261,7 +252,7 @@ export default function AdminOnboardingSequences() {
                       <DocumentDuplicateIcon className="h-3.5 w-3.5" /> Dupliquer
                     </button>
                     <button type="button" onClick={() => openAnalytics(sequence._id)} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-gray-200 px-3.5 text-xs font-bold text-gray-700">
-                      <ChartBarIcon className="h-3.5 w-3.5" /> Analytics
+                      <ChartBarIcon className="h-3.5 w-3.5" /> Performance
                     </button>
                     {!sequence.isActive ? (
                       <button type="button" onClick={() => deleteSequence(sequence._id)} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-gray-200 px-3.5 text-xs font-bold text-gray-500">
@@ -277,13 +268,14 @@ export default function AdminOnboardingSequences() {
       </div>
 
       {builderOpen ? (
-        <div className="fixed inset-0 z-[180] flex items-end justify-center bg-black/50 sm:items-center sm:p-6" onMouseDown={(e) => e.target === e.currentTarget && setBuilderOpen(false)}>
-          <section className="max-h-[94dvh] w-full max-w-3xl overflow-y-auto rounded-t-[28px] bg-white p-5 sm:rounded-[28px] sm:p-7">
+        <div className="marketing-panel">
+          <section className="w-full bg-white p-4 sm:p-6">
             <div className="flex items-center justify-between">
               <h2 className="text-xl font-black text-slate-950">{editingId ? 'Modifier la séquence' : 'Nouvelle séquence'}</h2>
-              <button type="button" onClick={() => setBuilderOpen(false)} className="grid h-10 w-10 place-items-center rounded-full bg-gray-100"><XMarkIcon className="h-[18px] w-[18px]" /></button>
+              <button type="button" aria-label="Revenir aux séquences sans perdre le brouillon" onClick={() => setBuilderOpen(false)} className="grid h-10 w-10 place-items-center rounded-full bg-gray-100"><XMarkIcon className="h-[18px] w-[18px]" /></button>
             </div>
 
+            <div className="mt-3 flex justify-end"><AdminOpsButton onClick={() => { if (window.confirm("Abandonner ce brouillon et commencer une nouvelle séquence ?")) { setEditingId(null); setForm(emptyForm()); } }}>Repartir de zéro</AdminOpsButton></div>
             <div className="mt-5 space-y-5">
               <div className="grid gap-3 sm:grid-cols-2">
                 <input value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} placeholder="Nom de la séquence" className="ui-input min-h-12 rounded-xl px-4 sm:col-span-2" />
@@ -405,7 +397,7 @@ export default function AdminOnboardingSequences() {
         <div className="fixed inset-0 z-[190] grid place-items-center bg-black/50 p-5" onMouseDown={(e) => e.target === e.currentTarget && setAnalyticsFor(null)}>
           <section className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[26px] bg-white p-4 shadow-2xl sm:p-6">
             <div className="flex items-center justify-between">
-              <h2 className="text-xl font-black text-slate-950">Analytics</h2>
+              <h2 className="text-xl font-bold text-slate-950">Performance</h2>
               <button type="button" onClick={() => setAnalyticsFor(null)} className="grid h-9 w-9 place-items-center rounded-full bg-gray-100"><XMarkIcon className="h-4 w-4" /></button>
             </div>
             {!analytics ? (
@@ -435,6 +427,6 @@ export default function AdminOnboardingSequences() {
           </section>
         </div>
       ) : null}
-    </div>
+    </AdminOpsShell>
   );
 }

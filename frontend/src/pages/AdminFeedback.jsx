@@ -1,9 +1,11 @@
+import '../components/admin/adminToolsWorkspace.css';
+import { AdminOpsShell, AdminOpsMetrics, AdminOpsButton, AdminOpsRefresh, AdminOpsTabs } from '../components/admin/AdminOperationsSurface';
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { ArrowPathIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, DocumentArrowDownIcon, DocumentTextIcon, FunnelIcon, MagnifyingGlassIcon, UserIcon, UserMinusIcon, UserPlusIcon } from '@heroicons/react/24/outline';
 import api from '../services/api';
 import AuthContext from '../context/AuthContext';
 import { appAlert } from '../utils/appDialog';
-import { AdminCommandHero, AdminSegmentedControl } from '../components/admin/AdminCommandSurface';
+import { AdminSegmentedControl } from '../components/admin/AdminCommandSurface';
 
 const STATUS_FILTERS = [
   { value: 'all', label: 'Tous', icon: ChatBubbleLeftRightIcon },
@@ -332,54 +334,18 @@ export default function AdminFeedback() {
   }));
 
   return (
-    <div className="min-h-screen bg-neutral-50 text-neutral-950 dark:bg-neutral-950 dark:text-white">
-      <div className="mx-auto max-w-6xl space-y-4 px-3 py-4 sm:px-4 sm:py-6">
-        <AdminCommandHero
-          eyebrow="Voix utilisateurs"
-          title="Avis d’amélioration"
-          subtitle="Centralisez les suggestions, priorisez les retours non lus et gérez les personnes autorisées à lire les avis."
-          meta={`${paginationLabel} · page ${page}/${meta.totalPages || 1}`}
-          metrics={[
-            { label: 'Total', value: meta.total, help: 'Tous avis filtrés', icon: ChatBubbleLeftRightIcon },
-            { label: 'Non lus', value: unreadCount, help: 'Sur cette page', icon: FunnelIcon },
-            { label: 'Lus', value: readCount, help: 'Sur cette page', icon: CheckCircleIcon },
-            { label: 'Lecteurs', value: readers.length, help: isAdmin ? 'Autorisés' : 'Admin only', icon: UserIcon }
-          ]}
-          actions={[
-            {
-              label: 'Actualiser',
-              description: 'Recharger les avis',
-              icon: ArrowPathIcon,
-              tone: 'dark',
-              loading,
-              onClick: loadFeedback
-            },
-            {
-              label: exporting ? 'Export...' : 'Exporter PDF',
-              description: 'Exporter la vue filtrée',
-              icon: DocumentTextIcon,
-              tone: 'neutral',
-              disabled: exporting || items.length === 0,
-              loading: exporting,
-              onClick: handleExportPDF
-            },
-            isAdmin
-              ? {
-                  label: showReaders ? 'Masquer lecteurs' : 'Lecteurs',
-                  description: 'Gérer les accès lecture',
-                  icon: UserIcon,
-                  tone: showReaders ? 'emerald' : 'neutral',
-                  onClick: () => {
-                    setShowReaders((prev) => !prev);
-                    if (!showReaders && readers.length === 0) {
-                      loadFeedbackReaders();
-                    }
-                  }
-                }
-              : null
-          ].filter(Boolean)}
-        />
-
+    <AdminOpsShell page="feedback" title="Avis d’amélioration" description="Consultez les retours et priorisez les avis non lus." actions={<>
+      <AdminOpsRefresh onClick={loadFeedback} loading={loading}/>
+      <AdminOpsButton disabled={exporting || !items.length} onClick={handleExportPDF}>{exporting ? 'Export…' : 'Exporter PDF'}</AdminOpsButton>
+    </>}>
+      <AdminOpsMetrics items={[
+        {label:'Total filtré',value:meta.total},
+        {label:'Non lus',value:unreadCount,detail:'Sur cette page'},
+        {label:'Lus',value:readCount,detail:'Sur cette page'},
+        ...(isAdmin ? [{label:'Lecteurs autorisés',value:readers.length}] : [])
+      ]}/>
+      {showReaders && error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {isAdmin && <AdminOpsTabs label="Gestion des avis" items={[{value:'reviews',label:'Avis'},{value:'readers',label:'Accès lecture'}]} value={showReaders ? 'readers' : 'reviews'} onChange={value => {setShowReaders(value === 'readers'); if (value === 'readers' && !readers.length) loadFeedbackReaders();}}/>}
         {isAdmin && showReaders && (
           <section className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
             <div className="flex items-center justify-between">
@@ -422,8 +388,8 @@ export default function AdminFeedback() {
                       className="flex items-center justify-between rounded-2xl border border-neutral-200 bg-neutral-50 p-3 dark:border-neutral-800 dark:bg-neutral-900"
                     >
                       <div className="flex-1 min-w-0">
-                        <p className="truncate text-sm font-semibold text-neutral-950 dark:text-white">{user.name}</p>
-                        <p className="truncate text-xs text-neutral-500 dark:text-neutral-400">{user.email} · {user.phone}</p>
+                        <p className="break-words text-sm font-semibold text-neutral-950 dark:text-white">{user.name}</p>
+                        <p className="break-all text-xs text-neutral-500 dark:text-neutral-400">{user.email} · {user.phone}</p>
                       </div>
                       <button
                         type="button"
@@ -452,8 +418,8 @@ export default function AdminFeedback() {
                         className="flex items-center justify-between rounded-2xl border border-neutral-200 p-3 dark:border-neutral-800"
                       >
                         <div className="flex-1 min-w-0">
-                          <p className="truncate text-sm font-semibold text-neutral-950 dark:text-white">{reader.name}</p>
-                          <p className="truncate text-xs text-neutral-500 dark:text-neutral-400">{reader.email} · {reader.phone}</p>
+                          <p className="break-words text-sm font-semibold text-neutral-950 dark:text-white">{reader.name}</p>
+                          <p className="break-all text-xs text-neutral-500 dark:text-neutral-400">{reader.email} · {reader.phone}</p>
                         </div>
                         <button
                           type="button"
@@ -472,7 +438,7 @@ export default function AdminFeedback() {
           </section>
         )}
 
-        <section className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+        <section hidden={showReaders} className="space-y-4 rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-950">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <AdminSegmentedControl
               className="border-0 bg-transparent p-0 shadow-none"
@@ -614,7 +580,6 @@ export default function AdminFeedback() {
             </div>
           )}
         </section>
-      </div>
-    </div>
+    </AdminOpsShell>
   );
 }

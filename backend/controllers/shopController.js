@@ -1,3 +1,7 @@
+import BoostRequest from '../models/boostRequestModel.js';
+import { buildSearchRegex, MAX_SEARCH_LENGTH } from '../utils/searchText.js';
+import { invalidateShopCache, invalidateProductCache } from '../utils/cache.js';
+import { MANUAL_BOOST_STATES, manualBoostStatus, manualBoostFilter, countManualBoosts, prepareManualBoostUpdate, paidBoostTargetFilter, protectedPaidBoostIds } from '../utils/adminBoostStatus.js';
 import Order from '../models/orderModel.js';
 import { qualifyingReviewPurchaseFilter, reviewCompletionDateExpression } from '../utils/reviewPurchaseEligibility.js';
 import ProductVideo from '../models/productVideoModel.js';
@@ -814,10 +818,16 @@ export const listBoostShopCandidatesAdmin = asyncHandler(async (req, res) => {
   const boostedFilter = req.query.boosted;
 
   if (q) {
-    const matcher = new RegExp(q.trim(), 'i');
-    filter.$or = [{ shopName: matcher }, { shopAddress: matcher }, { name: matcher }];
+    const matcher = buildSearchRegex(q);
+    if (!matcher && (typeof q !== 'string' || q.length > MAX_SEARCH_LENGTH)) return res.status(400).json({ message: 'Recherche invalide.' });
+    if (matcher) filter.$or = [{ shopName: matcher }, { shopAddress: matcher }, { name: matcher }];
   }
-  if (boostedFilter !== undefined) {
+  const now = new Date();
+  const boostStatus = req.query.boostStatus;
+  if (boostStatus !== undefined) {
+    if (!['all', ...MANUAL_BOOST_STATES].includes(boostStatus)) return res.status(400).json({ message: 'Statut de boost invalide.' });
+    filter.$and = [manualBoostFilter('shop', boostStatus, now)];
+  } else if (boostedFilter !== undefined) {
     if (boostedFilter === 'true' || boostedFilter === true) {
       filter.shopBoosted = true;
       // Add date range check for currently active boosts
@@ -857,9 +867,9 @@ export const listBoostShopCandidatesAdmin = asyncHandler(async (req, res) => {
   }
 
   const sortOptions = {
-    boosted: { shopBoosted: -1, shopBoostScore: -1, createdAt: -1 },
-    recent: { createdAt: -1 },
-    followers: { followersCount: -1 }
+    boosted: { shopBoosted: -1, shopBoostScore: -1, createdAt: -1, _id: -1 },
+    recent: { createdAt: -1, _id: -1 },
+    followers: { followersCount: -1, _id: -1 }
   };
 
   const pageNumber = Math.max(1, Number(page) || 1);
@@ -899,6 +909,7 @@ export const listBoostShopCandidatesAdmin = asyncHandler(async (req, res) => {
     ])
   );
 
+  const protectedIds = await protectedPaidBoostIds(BoostRequest, 'shop', shopIds);
   const enrichedItems = items.map((shop) => {
     const id = String(shop._id);
     const ratingStats = ratingMap.get(id) || { average: 0, count: 0 };
@@ -908,7 +919,9 @@ export const listBoostShopCandidatesAdmin = asyncHandler(async (req, res) => {
       productCount: productCountMap.get(id) || 0,
       ratingAverage: ratingStats.average,
       ratingCount: ratingStats.count,
-      isCurrentlyBoosted
+      isCurrentlyBoosted,
+      manualBoostStatus: manualBoostStatus(shop, 'shop', now),
+      paidBoostProtected: protectedIds.has(String(shop._id))
     };
   });
 
@@ -966,26 +979,39 @@ export const toggleShopBoost = asyncHandler(async (req, res) => {
     }
   }
   
+  if (await BoostRequest.exists(paidBoostTargetFilter('shop', [shop._id]))) return res.status(409).json({ message: 'Une demande payante est en cours pour ce contenu. Gérez-la dans Demandes de boost.' });
+  const explicit = Object.hasOwn(req.body, 'enabled');
+  const prepared = explicit ? prepareManualBoostUpdate(shop, 'shop', req.body) : null;
+  if (prepared?.error) return res.status(prepared.status).json({ message: prepared.error });
+  const previousStatus = manualBoostStatus(shop, 'shop');
   const wasBoosted = shop.shopBoosted;
-  shop.shopBoosted = !shop.shopBoosted;
-  shop.shopBoostScore = shop.shopBoosted ? Date.now() : 0;
+  if (explicit) shop.$where = { ...prepared.where, accountType: 'shop', shopVerified: true };
+  shop.shopBoosted = explicit ? prepared.enabled : !shop.shopBoosted;
+  const preservingActivation = explicit && prepared.enabled && ['active', 'scheduled'].includes(previousStatus);
+  if (!preservingActivation) shop.shopBoostScore = shop.shopBoosted ? Date.now() : 0;
   
   // Store who boosted the shop and when
   if (shop.shopBoosted) {
     // Fetch the user who is boosting to get their name
-    const boosterUser = await User.findById(req.user.id).select('name');
-    shop.shopBoostedBy = req.user.id;
-    shop.shopBoostedAt = new Date();
-    shop.shopBoostedByName = boosterUser?.name || 'Administrateur';
+    if (!preservingActivation) {
+      const boosterUser = await User.findById(req.user.id).select('name');
+      shop.shopBoostedBy = req.user.id;
+      shop.shopBoostedAt = new Date();
+      shop.shopBoostedByName = boosterUser?.name || 'Administrateur';
+    }
     
     // Set boost date range if provided
-    if (shopBoostStartDate) {
+    if (explicit) {
+      shop.shopBoostStartDate = prepared.startDate;
+    } else if (shopBoostStartDate) {
       shop.shopBoostStartDate = new Date(shopBoostStartDate);
     } else {
       shop.shopBoostStartDate = new Date(); // Default to now if not provided
     }
     
-    if (shopBoostEndDate) {
+    if (explicit) {
+      shop.shopBoostEndDate = prepared.endDate;
+    } else if (shopBoostEndDate) {
       shop.shopBoostEndDate = new Date(shopBoostEndDate);
     } else {
       shop.shopBoostEndDate = null; // No end date means boost indefinitely
@@ -999,10 +1025,16 @@ export const toggleShopBoost = asyncHandler(async (req, res) => {
     shop.shopBoostEndDate = null;
   }
   
-  await shop.save();
+  try {
+    await shop.save();
+  } catch (error) {
+    if (explicit && ['DocumentNotFoundError', 'VersionError'].includes(error.name)) return res.status(409).json({ message: 'Ce boost a changé. Actualisez la liste.' });
+    throw error;
+  }
+  await Promise.all([invalidateShopCache(), invalidateShopCache(shop._id), invalidateProductCache()]);
   
   // Send notification to shop owner when shop is boosted (not when unboosted)
-  if (shop.shopBoosted && !wasBoosted) {
+  if (shop.shopBoosted && (!wasBoosted || (explicit && previousStatus === 'expired'))) {
     await createNotification({
       userId: shop._id,
       actorId: req.user.id,
@@ -1036,6 +1068,11 @@ export const getShopBoostStatistics = asyncHandler(async (req, res) => {
   const canManageBoosts = req.user.canManageBoosts === true;
   if (!isAdmin && !canManageBoosts) {
     return res.status(403).json({ message: 'Vous n\'êtes pas autorisé à voir les statistiques de boost.' });
+  }
+
+  if (req.query.summary === '1') {
+    const statusCounts = await countManualBoosts(User, { accountType: 'shop', shopVerified: true }, 'shop');
+    return res.json({ statusCounts });
   }
 
   const [

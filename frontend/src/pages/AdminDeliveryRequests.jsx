@@ -1,3 +1,5 @@
+import { AdminOpsShell, AdminOpsHeader, AdminOpsMetrics, AdminOpsPriority, AdminOpsTabs } from '../components/admin/AdminOperationsSurface';
+import '../components/admin/adminLogistics.css';
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowPathIcon, BuildingLibraryIcon, CameraIcon, ChartBarIcon, CheckCircleIcon, ClipboardDocumentListIcon, CubeIcon, ExclamationCircleIcon, FunnelIcon, MapPinIcon, TruckIcon, UserIcon, XCircleIcon } from '@heroicons/react/24/outline';
@@ -19,12 +21,14 @@ import {
 
 const STATUS_TABS = [
   { key: 'all', label: 'Toutes' },
-  { key: 'PENDING', label: 'Pending' },
-  { key: 'ACCEPTED', label: 'Accepted' },
-  { key: 'IN_PROGRESS', label: 'In progress' },
-  { key: 'DELIVERED', label: 'Delivered' },
-  { key: 'REJECTED', label: 'Rejected' }
+  { key: 'PENDING', label: 'En attente' },
+  { key: 'ACCEPTED', label: 'Acceptées' },
+  { key: 'IN_PROGRESS', label: 'En cours' },
+  { key: 'DELIVERED', label: 'Livrées' },
+  { key: 'REJECTED', label: 'Refusées' }
 ];
+
+const STATUS_LABELS = {PENDING:'En attente',ACCEPTED:'Acceptée',IN_PROGRESS:'En cours',DELIVERED:'Livrée',REJECTED:'Refusée',CANCELED:'Annulée',FAILED:'Échec'};
 
 const STATUS_STYLES = {
   PENDING: 'bg-amber-100 text-amber-800 border-amber-200',
@@ -183,6 +187,7 @@ export default function AdminDeliveryRequests() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [showAnalytics, setShowAnalytics] = useState(false);
   const [analytics, setAnalytics] = useState(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [liveSyncPulse, setLiveSyncPulse] = useState(false);
@@ -319,7 +324,7 @@ export default function AdminDeliveryRequests() {
 
   const loadDeliveryAnalytics = useCallback(
     async ({ silent = false } = {}) => {
-      if (!platformDeliveryEnabled || !deliveryRequestsEnabled) {
+      if (!showAnalytics || !platformDeliveryEnabled || !deliveryRequestsEnabled) {
         setAnalytics(null);
         return;
       }
@@ -334,7 +339,7 @@ export default function AdminDeliveryRequests() {
         setAnalyticsLoading(false);
       }
     },
-    [buildAnalyticsParams, deliveryRequestsEnabled, platformDeliveryEnabled]
+    [buildAnalyticsParams, deliveryRequestsEnabled, platformDeliveryEnabled, showAnalytics]
   );
 
   const loadDeliveryGuys = useCallback(async () => {
@@ -868,14 +873,13 @@ export default function AdminDeliveryRequests() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <div className="mx-auto max-w-6xl space-y-4 px-3 pb-6 pt-3 sm:px-4 sm:pt-4">
-        <header className="-mx-3 border-b border-slate-200/80 bg-white/80 px-3 py-3 sm:-mx-4 sm:px-4">
+    <div>
+      <AdminOpsShell page="delivery-requests" className="admin-logistics">
+        <header className="admin-logistics-toolbar">
           <div className="mx-auto max-w-6xl">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Admin logistics</p>
-                <h1 className="mt-1 text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">Demandes de livraison</h1>
+                <AdminOpsHeader title="Demandes de livraison" description="Accepter, assigner et suivre les missions." />
                 <p className="mt-0.5 text-xs text-slate-500">{headerDateLabel}</p>
                 <div className="mt-2 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
                   <span
@@ -928,35 +932,21 @@ export default function AdminDeliveryRequests() {
           </div>
         </header>
 
-        <AppOfflineDiagnosticsCard
-          title="Diagnostic local logistique"
-          collapsibleOnMobile
-        />
-
-        <section className="overflow-x-auto">
-          <div className="flex min-w-max gap-2">
-            {[
-              { label: 'Demandes', value: analytics?.kpis?.totalRequests ?? statusCounters.total, tone: 'text-slate-900' },
-              { label: 'En cours', value: analytics?.kpis?.inProgress ?? ((statusCounters.byStatus.IN_PROGRESS || 0) + (statusCounters.byStatus.ACCEPTED || 0)), tone: 'text-indigo-700' },
-              { label: 'Livrées', value: analytics?.kpis?.delivered ?? (statusCounters.byStatus.DELIVERED || 0), tone: 'text-emerald-700' },
-              { label: 'Revenu livré', value: fmtMoney(analytics?.kpis?.deliveredRevenue || 0), tone: 'text-slate-900' },
-              { label: 'SLA breach', value: (analytics?.kpis?.slaBreachOpen || 0) + (analytics?.kpis?.slaBreachDelivered || 0), tone: 'text-red-700' }
-            ].map((chip) => (
-              <div
-                key={chip.label}
-                className="min-w-[132px] rounded-2xl bg-white px-3 py-2.5 shadow-sm ring-1 ring-slate-200/70"
-              >
-                <p className="text-[11px] font-medium text-slate-500">{chip.label}</p>
-                <p className={`mt-1 text-base font-semibold ${chip.tone}`}>{chip.value}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-
+        <AdminOpsMetrics items={[
+          { label: 'Demandes', value: loading || error ? '—' : meta.total, detail: 'Résultats du filtre' },
+          { label: 'En attente', value: loading || error ? '—' : (statusCounters.byStatus.PENDING || 0), detail: 'Sur cette page', tone: 'amber', onClick: () => setStatusTab('PENDING'), active: statusTab === 'PENDING' },
+          { label: 'En cours', value: loading || error ? '—' : ((statusCounters.byStatus.IN_PROGRESS || 0) + (statusCounters.byStatus.ACCEPTED || 0)), detail: 'Sur cette page' },
+          { label: 'Livrées', value: loading || error ? '—' : (statusCounters.byStatus.DELIVERED || 0), detail: 'Sur cette page', tone: 'green', onClick: () => setStatusTab('DELIVERED'), active: statusTab === 'DELIVERED' }
+        ]}/>
+        {orphanOrders.length > 0 && <AdminOpsPriority title={`${orphanOrders.length} commande(s) à synchroniser`} description="Des commandes demandent une livraison mais n’ont pas encore de mission." />}
+        <details className="admin-logistics-details"><summary>Diagnostic local logistique</summary><AppOfflineDiagnosticsCard title="Diagnostic local logistique" collapsibleOnMobile /></details>
+        <details className="admin-logistics-details" onToggle={(event) => setShowAnalytics(event.currentTarget.open)}>
+          <summary>Statistiques de livraison</summary>
+          {showAnalytics && (
         <section className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200/70 sm:p-4">
           <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-800">
             <ChartBarIcon className="h-[15px] w-[15px]" />
-            Analytics livraison
+            Indicateurs des filtres actuels
           </div>
           {analyticsLoading ? (
             <div className="flex items-center gap-2 text-sm text-slate-500">
@@ -965,58 +955,47 @@ export default function AdminDeliveryRequests() {
             </div>
           ) : analytics?.kpis ? (
             <>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <AdminOpsMetrics items={[{label:"Revenu livré",value:fmtMoney(analytics.kpis.deliveredRevenue),tone:"green"},{label:"Dépassements SLA",value:(analytics.kpis.slaBreachOpen || 0)+(analytics.kpis.slaBreachDelivered || 0),tone:"red"}]} /><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <div className="rounded-xl bg-slate-50 px-3 py-2 ring-1 ring-slate-200/70">
                   <p className="text-[11px] text-slate-500">Acceptation</p>
                   <p className="text-lg font-semibold text-slate-900">{analytics.kpis.acceptanceRate || 0}%</p>
                 </div>
                 <div className="rounded-xl bg-slate-50 px-3 py-2 ring-1 ring-slate-200/70">
-                  <p className="text-[11px] text-slate-500">Completion</p>
+                  <p className="text-[11px] text-slate-500">Livraisons abouties</p>
                   <p className="text-lg font-semibold text-slate-900">{analytics.kpis.completionRate || 0}%</p>
                 </div>
                 <div className="rounded-xl bg-slate-50 px-3 py-2 ring-1 ring-slate-200/70">
-                  <p className="text-[11px] text-slate-500">Avg accept</p>
+                  <p className="text-[11px] text-slate-500">Délai moyen d’acceptation</p>
                   <p className="text-lg font-semibold text-slate-900">{analytics.kpis.avgAcceptanceMinutes || 0} min</p>
                 </div>
                 <div className="rounded-xl bg-slate-50 px-3 py-2 ring-1 ring-slate-200/70">
-                  <p className="text-[11px] text-slate-500">Avg delivery</p>
+                  <p className="text-[11px] text-slate-500">Délai moyen de livraison</p>
                   <p className="text-lg font-semibold text-slate-900">{analytics.kpis.avgDeliveryMinutes || 0} min</p>
                 </div>
               </div>
               {Array.isArray(analytics.communes) && analytics.communes.length ? (
-                <div className="mt-3 overflow-x-auto rounded-xl ring-1 ring-slate-200/70">
-                  <table className="min-w-full text-left text-xs">
-                    <thead className="bg-slate-50 text-slate-500">
-                      <tr>
-                        <th className="px-2 py-2 font-semibold">Commune</th>
-                        <th className="px-2 py-2 font-semibold">Demandes</th>
-                        <th className="px-2 py-2 font-semibold">Livrées</th>
-                        <th className="px-2 py-2 font-semibold">Revenu</th>
-                        <th className="px-2 py-2 font-semibold">SLA</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {analytics.communes.slice(0, 6).map((entry) => (
-                        <tr key={`${entry.communeId || entry.communeName}-${entry.cityName}`} className="border-t border-slate-100">
-                          <td className="px-2 py-2 text-slate-700">
-                            <p className="font-semibold text-slate-900">{entry.communeName || '—'}</p>
-                            <p className="text-[11px] text-slate-500">{entry.cityName || '—'}</p>
-                          </td>
-                          <td className="px-2 py-2 text-slate-700">{entry.requests || 0}</td>
-                          <td className="px-2 py-2 text-emerald-700">{entry.delivered || 0}</td>
-                          <td className="px-2 py-2 text-slate-700">{fmtMoney(entry.revenueDelivered || 0)}</td>
-                          <td className="px-2 py-2 text-red-700">{entry.slaBreaches || 0}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="mt-3">
+                  <p className="mb-2 text-xs text-slate-500">Six premières communes</p>
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {analytics.communes.slice(0,6).map(entry => <article key={`${entry.communeId || entry.communeName}-${entry.cityName}`} className="rounded-xl border border-slate-200 p-3">
+                      <h3 className="font-semibold break-words">{entry.communeName || '—'}</h3>
+                      <p className="text-xs text-slate-500">{entry.cityName || '—'}</p>
+                      <dl className="mt-2 space-y-1 text-sm">
+                        <div className="flex justify-between gap-2"><dt>Demandes</dt><dd>{entry.requests ?? '—'}</dd></div>
+                        <div className="flex justify-between gap-2"><dt>Livrées</dt><dd>{entry.delivered ?? '—'}</dd></div>
+                        <div className="flex justify-between gap-2"><dt>Revenu</dt><dd>{fmtMoney(entry.revenueDelivered)}</dd></div>
+                        <div className="flex justify-between gap-2"><dt>Dépassements SLA</dt><dd>{entry.slaBreaches ?? '—'}</dd></div>
+                      </dl>
+                    </article>)}
+                  </div>
                 </div>
               ) : null}
             </>
           ) : (
             <p className="text-sm text-slate-500">Aucune donnée analytics pour les filtres actuels.</p>
           )}
-        </section>
+        </section>)}
+        </details>
 
         <section className="space-y-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200/70 sm:p-4">
           <div className="flex items-center justify-between">
@@ -1032,30 +1011,7 @@ export default function AdminDeliveryRequests() {
             ) : null}
           </div>
 
-          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-            {STATUS_TABS.map((tab) => {
-              const isActive = statusTab === tab.key;
-              const activeStyles =
-                tab.key === 'all'
-                  ? 'bg-slate-900 text-white ring-slate-900'
-                  : (STATUS_STYLES[tab.key] || 'bg-slate-100 text-slate-700 ring-slate-200');
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setStatusTab(tab.key)}
-                  className={`min-h-[42px] shrink-0 rounded-xl px-4 text-sm font-semibold ring-1 transition ${
-                    isActive ? activeStyles : 'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'
-                  }`}
-                  aria-pressed={isActive}
-                  aria-label={`Filtrer par ${tab.label}`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-
+          <AdminOpsTabs label="Statut des demandes" items={STATUS_TABS.map(tab => ({value:tab.key,label:tab.label}))} value={statusTab} onChange={setStatusTab}/>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
             <select
               value={cityFilter}
@@ -1074,7 +1030,7 @@ export default function AdminDeliveryRequests() {
               onChange={(e) => setPickupCommuneFilter(e.target.value)}
               className="min-h-[44px] rounded-xl bg-slate-50 px-3 text-sm text-slate-700 ring-1 ring-slate-200 focus:bg-white focus:outline-none"
             >
-              <option value="">Pickup commune</option>
+              <option value="">Commune de départ</option>
               {communeOptions.map((commune) => (
                 <option key={commune._id} value={commune._id}>
                   {commune.name}
@@ -1086,7 +1042,7 @@ export default function AdminDeliveryRequests() {
               onChange={(e) => setDropoffCommuneFilter(e.target.value)}
               className="min-h-[44px] rounded-xl bg-slate-50 px-3 text-sm text-slate-700 ring-1 ring-slate-200 focus:bg-white focus:outline-none"
             >
-              <option value="">Dropoff commune</option>
+              <option value="">Commune de destination</option>
               {communeOptions.map((commune) => (
                 <option key={`drop-${commune._id}`} value={commune._id}>
                   {commune.name}
@@ -1108,7 +1064,7 @@ export default function AdminDeliveryRequests() {
               <input
                 value={shopFilter}
                 onChange={(e) => setShopFilter(e.target.value)}
-                placeholder="Shop ID"
+                placeholder="Identifiant boutique"
                 className="min-h-[44px] rounded-xl bg-slate-50 px-3 text-sm text-slate-700 ring-1 ring-slate-200 focus:bg-white focus:outline-none"
               />
               <input
@@ -1297,13 +1253,13 @@ export default function AdminDeliveryRequests() {
                       </p>
                     </div>
                     <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${STATUS_STYLES[status] || STATUS_STYLES.PENDING}`}>
-                      {status}
+                      {STATUS_LABELS[status] || status}
                     </span>
                   </div>
 
                   <div className="mt-3 grid grid-cols-1 gap-2 text-sm text-slate-700 sm:grid-cols-2">
                     <div className="rounded-xl bg-slate-50 p-2.5 ring-1 ring-slate-200/70">
-                      <p className="text-[11px] uppercase tracking-wide text-slate-500">Pickup (vendeur)</p>
+                      <p className="text-[11px] uppercase tracking-wide text-slate-500">Retrait (vendeur)</p>
                       <p className="font-medium">{item.pickup?.communeName || '—'} · {item.pickup?.cityName || '—'}</p>
                       <p className="mt-1 text-xs font-medium text-slate-700">
                         Vendeur: {sellerInfo?.name || item.shopId?.shopName || item.shopId?.name || item.sellerId?.name || '—'}
@@ -1324,7 +1280,7 @@ export default function AdminDeliveryRequests() {
                       </button>
                     </div>
                     <div className="rounded-xl bg-slate-50 p-2.5 ring-1 ring-slate-200/70">
-                      <p className="text-[11px] uppercase tracking-wide text-slate-500">Dropoff (acheteur)</p>
+                      <p className="text-[11px] uppercase tracking-wide text-slate-500">Dépôt (acheteur)</p>
                       <p className="font-medium">{item.dropoff?.communeName || '—'} · {item.dropoff?.cityName || '—'}</p>
                       <p className="mt-1 text-xs font-medium text-slate-700">Acheteur: {buyerInfo?.name || '—'}</p>
                       <p className="text-xs text-slate-500">Adresse: {dropoffAddress || '—'}</p>
@@ -1649,7 +1605,7 @@ export default function AdminDeliveryRequests() {
             </button>
           </div>
         </div>
-      </div>
+      </AdminOpsShell>
 
       <BaseModal
         isOpen={acceptModalOpen}

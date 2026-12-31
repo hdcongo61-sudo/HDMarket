@@ -75,3 +75,32 @@ export function countPayoutsByGroup(payouts, group) {
     payoutMatchesStatus(payout, group)
   ).length;
 }
+
+// Operational payout amounts are already stored in their actual currency.
+// Do not convert them using the viewer's catalogue currency preference.
+export function formatPayoutAmount(amount, currency) {
+  if (amount == null || amount === '' || !Number.isFinite(Number(amount))) return 'Montant non renseigné';
+  const numeric = Number(amount);
+  const code = String(currency || '').trim().toUpperCase();
+  if (code === 'XAF') return `${numeric.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} FCFA`;
+  if (/^[A-Z]{3}$/.test(code)) {
+    try {
+      return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: code, currencyDisplay: 'code' }).format(numeric);
+    } catch { /* unknown code; display without conversion */ }
+  }
+  return `${numeric.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} ${code || 'devise inconnue'}`;
+}
+
+export function normalizeAdminPayoutFilters(params) {
+  const status = params.get('status') || 'all';
+  const statuses = new Set(['all', 'history', ...Object.keys(PAYOUT_STATUS_GROUPS), ...Object.values(PAYOUT_STATUS_GROUPS).flat()]);
+  const provider = params.get('provider') || 'all';
+  const page = Number(params.get('page') || 1);
+  return {
+    status: statuses.has(status) ? status : 'all',
+    provider: provider === 'all' || /^[A-Z0-9_]{1,80}$/.test(provider) ? provider : 'all',
+    sort: params.get('sort') === 'oldest' ? 'oldest' : 'newest',
+    search: String(params.get('search') || '').slice(0, 200),
+    page: Number.isSafeInteger(page) && page > 0 && page <= Math.floor(Number.MAX_SAFE_INTEGER / 20) ? page : 1
+  };
+}

@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import useDesktopExternalLink from '../hooks/useDesktopExternalLink';
@@ -14,26 +14,29 @@ import { useAppSettings } from '../context/AppSettingsContext';
 import { resolveDeliveryGuyProfileImage } from '../utils/deliveryGuyAvatar';
 import { appAlert } from '../utils/appDialog';
 import { fetchOrderUnreadCounts } from '../queries/orderChatApi';
+import { ADMIN_ORDER_GROUPS, getAdminPaymentBadge, getAdminDeliveryModeLabel, getAdminFulfillmentLabel } from '../utils/adminOrderDisplay';
+import './adminOrdersWorkspace.css';
 
 const STATUS_LABELS = {
-  pending_payment: 'Paiement',
-  paid: 'Payées',
-  ready_for_pickup: 'Prêtes au retrait',
-  picked_up_confirmed: 'Retraits confirmés',
-  ready_for_delivery: 'Prêtes à livrer',
+  pending_payment: 'Paiement attendu',
+  paid: 'Payée',
+  ready_for_pickup: 'Prête au retrait',
+  picked_up_confirmed: 'Retrait confirmé',
+  ready_for_delivery: 'Prête à livrer',
   out_for_delivery: 'En livraison',
   delivery_proof_submitted: 'Preuve soumise',
-  confirmed_by_client: 'Confirmées client',
+  confirmed_by_client: 'Confirmée par le client',
   pending: 'En attente',
   pending_installment: 'Vente à confirmer',
   installment_active: 'Tranches actives',
+  installment_paid: 'Tranches réglées',
   overdue_installment: 'Tranches en retard',
   dispute_opened: 'Litige ouvert',
-  confirmed: 'Confirmées',
+  confirmed: 'Confirmée',
   delivering: 'En livraison',
-  delivered: 'Livrées',
+  delivered: 'Livrée',
   completed: 'Paiement terminé',
-  cancelled: 'Annulées'
+  cancelled: 'Annulée'
 };
 
 const STATUS_CLASSES = {
@@ -48,6 +51,7 @@ const STATUS_CLASSES = {
   pending: 'bg-gray-100 text-gray-700 border-gray-200',
   pending_installment: 'bg-orange-100 text-orange-800 border-gray-200',
   installment_active: 'bg-lime-100 text-lime-800 border-lime-200',
+  installment_paid: 'bg-emerald-100 text-emerald-800 border-emerald-200',
   overdue_installment: 'bg-rose-100 text-rose-800 border-rose-200',
   dispute_opened: 'bg-fuchsia-100 text-fuchsia-800 border-fuchsia-200',
   confirmed: 'bg-yellow-100 text-yellow-800 border-yellow-200',
@@ -58,137 +62,26 @@ const STATUS_CLASSES = {
 };
 
 const ORDERS_PER_PAGE = 12;
-const ALERT_PRIORITY_CLASSES = {
-  LOW: 'bg-slate-100 text-slate-700',
-  MEDIUM: 'bg-amber-100 text-amber-800',
-  HIGH: 'bg-orange-100 text-orange-800',
-  CRITICAL: 'bg-red-100 text-red-800'
-};
 const ADMIN_ONLY_ACTIONS = new Set(['force_mark_delivered', 'force_delivered', 'force_close_order', 'force_close']);
-const ALERT_TYPE_LABELS = {
-  delayed_order: 'Retard',
-  high_value_at_risk: 'Montant élevé',
-  repeated_seller_delay: 'Risque vendeur',
-  repeated_buyer_no_confirmation: 'Risque acheteur',
-  status_stuck: 'Statut bloqué'
-};
-
-// ─── Redesigned: Smart grouped categories (6 groups) ───
-const STATUS_CATEGORIES = [
-  {
-    key: 'all',
-    label: 'Toutes',
-    icon: ClipboardDocumentListIcon,
-    color: 'bg-neutral-900 text-white',
-    lightColor: 'bg-neutral-100 text-neutral-800 border-neutral-200',
-    statuses: []
-  },
-  {
-    key: 'to_process',
-    label: 'À traiter',
-    icon: ClockIcon,
-    color: 'bg-amber-600 text-white',
-    lightColor: 'bg-amber-50 text-amber-800 border-amber-200',
-    statuses: ['pending_payment', 'pending', 'pending_installment', 'dispute_opened']
-  },
-  {
-    key: 'confirmed',
-    label: 'Confirmées',
-    icon: CheckCircleIcon,
-    color: 'bg-emerald-600 text-white',
-    lightColor: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-    statuses: ['paid', 'confirmed', 'ready_for_pickup', 'ready_for_delivery']
-  },
-  {
-    key: 'in_progress',
-    label: 'En cours',
-    icon: TruckIcon,
-    color: 'bg-blue-600 text-white',
-    lightColor: 'bg-blue-50 text-blue-800 border-blue-200',
-    statuses: ['out_for_delivery', 'delivering', 'installment_active']
-  },
-  {
-    key: 'delivered',
-    label: 'Livrées',
-    icon: CubeIcon,
-    color: 'bg-violet-600 text-white',
-    lightColor: 'bg-violet-50 text-violet-800 border-violet-200',
-    statuses: ['delivered', 'delivery_proof_submitted', 'confirmed_by_client', 'picked_up_confirmed']
-  },
-  {
-    key: 'completed',
-    label: 'Terminées',
-    icon: CheckCircleIcon,
-    color: 'bg-green-600 text-white',
-    lightColor: 'bg-green-50 text-green-800 border-green-200',
-    statuses: ['completed']
-  },
-  {
-    key: 'problems',
-    label: 'Problèmes',
-    icon: ExclamationCircleIcon,
-    color: 'bg-red-600 text-white',
-    lightColor: 'bg-red-50 text-red-800 border-red-200',
-    statuses: ['cancelled', 'overdue_installment']
-  }
+const QUEUE_TABS = [
+  { value: 'to_process', label: 'À traiter', groups: ['new', 'prepare'] },
+  { value: 'in_progress', label: 'En cours', groups: ['delivery'] },
+  { value: 'finished', label: 'Terminées', groups: [] },
+  { value: 'incidents', label: 'Incidents', groups: [] }
+];
+const KPI_ITEMS = [
+  { value: 'new', label: 'Nouvelles', description: 'À examiner', tone: 'text-orange-700 dark:text-orange-300' },
+  { value: 'prepare', label: 'À préparer', description: 'Préparation boutique', tone: 'text-neutral-900 dark:text-neutral-100' },
+  { value: 'delivery', label: 'En livraison', description: 'Suivi opérationnel', tone: 'text-neutral-900 dark:text-neutral-100' },
+  { value: 'incidents', label: 'Incidents', description: 'Retards ou litiges', tone: 'text-red-700 dark:text-red-300' }
 ];
 
-// ─── Redesigned: Visual order pipeline (5 stages) ───
-const ORDER_PIPELINE = [
-  { key: 'payment', label: 'Paiement', icon: CreditCardIcon, statuses: ['pending_payment', 'pending_installment'] },
-  { key: 'confirmed', label: 'Confirmé', icon: BuildingStorefrontIcon, statuses: ['paid', 'pending', 'confirmed', 'ready_for_pickup', 'ready_for_delivery'] },
-  { key: 'shipping', label: 'En cours', icon: TruckIcon, statuses: ['out_for_delivery', 'delivering', 'installment_active'] },
-  { key: 'delivered', label: 'Livré', icon: CubeIcon, statuses: ['delivered', 'delivery_proof_submitted', 'confirmed_by_client', 'picked_up_confirmed'] },
-  { key: 'done', label: 'Terminé', icon: CheckCircleIcon, statuses: ['completed'] }
-];
-
-// Phase badge mapping for order cards
-const PHASE_CONFIG = {
-  payment: { label: 'Paiement', className: 'bg-amber-50 border-amber-200 text-amber-800' },
-  confirmed: { label: 'Confirmé', className: 'bg-emerald-50 border-emerald-200 text-emerald-800' },
-  shipping: { label: 'En cours', className: 'bg-blue-50 border-blue-200 text-blue-800' },
-  delivered: { label: 'Livré', className: 'bg-violet-50 border-violet-200 text-violet-800' },
-  done: { label: 'Terminé', className: 'bg-green-50 border-green-200 text-green-800' },
-  problem: { label: 'Problème', className: 'bg-red-50 border-red-200 text-red-800' }
+const PAYMENT_TONES = {
+  green: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200',
+  amber: 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200',
+  neutral: 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200'
 };
-
-const getOrderPhase = (status) => {
-  for (const phase of ORDER_PIPELINE) {
-    if (phase.statuses.includes(status)) return phase.key;
-  }
-  if (status === 'cancelled' || status === 'overdue_installment' || status === 'dispute_opened') return 'problem';
-  return 'payment';
-};
-
-const getCategoryForStatus = (status) => {
-  for (const cat of STATUS_CATEGORIES) {
-    if (cat.statuses.includes(status)) return cat.key;
-  }
-  return 'all';
-};
-
-const getCategoryCount = (category, stats) => {
-  if (category.key === 'all') return stats?.total || 0;
-  return category.statuses.reduce((sum, s) => sum + (stats?.statusCounts?.[s] || 0), 0);
-};
-
-const getPipelineCount = (phase, stats) => {
-  if (phase.key === 'done') {
-    return (stats?.statusCounts?.completed || 0) + (stats?.statusCounts?.cancelled || 0);
-  }
-  if (phase.key === 'payment') {
-    return (stats?.statusCounts?.pending_payment || 0) + (stats?.statusCounts?.pending_installment || 0);
-  }
-  return phase.statuses.reduce((sum, s) => sum + (stats?.statusCounts?.[s] || 0), 0);
-};
-
-const STATUS_TABS = [
-  { key: 'all', label: 'Toutes', icon: ClipboardDocumentListIcon },
-  ...STATUS_CATEGORIES.filter(c => c.key !== 'all').flatMap(cat =>
-    cat.statuses.map(s => ({ key: s, label: STATUS_LABELS[s] || s, icon: cat.icon, category: cat.key }))
-  )
-];
-const MOBILE_QUICK_STATUS_KEYS = ['all', 'pending_payment', 'paid', 'out_for_delivery', 'delivered', 'cancelled'];
+const formatCount = value => Number.isFinite(value) ? value.toLocaleString('fr-FR') : '—';
 
 const getOrderId = (value) => {
   if (!value) return '';
@@ -249,6 +142,14 @@ const extractOrderSellers = (order) => {
 
 export default function AdminOrders() {
   const { user } = useContext(AuthContext);
+  // Unmount on account/country changes: cached admin records and open modals
+  // must never survive a change of identity or administrative scope.
+  const scope = JSON.stringify([user?._id || user?.id, user?.role, user?.selectedCountryId, user?.adminCountryIds]);
+  return <AdminOrdersWorkspace key={scope} />;
+}
+
+function AdminOrdersWorkspace() {
+  const { user } = useContext(AuthContext);
   const { showToast } = useToast();
   const { cities: configuredCities } = useAppSettings();
   const isAdminUser = user?.role === 'admin' || user?.role === 'founder';
@@ -265,12 +166,30 @@ export default function AdminOrders() {
   const orderIdFromUrl = searchParams.get('orderId') || '';
   const externalLinkProps = useDesktopExternalLink();
   const [stats, setStats] = useState(null);
-  const [statsLoading, setStatsLoading] = useState(false);
+  const [statsLoading, setStatsLoading] = useState(true);
+  const [statsError, setStatsError] = useState('');
 
   const [orders, setOrders] = useState([]);
-  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersLoading, setOrdersLoading] = useState(true);
   const [ordersError, setOrdersError] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [statusFilter, setStatusFilterState] = useState(orderIdFromUrl ? 'all' : 'to_process');
+  const setStatusFilter = useCallback((value) => {
+    setStatusFilterState(value);
+    setPage(1);
+    if (orderIdFromUrl) setSearchParams(prev => {
+      const next = new URLSearchParams(prev); next.delete('orderId'); return next;
+    }, { replace: true });
+  }, [orderIdFromUrl, setSearchParams]);
+  const [loadedOrderKey, setLoadedOrderKey] = useState('');
+  const [loadedStatsKey, setLoadedStatsKey] = useState('');
+  const orderRequest = useRef(null);
+  const statsRequest = useRef(null);
+  const orderReadGeneration = useRef(0);
+  const listMemory = useRef(new Map());
+  const previewRequest = useRef(null);
+  const timelineRequest = useRef(null);
+  const refreshRef = useRef(null);
+  const mutationBusy = useRef(new Set());
   const [searchDraft, setSearchDraft] = useState('');
   const [searchValue, setSearchValue] = useState('');
   const [cityFilter, setCityFilter] = useState('');
@@ -284,14 +203,6 @@ export default function AdminOrders() {
   const [advancedFilterOpen, setAdvancedFilterOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [meta, setMeta] = useState({ total: 0, totalPages: 1 });
-  const [commandCenter, setCommandCenter] = useState(null);
-  const [commandCenterLoading, setCommandCenterLoading] = useState(false);
-  const [alertsData, setAlertsData] = useState({
-    total: 0,
-    byPriority: { LOW: 0, MEDIUM: 0, HIGH: 0, CRITICAL: 0 },
-    items: []
-  });
-  const [alertsLoading, setAlertsLoading] = useState(false);
   const [timelineOpen, setTimelineOpen] = useState(false);
   const [timelineOrder, setTimelineOrder] = useState(null);
   const [timelineData, setTimelineData] = useState(null);
@@ -309,6 +220,9 @@ export default function AdminOrders() {
   const [viewOrderData, setViewOrderData] = useState(null);
   const [viewOrderLoading, setViewOrderLoading] = useState(false);
   const [viewOrderError, setViewOrderError] = useState('');
+  const [detailStatus, setDetailStatus] = useState('');
+  const [detailNote, setDetailNote] = useState('');
+  const [editingOrder, setEditingOrder] = useState(false);
   const [escrowAudit, setEscrowAudit] = useState([]);
   const [escrowAuditLoading, setEscrowAuditLoading] = useState(false);
   const [escrowReleaseLoading, setEscrowReleaseLoading] = useState(false);
@@ -317,7 +231,7 @@ export default function AdminOrders() {
   const [createError, setCreateError] = useState('');
   const [createSuccess, setCreateSuccess] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
-  const [statusUpdateInfo, setStatusUpdateInfo] = useState(null);
+
   const [assignOpen, setAssignOpen] = useState(false);
   const [assignOrder, setAssignOrder] = useState(null);
   const [assignDeliveryGuyId, setAssignDeliveryGuyId] = useState('');
@@ -358,14 +272,12 @@ export default function AdminOrders() {
   }, [cityFilter, cityOptions]);
 
   const openCreateModal = useCallback(() => {
-    setStatusUpdateInfo(null);
     setAssignOpen(false);
     setCreateOpen(true);
   }, []);
 
   const openAssignModal = useCallback((order) => {
     if (!order) return;
-    setStatusUpdateInfo(null);
     setCreateOpen(false);
     setAssignOrder(order);
     setAssignDeliveryGuyId(order.deliveryGuy?._id || '');
@@ -391,15 +303,19 @@ export default function AdminOrders() {
       .replace(/'/g, '&#39;');
 
   const buildAdminQueryParams = useCallback(
-    ({ includePagination = false, maxLimit = null, includeOrderId = false } = {}) => {
+    ({ includePagination = false, maxLimit = null, includeOrderId = false, includeStatus = true } = {}) => {
       const params = new URLSearchParams();
       if (includePagination) {
         params.set('page', String(page));
         params.set('limit', String(maxLimit || ORDERS_PER_PAGE));
       }
-      if (statusFilter !== 'all') params.set('status', statusFilter);
+      if (includeOrderId && orderIdFromUrl) {
+        params.set('orderId', orderIdFromUrl);
+        params.set('page', '1');
+        return params;
+      }
+      if (includeStatus && statusFilter !== 'all') params.set(ADMIN_ORDER_GROUPS.has(statusFilter) ? 'statusGroup' : 'status', statusFilter);
       if (searchValue) params.set('search', searchValue);
-      if (includeOrderId && orderIdFromUrl) params.set('orderId', orderIdFromUrl);
       if (cityFilter) params.set('city', cityFilter);
       if (shopFilter.trim()) params.set('shop', shopFilter.trim());
       if (dateFromFilter) params.set('dateFrom', dateFromFilter);
@@ -426,16 +342,31 @@ export default function AdminOrders() {
     ]
   );
 
+  const listQueryKey = buildAdminQueryParams({ includePagination: true, includeOrderId: true }).toString();
+  // Counts cover the same non-status filters as the list, independent of tab,
+  // so switching tabs never turns other queue counts into zero.
+  const statsQueryKey = buildAdminQueryParams({ includeStatus: false }).toString();
+  const visibleOrders = loadedOrderKey === listQueryKey ? orders : [];
+  const listReady = loadedOrderKey === listQueryKey;
+  const visibleStats = loadedStatsKey === statsQueryKey ? stats : null;
+  const listTransitioning = ordersLoading;
+
   const exportToExcel = async () => {
     try {
       const { downloadSpreadsheet } = await import('../utils/downloadSpreadsheet');
       
       // Fetch all orders (without pagination)
-      const params = buildAdminQueryParams({ includePagination: true, maxLimit: 10000 });
+      const params = buildAdminQueryParams({ includePagination: true, maxLimit: 100, includeOrderId: true });
       params.set('page', '1');
-      
-      const { data } = await api.get(`/orders/admin?${params.toString()}`);
-      const allOrders = dedupeOrdersById(Array.isArray(data) ? data : data?.items || []);
+      const first = await api.get(`/orders/admin?${params.toString()}`, { skipCache: true });
+      const items = [...(Array.isArray(first.data) ? first.data : first.data?.items || [])];
+      const pages = orderIdFromUrl ? 1 : Number(first.data?.totalPages || 1);
+      for (let next = 2; next <= pages; next += 1) {
+        params.set('page', String(next));
+        const { data } = await api.get(`/orders/admin?${params.toString()}`, { skipCache: true });
+        items.push(...(Array.isArray(data) ? data : data?.items || []));
+      }
+      const allOrders = dedupeOrdersById(items);
 
       // Prepare data for Excel
       const excelData = allOrders.map((order) => {
@@ -757,141 +688,116 @@ export default function AdminOrders() {
   };
 
   const loadStats = useCallback(async () => {
+    statsRequest.current?.abort();
+    const controller = new AbortController();
+    statsRequest.current = controller;
     setStatsLoading(true);
+    setStatsError('');
     try {
-      const params = Object.fromEntries(buildAdminQueryParams().entries());
-      const { data } = await api.get('/orders/admin/stats', { params });
-      setStats(data);
-    } catch (error) {
-      console.error('Erreur stats commandes:', error);
-    } finally {
-      setStatsLoading(false);
-    }
-  }, [buildAdminQueryParams]);
-
-  const loadCommandCenter = useCallback(async () => {
-    setCommandCenterLoading(true);
-    try {
-      const params = Object.fromEntries(buildAdminQueryParams().entries());
-      const { data } = await api.get('/orders/admin/command-center', { params });
-      setCommandCenter(data || null);
-    } catch (error) {
-      console.error('Erreur centre de commande:', error);
-      setCommandCenter(null);
-    } finally {
-      setCommandCenterLoading(false);
-    }
-  }, [buildAdminQueryParams]);
-
-  const loadAlerts = useCallback(async () => {
-    setAlertsLoading(true);
-    try {
-      const params = Object.fromEntries(buildAdminQueryParams().entries());
-      const { data } = await api.get('/orders/admin/alerts', { params });
-      setAlertsData({
-        total: Number(data?.total || 0),
-        byPriority: data?.byPriority || { LOW: 0, MEDIUM: 0, HIGH: 0, CRITICAL: 0 },
-        items: Array.isArray(data?.items) ? data.items : []
+      const { data } = await api.get('/orders/admin/stats', {
+        params: Object.fromEntries(new URLSearchParams(statsQueryKey)),
+        signal: controller.signal,
+        skipCache: true
       });
+      if (statsRequest.current === controller && !controller.signal.aborted) {
+        setStats(data);
+        setLoadedStatsKey(statsQueryKey);
+      }
     } catch (error) {
-      console.error('Erreur alertes commandes:', error);
-      setAlertsData({
-        total: 0,
-        byPriority: { LOW: 0, MEDIUM: 0, HIGH: 0, CRITICAL: 0 },
-        items: []
-      });
+      if (!controller.signal.aborted && statsRequest.current === controller) setStatsError('Indicateurs indisponibles. Actualisez pour réessayer.');
     } finally {
-      setAlertsLoading(false);
+      if (statsRequest.current === controller && !controller.signal.aborted) setStatsLoading(false);
     }
-  }, [buildAdminQueryParams]);
+  }, [statsQueryKey]);
 
-  const loadDeliveryGuys = useCallback(async () => {
+  const loadDeliveryGuys = useCallback(async (signal) => {
     setDeliveryGuysLoading(true);
     setDeliveryGuysError('');
     try {
-      const { data } = await api.get('/admin/delivery-guys?limit=100');
-      const list = Array.isArray(data) ? data : data?.items || [];
-      setDeliveryGuys(list);
+      const { data } = await api.get('/admin/delivery-guys?limit=100', { signal });
+      if (!signal?.aborted) setDeliveryGuys(Array.isArray(data) ? data : data?.items || []);
     } catch (error) {
-      setDeliveryGuysError(error.response?.data?.message || 'Impossible de charger les livreurs.');
-      setDeliveryGuys([]);
+      if (!signal?.aborted) {
+        setDeliveryGuysError(error.response?.data?.message || 'Impossible de charger les livreurs.');
+        setDeliveryGuys([]);
+      }
     } finally {
-      setDeliveryGuysLoading(false);
+      if (!signal?.aborted) setDeliveryGuysLoading(false);
     }
   }, []);
 
   const loadUnreadCounts = useCallback(async (orderIds) => {
-    if (!orderIds || orderIds.length === 0 || !user?._id) return {};
+    if (!orderIds || orderIds.length === 0 || !(user?._id || user?.id)) return {};
     try {
       return await fetchOrderUnreadCounts(orderIds);
     } catch (err) {
-      console.warn('[AdminOrders] Unread count fetch failed:', err?.message || err);
       return {};
     }
-  }, [user?._id]);
+  }, [user?._id, user?.id]);
 
   const loadOrders = useCallback(async () => {
+    orderRequest.current?.abort();
+    const controller = new AbortController();
+    orderRequest.current = controller;
+    const generation = ++orderReadGeneration.current;
+    const isCurrent = () => orderReadGeneration.current === generation && !controller.signal.aborted;
     setOrdersLoading(true);
     setOrdersError('');
-    try {
-      const params = buildAdminQueryParams({ includePagination: true, includeOrderId: true });
-      const { data } = await api.get(`/orders/admin?${params.toString()}`);
-      const rawItems = Array.isArray(data) ? data : data?.items || [];
-      const uniqueOrders = dedupeOrdersById(rawItems);
-      setOrders(uniqueOrders);
-
-      // Load unread message counts
-      const orderIds = uniqueOrders.map((order) => order._id);
-      const unreadCounts = await loadUnreadCounts(orderIds);
-      setOrderUnreadCounts(unreadCounts);
-
-      setMeta({
-        total: data?.total ?? uniqueOrders.length,
-        totalPages: data?.totalPages ?? 1
-      });
-      if (data?.page && data.page !== page) {
-        setPage(data.page);
-      }
-    } catch (error) {
-      setOrdersError(error.response?.data?.message || error.message || 'Impossible de charger les commandes.');
-      setOrders([]);
-      setMeta({ total: 0, totalPages: 1 });
-    } finally {
-      setOrdersLoading(false);
+    const cached = listMemory.current.get(listQueryKey);
+    if (cached) {
+      setOrders(cached.orders);
+      setMeta(cached.meta);
+      setLoadedOrderKey(listQueryKey);
+      setOrderUnreadCounts({});
     }
-  }, [page, loadUnreadCounts, buildAdminQueryParams]);
+    try {
+      const { data } = await api.get(`/orders/admin?${listQueryKey}`, { signal: controller.signal, skipCache: true });
+      if (!isCurrent()) return;
+      const uniqueOrders = dedupeOrdersById(Array.isArray(data) ? data : data?.items || []);
+      const nextMeta = { total: data?.total ?? uniqueOrders.length, totalPages: data?.totalPages ?? 1 };
+      const requestedPage = Number(new URLSearchParams(listQueryKey).get('page') || 1);
+      const normalizedPage = Math.max(1, Math.min(nextMeta.totalPages, data?.page || requestedPage));
+      if (requestedPage !== normalizedPage) { setPage(normalizedPage); return; }
+      setOrders(uniqueOrders);
+      setMeta(nextMeta);
+      setLoadedOrderKey(listQueryKey);
+      setOrderUnreadCounts({});
+      listMemory.current.set(listQueryKey, { orders: uniqueOrders, meta: nextMeta });
+      if (listMemory.current.size > 10) listMemory.current.delete(listMemory.current.keys().next().value);
+      // Optional unread counts must not delay rendering the order list.
+      void loadUnreadCounts(uniqueOrders.map(order => order._id)).then(counts => {
+        if (isCurrent()) setOrderUnreadCounts(counts);
+      });
+    } catch (error) {
+      if (isCurrent()) setOrdersError(error.response?.data?.message || 'Impossible de charger les commandes.');
+    } finally {
+      if (isCurrent()) setOrdersLoading(false);
+    }
+  }, [listQueryKey, loadUnreadCounts]);
 
-  const loadCustomers = useCallback(
-    async (query = '') => {
-      try {
-        const { data } = await api.get(
-          query.trim() ? `/orders/admin/customers?search=${encodeURIComponent(query.trim())}` : '/orders/admin/customers'
-        );
-        setCustomerResults(Array.isArray(data) ? data : []);
-      } catch (error) {
-        console.error('Erreur chargement clients', error);
-      }
-    },
-    []
-  );
+  const loadCustomers = useCallback(async (query = '', signal) => {
+    try {
+      const { data } = await api.get('/orders/admin/customers', { params: { search: query.trim() }, signal });
+      if (!signal?.aborted) setCustomerResults(Array.isArray(data) ? data : []);
+    } catch (error) {
+      if (!signal?.aborted) setCustomerResults([]);
+    }
+  }, []);
 
-  const loadProducts = useCallback(
-    async (query = '') => {
-      try {
-        const { data } = await api.get(
-          query.trim() ? `/orders/admin/products?search=${encodeURIComponent(query.trim())}` : '/orders/admin/products'
-        );
-        setProductResults(Array.isArray(data) ? data : []);
-      } catch (error) {
-        console.error('Erreur chargement produits', error);
-      }
-    },
-    []
-  );
+  const loadProducts = useCallback(async (query = '', signal) => {
+    try {
+      const { data } = await api.get('/orders/admin/products', { params: { search: query.trim() }, signal });
+      if (!signal?.aborted) setProductResults(Array.isArray(data) ? data : []);
+    } catch (error) {
+      if (!signal?.aborted) setProductResults([]);
+    }
+  }, []);
 
-  const refreshCommandCenterData = useCallback(async () => {
-    await Promise.all([loadOrders(), loadStats(), loadCommandCenter(), loadAlerts()]);
-  }, [loadOrders, loadStats, loadCommandCenter, loadAlerts]);
+  const refreshCommandCenterData = useCallback(async ({ invalidate = false } = {}) => {
+    if (invalidate) listMemory.current.clear();
+    await Promise.all([loadOrders(), loadStats()]);
+  }, [loadOrders, loadStats]);
+  refreshRef.current = refreshCommandCenterData;
 
   const focusOrder = useCallback(
     (orderId) => {
@@ -911,65 +817,71 @@ export default function AdminOrders() {
     [searchParams, setSearchParams]
   );
 
-  const openOrderPreviewModal = useCallback(
-    async (order) => {
-      const targetOrderId = getOrderId(order?._id || order);
-      if (!targetOrderId) return;
-
-      setViewOrderOpen(true);
-      setViewOrderError('');
-      setEscrowAudit([]);
-      setEscrowAuditLoading(true);
-      api.get(`/orders/${targetOrderId}/escrow`)
-        .then(({ data }) => setEscrowAudit(Array.isArray(data?.audit) ? data.audit : []))
-        .catch(() => setEscrowAudit([]))
-        .finally(() => setEscrowAuditLoading(false));
-
-      const existing = orders.find((entry) => getOrderId(entry) === targetOrderId) || null;
-      if (existing) {
-        setViewOrderData(existing);
-        setViewOrderLoading(false);
-        return;
+  const openOrderPreviewModal = useCallback(async (order) => {
+    const targetOrderId = getOrderId(order?._id || order);
+    if (!targetOrderId) return;
+    previewRequest.current?.abort();
+    const controller = new AbortController();
+    previewRequest.current = controller;
+    const current = () => previewRequest.current === controller && !controller.signal.aborted;
+    setViewOrderOpen(true);
+    setViewOrderData(null);
+    setViewOrderError('');
+    setViewOrderLoading(true);
+    setEscrowAudit([]);
+    setEscrowAuditLoading(false);
+    try {
+      const { data } = await api.get('/orders/admin', {
+        params: { orderId: targetOrderId, page: 1, limit: 1 },
+        signal: controller.signal,
+        skipCache: true
+      });
+      if (!current()) return;
+      const found = dedupeOrdersById(Array.isArray(data) ? data : data?.items || []).find(item => item._id === targetOrderId);
+      if (!found) { setViewOrderError('Commande introuvable.'); return; }
+      setViewOrderData(found);
+      setDetailStatus(found.status || '');
+      setDetailNote(found.trackingNote || '');
+      if (String(found.paymentSource || '').toLowerCase() === 'pawapay' && Number(found.paidAmount || 0) > 0) {
+        setEscrowAuditLoading(true);
+        void api.get(`/orders/${targetOrderId}/escrow`, { signal: controller.signal, skipCache: true })
+          .then(({ data }) => { if (current()) setEscrowAudit(Array.isArray(data?.audit) ? data.audit : []); })
+          .catch(() => {})
+          .finally(() => { if (current()) setEscrowAuditLoading(false); });
       }
+    } catch (error) {
+      if (current()) setViewOrderError(error.response?.data?.message || 'Impossible de charger cette commande.');
+    } finally {
+      if (current()) setViewOrderLoading(false);
+    }
+  }, []);
 
-      setViewOrderData(null);
-      setViewOrderLoading(true);
-      try {
-        const params = new URLSearchParams();
-        params.set('orderId', targetOrderId);
-        params.set('page', '1');
-        params.set('limit', '1');
-        const { data } = await api.get(`/orders/admin?${params.toString()}`);
-        const found = dedupeOrdersById(Array.isArray(data) ? data : data?.items || [])[0] || null;
-        if (!found) {
-          setViewOrderError('Commande introuvable.');
-          return;
-        }
-        setViewOrderData(found);
-      } catch (error) {
-        setViewOrderError(error.response?.data?.message || 'Impossible de charger cette commande.');
-      } finally {
-        setViewOrderLoading(false);
-      }
-    },
-    [orders]
-  );
+  const closeOrderPreview = useCallback(() => {
+    previewRequest.current?.abort();
+    setViewOrderOpen(false);
+    setViewOrderData(null);
+    setEscrowAudit([]);
+  }, []);
 
   const openTimelineDrawer = useCallback(async (order) => {
     const targetOrderId = getOrderId(order?._id || order);
     if (!targetOrderId) return;
+    timelineRequest.current?.abort();
+    const controller = new AbortController();
+    timelineRequest.current = controller;
+    const current = () => timelineRequest.current === controller && !controller.signal.aborted;
     setTimelineOpen(true);
     setTimelineOrder(order && typeof order === 'object' ? order : null);
     setTimelineError('');
+    setTimelineData(null);
     setTimelineLoading(true);
     try {
-      const { data } = await api.get(`/orders/admin/${targetOrderId}/timeline`);
-      setTimelineData(data || null);
+      const { data } = await api.get(`/orders/admin/${targetOrderId}/timeline`, { signal: controller.signal, skipCache: true });
+      if (current()) setTimelineData(data || null);
     } catch (error) {
-      setTimelineData(null);
-      setTimelineError(error.response?.data?.message || 'Impossible de charger la timeline.');
+      if (current()) setTimelineError(error.response?.data?.message || 'Impossible de charger la timeline.');
     } finally {
-      setTimelineLoading(false);
+      if (current()) setTimelineLoading(false);
     }
   }, []);
 
@@ -1006,7 +918,7 @@ export default function AdminOrders() {
         });
         showToast('Action admin appliquée.', { variant: 'success' });
         setActionModalOpen(false);
-        await refreshCommandCenterData();
+        await refreshRef.current?.({ invalidate: true });
         if (timelineOpen) {
           await openTimelineDrawer(actionOrder);
         }
@@ -1033,124 +945,77 @@ export default function AdminOrders() {
   );
 
   useEffect(() => {
-    loadStats();
+    void loadStats();
+    return () => statsRequest.current?.abort();
   }, [loadStats]);
 
   useEffect(() => {
-    loadCommandCenter();
-  }, [loadCommandCenter]);
-
-  useEffect(() => {
-    loadAlerts();
-  }, [loadAlerts]);
-
-  useEffect(() => {
-    loadCustomers();
-    loadProducts();
-    loadDeliveryGuys();
-  }, [loadCustomers, loadProducts, loadDeliveryGuys]);
-
-  useEffect(() => {
-    loadOrders();
+    void loadOrders();
+    return () => orderRequest.current?.abort();
   }, [loadOrders]);
 
   useEffect(() => {
-    if (ordersLoading || !orderIdFromUrl) return;
-    const found = orders.some((o) => getOrderId(o) === orderIdFromUrl);
-    if (!found) return;
+    if (!createOpen) return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(() => loadCustomers(customerQuery, controller.signal), 250);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [createOpen, customerQuery, loadCustomers]);
+
+  useEffect(() => {
+    if (!createOpen) return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(() => loadProducts(productQuery, controller.signal), 250);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [createOpen, productQuery, loadProducts]);
+
+  useEffect(() => {
+    if (!assignOpen) return undefined;
+    const controller = new AbortController();
+    void loadDeliveryGuys(controller.signal);
+    return () => controller.abort();
+  }, [assignOpen, loadDeliveryGuys]);
+
+  useEffect(() => () => { previewRequest.current?.abort(); timelineRequest.current?.abort(); }, []);
+
+  useEffect(() => {
+    if (ordersLoading || !orderIdFromUrl || !listReady) return;
     const el = document.getElementById(`order-${orderIdFromUrl}`);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      setSearchParams((prev) => {
-        const next = new URLSearchParams(prev);
-        next.delete('orderId');
-        return next;
-      }, { replace: true });
-    }
-  }, [ordersLoading, orderIdFromUrl, orders, setSearchParams]);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [ordersLoading, orderIdFromUrl, listReady]);
 
   useEffect(() => {
     const handler = setTimeout(() => {
+      setPage(1);
       setSearchValue(searchDraft.trim());
     }, 400);
     return () => clearTimeout(handler);
   }, [searchDraft]);
 
-  useEffect(() => {
-    setPage(1);
-  }, [
-    statusFilter,
-    searchValue,
-    cityFilter,
-    shopFilter,
-    dateFromFilter,
-    dateToFilter,
-    deliveryModeFilter,
-    paymentTypeFilter,
-    priorityFilter,
-    delayedOnly
-  ]);
-
   const handleUpdateOrder = async (orderId, payload) => {
     const targetOrderId = getOrderId(orderId);
-    const currentOrder = orders.find((order) => getOrderId(order) === targetOrderId);
+    if (!targetOrderId || mutationBusy.current.has(targetOrderId)) return null;
+    mutationBusy.current.add(targetOrderId);
+    setEditingOrder(true);
     try {
       const { data } = await api.patch(`/orders/admin/${targetOrderId}`, payload);
-      const updatedOrder = normalizeOrderForUi(data);
-      if (!updatedOrder) return null;
-      const previousStatus = currentOrder?.status;
-      const nextStatus = updatedOrder?.status || previousStatus;
-      const removeFromView = statusFilter !== 'all' && nextStatus && statusFilter !== nextStatus;
-
-      setOrders((prev) => {
-        if (!Array.isArray(prev)) return prev;
-        if (removeFromView) {
-          return prev.filter((order) => getOrderId(order) !== targetOrderId);
-        }
-        const merged = prev.map((order) =>
-          getOrderId(order) === targetOrderId ? { ...order, ...updatedOrder } : order
-        );
-        return dedupeOrdersById(merged);
-      });
-
-      if (removeFromView) {
-        const nextTotal = Math.max(0, (meta.total || 0) - 1);
-        const nextTotalPages = Math.max(1, Math.ceil(nextTotal / ORDERS_PER_PAGE));
-        setMeta((prev) => ({
-          ...prev,
-          total: nextTotal,
-          totalPages: nextTotalPages
-        }));
-        if (page > nextTotalPages) {
-          setPage(nextTotalPages);
-        }
+      const updated = normalizeOrderForUi(data);
+      if (!updated) return null;
+      setViewOrderData(previous => previous?._id === targetOrderId ? { ...previous, ...updated } : previous);
+      if (viewOrderData?._id === targetOrderId) {
+        if (payload.status) setDetailStatus(updated.status);
+        if (Object.hasOwn(payload, 'trackingNote')) setDetailNote(updated.trackingNote || '');
       }
-
-      if (previousStatus && nextStatus && previousStatus !== nextStatus) {
-        setStats((prev) => {
-          if (!prev?.statusCounts) return prev;
-          return {
-            ...prev,
-            statusCounts: {
-              ...prev.statusCounts,
-              [previousStatus]: Math.max(0, (prev.statusCounts[previousStatus] || 0) - 1),
-              [nextStatus]: (prev.statusCounts[nextStatus] || 0) + 1
-            }
-          };
-        });
-        setStatusUpdateInfo({
-          orderId: targetOrderId,
-          status: nextStatus
-        });
-      }
-      if (payload?.status || payload?.deliveryGuyId) {
-        void loadCommandCenter();
-        void loadAlerts();
-      }
-      return updatedOrder;
+      showToast('Commande mise à jour.', { variant: 'success' });
+      // Server determines membership and counts (including overlapping legacy
+      // states). Never remove a row by comparing a queue key to a raw status.
+      await refreshRef.current?.({ invalidate: true });
+      return updated;
     } catch (error) {
       appAlert(error.response?.data?.message || 'Impossible de mettre à jour la commande.');
       return null;
+    } finally {
+      mutationBusy.current.delete(targetOrderId);
+      setEditingOrder(false);
     }
   };
 
@@ -1169,6 +1034,7 @@ export default function AdminOrders() {
       showToast(data?.message || 'Fonds libérés au vendeur.', { variant: 'success' });
       const auditResponse = await api.get(`/orders/${viewOrderData._id}/escrow`);
       setEscrowAudit(Array.isArray(auditResponse.data?.audit) ? auditResponse.data.audit : []);
+      await refreshRef.current?.({ invalidate: true });
     } catch (error) {
       showToast(error.response?.data?.message || 'Impossible de libérer les fonds.', { variant: 'error' });
     } finally {
@@ -1182,24 +1048,9 @@ export default function AdminOrders() {
     setDeleteLoading(true);
     try {
       await api.delete(`/orders/admin/${targetOrderId}`);
-      setOrders((prev) => prev.filter((o) => getOrderId(o) !== targetOrderId));
-      setMeta((prev) => ({
-        ...prev,
-        total: Math.max(0, (prev.total || 0) - 1),
-        totalPages: Math.max(1, Math.ceil(Math.max(0, (prev.total || 0) - 1) / ORDERS_PER_PAGE))
-      }));
-      const deletedOrder = orders.find((o) => getOrderId(o) === targetOrderId);
-      if (deletedOrder?.status && stats?.statusCounts) {
-        setStats((prev) => ({
-          ...prev,
-          statusCounts: {
-            ...prev?.statusCounts,
-            [deletedOrder.status]: Math.max(0, (prev?.statusCounts?.[deletedOrder.status] || 0) - 1)
-          }
-        }));
-      }
       setDeleteOrder(null);
-      await Promise.all([loadStats(), loadCommandCenter(), loadAlerts()]);
+      closeOrderPreview();
+      await refreshRef.current?.({ invalidate: true });
     } catch (error) {
       appAlert(error.response?.data?.message || 'Impossible de supprimer la commande.');
     } finally {
@@ -1233,7 +1084,7 @@ export default function AdminOrders() {
         trackingNote: ''
       });
       setCreateOpen(false);
-      await refreshCommandCenterData();
+      await refreshRef.current?.({ invalidate: true });
     } catch (error) {
       setCreateError(error.response?.data?.message || "Impossible de créer la commande.");
     } finally {
@@ -1286,206 +1137,6 @@ export default function AdminOrders() {
     }
   }, [viewOrderOpen]);
 
-  useEffect(() => {
-    if (!deleteOrder) return;
-  }, [deleteOrder]);
-
-  const renderStatusTabs = () => (
-    <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-hide" style={{ WebkitOverflowScrolling: 'touch' }}>
-      {STATUS_CATEGORIES.map((cat) => {
-        const isActive = statusFilter === cat.key || (cat.key === 'all' ? statusFilter === 'all' : false);
-        // A category is active if statusFilter is 'all' (and cat is 'all') OR statusFilter is a specific status in this category
-        const statusInCategory = cat.statuses.includes(statusFilter);
-        const isHighlighted = isActive || (cat.key !== 'all' && statusInCategory);
-        const count = getCategoryCount(cat, stats);
-        const Icon = cat.icon;
-        return (
-          <button
-            key={cat.key}
-            type="button"
-            onClick={() => {
-              if (cat.key === 'all') {
-                setStatusFilter('all');
-              } else if (isHighlighted && statusFilter !== cat.key && statusInCategory) {
-                // If clicking the active category with a sub-status selected, cycle to category-level
-                setStatusFilter(cat.key);
-              } else {
-                setStatusFilter(cat.key);
-              }
-            }}
-            className={`group relative flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 min-h-[44px] flex-shrink-0 border ${
-              isHighlighted
-                ? cat.color + ' shadow-md scale-[1.02] border-transparent'
-                : cat.lightColor + ' hover:shadow-sm'
-            }`}
-          >
-            <Icon className="w-4 h-4" />
-            <span className="hidden sm:inline">{cat.label}</span>
-            {count > 0 && (
-              <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-                isHighlighted ? 'bg-white/20 text-white' : 'bg-neutral-200 text-neutral-700'
-              }`}>
-                {count.toLocaleString('fr-FR')}
-              </span>
-            )}
-          </button>
-        );
-      })}
-    </div>
-  );
-
-  const renderSubStatusFilter = () => {
-    // Show sub-status dropdown when a category (not 'all' and not a specific status key) is selected
-    const activeCategory = STATUS_CATEGORIES.find(c => c.key === statusFilter);
-    if (!activeCategory || activeCategory.key === 'all' || activeCategory.statuses.length === 0) return null;
-    
-    return (
-      <div className="flex flex-wrap gap-2 mt-3 pt-3 border-t border-gray-100">
-        <button
-          type="button"
-          onClick={() => setStatusFilter(activeCategory.key)}
-          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold border transition-all ${
-            !activeCategory.statuses.includes(statusFilter)
-              ? activeCategory.color + ' border-transparent'
-              : activeCategory.lightColor
-          }`}
-        >
-          Tout {activeCategory.label.toLowerCase()}
-        </button>
-        {activeCategory.statuses.map((s) => {
-          const count = stats?.statusCounts?.[s] || 0;
-          const isActive = statusFilter === s;
-          return (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setStatusFilter(s)}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold border transition-all ${
-                isActive
-                  ? activeCategory.color + ' border-transparent'
-                  : activeCategory.lightColor
-              }`}
-            >
-              {STATUS_LABELS[s] || s}
-              {count > 0 && (
-                <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                  isActive ? 'bg-white/20' : 'bg-white/60'
-                }`}>
-                  {count}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-    );
-  };
-
-  const renderOrderPipeline = () => {
-    const pipelinePhases = [...ORDER_PIPELINE];
-    // Add a "problems" tracker at the end
-    const problemsCount = (stats?.statusCounts?.cancelled || 0) + (stats?.statusCounts?.overdue_installment || 0) + (stats?.statusCounts?.dispute_opened || 0);
-    
-    return (
-      <div className="overflow-x-auto pb-2 -mx-1 px-1 scrollbar-hide">
-        <div className="flex items-center gap-1 min-w-max">
-          {pipelinePhases.map((phase, idx) => {
-            const count = getPipelineCount(phase, stats);
-            const isLast = idx === pipelinePhases.length - 1;
-            return (
-              <React.Fragment key={phase.key}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const cat = STATUS_CATEGORIES.find(c => 
-                      c.statuses.some(s => phase.statuses.includes(s))
-                    );
-                    if (cat) setStatusFilter(cat.key);
-                  }}
-                  className="flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 transition-all text-xs font-medium min-h-[40px] flex-shrink-0 group"
-                >
-                  <phase.icon className="w-3.5 h-3.5 text-gray-400 group-hover:text-gray-600" />
-                  <div className="text-left">
-                    <div className="text-[10px] uppercase tracking-wide text-gray-400">{phase.label}</div>
-                    <div className="text-sm font-bold text-gray-900">{statsLoading ? '…' : count.toLocaleString('fr-FR')}</div>
-                  </div>
-                </button>
-                {!isLast && (
-                  <ChevronRightIcon className="w-4 h-4 text-gray-300 flex-shrink-0" />
-                )}
-              </React.Fragment>
-            );
-          })}
-          {/* Problems indicator */}
-          {problemsCount > 0 && (
-            <>
-              <ChevronRightIcon className="w-4 h-4 text-gray-300 flex-shrink-0" />
-              <button
-                type="button"
-                onClick={() => setStatusFilter('problems')}
-                className="flex items-center gap-2 px-3 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 transition-all text-xs font-medium min-h-[40px] flex-shrink-0"
-              >
-                <NoSymbolIcon className="w-3.5 h-3.5 text-red-500" />
-                <div className="text-left">
-                  <div className="text-[10px] uppercase tracking-wide text-red-500">Problèmes</div>
-                  <div className="text-sm font-bold text-red-700">{problemsCount.toLocaleString('fr-FR')}</div>
-                </div>
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-    );
-  };
-
-  const renderMobileStatusPicker = () => (
-    <div className="space-y-2 md:hidden">
-      <div className="flex items-center justify-between">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
-          Statut des commandes
-        </p>
-        <span className="text-xs font-semibold text-gray-500">
-          {statusFilter === 'all'
-            ? 'Toutes'
-            : STATUS_LABELS[statusFilter] || statusFilter}
-        </span>
-      </div>
-      <select
-        value={statusFilter}
-        onChange={(event) => setStatusFilter(event.target.value)}
-        className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm font-medium text-gray-700 focus:ring-2 focus:ring-neutral-500 focus:border-transparent min-h-[44px]"
-      >
-        {STATUS_TABS.map((tab) => {
-          const count = tab.key === 'all' ? (stats?.total || 0) : (stats?.statusCounts?.[tab.key] || 0);
-          return (
-            <option key={`mobile-status-${tab.key}`} value={tab.key}>
-              {tab.label} ({count})
-            </option>
-          );
-        })}
-      </select>
-      <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
-        {MOBILE_QUICK_STATUS_KEYS.map((key) => {
-          const isActive = statusFilter === key;
-          return (
-            <button
-              key={`mobile-quick-${key}`}
-              type="button"
-              onClick={() => setStatusFilter(key)}
-              className={`inline-flex min-h-[36px] items-center rounded-full px-3 py-1 text-xs font-semibold whitespace-nowrap ${
-                isActive
-                  ? 'bg-neutral-900 text-white'
-                  : 'bg-white border border-gray-200 text-gray-700'
-              }`}
-            >
-              {key === 'all' ? 'Toutes' : STATUS_LABELS[key] || key}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-
   const previewOrderItems = viewOrderData ? getOrderItems(viewOrderData) : [];
   const previewComputedTotal = previewOrderItems.reduce((sum, item) => {
     const price = Number(item.snapshot?.price || item.product?.price || 0);
@@ -1512,118 +1163,98 @@ export default function AdminOrders() {
   ];
 
   return (
-    <div className="min-h-screen bg-neutral-50">
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 md:px-8 py-6 space-y-5">
-        {/* ── Header ── */}
-        <section className="ui-card ui-card-interactive ui-card-fade-in p-5 sm:p-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-                <ClipboardDocumentListIcon className="w-6 h-6 text-neutral-700" />
-                Gestion des commandes
-              </h1>
-              <p className="mt-1 text-sm text-gray-500">
-                Suivi global, affectation des livreurs et mise à jour des statuts.
-              </p>
+    <div data-admin-orders-workspace className="min-h-screen bg-[#f7f6f4] text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+      <div className="mx-auto max-w-7xl min-w-0 space-y-3 px-3 py-4 sm:space-y-4 sm:px-6 sm:py-6">
+        <header className="space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-[26px] font-bold leading-tight tracking-tight sm:text-[30px]">Commandes</h1>
+              <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">Traitez d’abord les commandes qui nécessitent une action.</p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={openCreateModal}
-                className="inline-flex items-center gap-2 rounded-xl bg-neutral-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-neutral-800 active:scale-95 transition-all"
-              >
-                <PlusIcon className="h-4 w-4" />
-                Créer une commande
-              </button>
-              <button
-                type="button"
-                onClick={exportToExcel}
-                className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 active:scale-95 transition-all"
-              >
-                <TableCellsIcon className="h-4 w-4" />
-                Export Excel
-              </button>
-              <Link
-                to="/admin"
-                className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 active:scale-95 transition-all"
-              >
-                <ArrowLeftIcon className="w-4 h-4" />
-                Retour admin
-              </Link>
-            </div>
-          </div>
-        </section>
-
-        {/* ── Order Pipeline ── */}
-        <section className="ui-card ui-card-interactive ui-card-fade-in p-4 sm:p-5">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">Pipeline des commandes</h2>
-            <button
-              type="button"
-              onClick={refreshCommandCenterData}
-              disabled={ordersLoading || statsLoading || commandCenterLoading || alertsLoading}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-500 hover:text-gray-700 disabled:opacity-50"
-            >
-              <ArrowPathIcon className={`h-3.5 w-3.5 ${(ordersLoading || commandCenterLoading || alertsLoading) ? 'animate-spin' : ''}`} />
-              Actualiser
+            <button type="button" onClick={() => refreshCommandCenterData()} disabled={ordersLoading || statsLoading}
+              aria-label="Actualiser les commandes"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-neutral-200 bg-white text-neutral-700 disabled:opacity-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200">
+              <ArrowPathIcon className={`h-5 w-5 ${listTransitioning || statsLoading ? 'animate-spin' : ''}`} />
             </button>
           </div>
-          {renderOrderPipeline()}
-        </section>
+          <div className="flex flex-wrap gap-2">
+            {isAdminUser && <button type="button" onClick={openCreateModal}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#e75b00] px-3 text-sm font-semibold text-white">
+              <PlusIcon className="h-4 w-4" /> Créer une commande
+            </button>}
+            <button type="button" onClick={exportToExcel}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-neutral-200 bg-white px-3 text-sm font-semibold dark:border-neutral-800 dark:bg-neutral-900">
+              <TableCellsIcon className="h-4 w-4" /> Export Excel
+            </button>
+            <Link to="/admin" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-neutral-200 bg-white px-3 text-sm font-semibold dark:border-neutral-800 dark:bg-neutral-900">
+              <ArrowLeftIcon className="h-4 w-4" /> Admin
+            </Link>
+          </div>
+        </header>
 
-        {/* ── Category + Sub-status FunnelIcon ── */}
-        <section className="ui-card ui-card-interactive ui-card-fade-in p-4 sm:p-5 space-y-0">
-          {renderStatusTabs()}
-          {renderSubStatusFilter()}
+        <section aria-label="Indicateurs de commandes" className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          {KPI_ITEMS.map(item => <button key={item.value} type="button" onClick={() => setStatusFilter(item.value)}
+            aria-pressed={statusFilter === item.value}
+            className="min-w-0 rounded-xl border border-neutral-200 bg-white p-3 text-left focus:ring-2 focus:ring-orange-500 dark:border-neutral-800 dark:bg-neutral-900">
+            <span className="block text-xs font-semibold text-neutral-600 dark:text-neutral-300">{item.label}</span>
+            <span className={`mt-1 block text-2xl font-bold tabular-nums ${item.tone}`}>{formatCount(visibleStats?.queueCounts?.[item.value])}</span>
+            <span className="mt-1 block text-[11px] leading-snug text-neutral-500 dark:text-neutral-400">{item.description}</span>
+          </button>)}
         </section>
+        {statsError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{statsError}</p>}
+        {(visibleStats?.queueCounts?.incidents ?? 0) > 0 && (
+          <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-orange-200 bg-[#fff4e8] p-3 dark:border-orange-800 dark:bg-orange-950/40">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold text-orange-900 dark:text-orange-200">{formatCount(visibleStats.queueCounts.incidents)} commande(s) nécessitent une attention</p>
+              <p className="mt-1 text-xs text-orange-800 dark:text-orange-300">Retards signalés, tranches en retard ou litiges à examiner.</p>
+            </div>
+            <button type="button" onClick={() => setStatusFilter('incidents')} className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-bold text-orange-800 dark:text-orange-200">Voir <ChevronRightIcon className="h-4 w-4" /></button>
+          </section>
+        )}
+        {orderIdFromUrl && (
+          <section className="flex items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
+            <span className="text-sm">Commande ciblée #{orderIdFromUrl.slice(-6)}</span>
+            <button type="button" className="touch-target min-h-11 text-sm font-semibold text-orange-700 dark:text-orange-300" onClick={() => setSearchParams(prev => { const next = new URLSearchParams(prev); next.delete('orderId'); return next; }, { replace: true })}>Retour à la liste</button>
+          </section>
+        )}
 
-        {/* ── MagnifyingGlassIcon + Filters ── */}
-        <section className="ui-card ui-card-interactive ui-card-fade-in p-4 sm:p-5 space-y-4">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-            <div className="relative w-full lg:max-w-xl">
-              <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-              <input
-                type="text"
-                placeholder="Rechercher par produit, client, adresse..."
-                value={searchDraft}
-                onChange={(e) => setSearchDraft(e.target.value)}
-                className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 bg-white text-sm font-medium text-gray-700 placeholder-gray-400 focus:ring-2 focus:ring-neutral-500 focus:border-neutral-500 transition-all duration-200"
-                title="Rechercher par nom de produit, nom du client, email, téléphone, adresse de livraison ou note de suivi"
-              />
+        <section className="min-w-0 rounded-xl border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
+          <nav aria-label="Files de commandes" className="grid grid-cols-4 border-b border-neutral-200 px-2 dark:border-neutral-800 sm:max-w-lg sm:px-3">
+            {QUEUE_TABS.map(tab => {
+              const active = statusFilter === tab.value || tab.groups.includes(statusFilter);
+              return <button key={tab.value} type="button" aria-pressed={active} onClick={() => setStatusFilter(tab.value)}
+                className={`min-h-[44px] whitespace-nowrap border-b-2 px-1 text-xs font-semibold sm:text-sm ${active ? 'border-[#e75b00] text-orange-700 dark:text-orange-300' : 'border-transparent text-neutral-600 dark:text-neutral-400'}`}>
+                {tab.label}
+              </button>;
+            })}
+          </nav>
+          <div className="space-y-2 p-3">
+          <div className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <MagnifyingGlassIcon className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+              <input type="search" aria-label="Rechercher une commande" placeholder="Référence, client, boutique…"
+                value={searchDraft} maxLength={200} onChange={event => { setSearchDraft(event.target.value); }}
+                className="touch-target min-h-11 w-full rounded-lg border border-neutral-200 bg-white pl-9 pr-2 text-sm dark:border-neutral-700 dark:bg-neutral-950" />
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setAdvancedFilterOpen((prev) => !prev)}
-                className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition-all active:scale-95 ${
-                  advancedFilterOpen
-                    ? 'border-neutral-500 bg-neutral-100 text-neutral-800'
-                    : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
-                }`}
-              >
-                <FunnelIcon className="w-4 h-4" />
-                Filtres avancés
-                {(cityFilter || shopFilter || dateFromFilter || dateToFilter || delayedOnly || deliveryModeFilter || paymentTypeFilter || priorityFilter) && (
-                  <span className="w-2 h-2 rounded-full bg-neutral-600" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={refreshCommandCenterData}
-                disabled={ordersLoading || commandCenterLoading || alertsLoading}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gray-100 border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-200 active:scale-95 shadow-sm disabled:opacity-60 transition-all"
-              >
-                <ArrowPathIcon className={`w-4 h-4 ${(ordersLoading || commandCenterLoading || alertsLoading) ? 'animate-spin' : ''}`} />
-                <span className="hidden sm:inline">Actualiser</span>
-              </button>
-            </div>
+            <button type="button" aria-expanded={advancedFilterOpen} onClick={() => setAdvancedFilterOpen(prev => !prev)}
+              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-neutral-200 px-2.5 text-sm font-semibold dark:border-neutral-700">
+              <FunnelIcon className="h-4 w-4" /> Filtres
+              {(cityFilter || shopFilter || dateFromFilter || dateToFilter || delayedOnly || deliveryModeFilter || paymentTypeFilter || priorityFilter || !ADMIN_ORDER_GROUPS.has(statusFilter) && statusFilter !== 'all') && <span className="h-2 w-2 rounded-full bg-orange-600" />}
+            </button>
           </div>
           {advancedFilterOpen && (
-            <div className="grid grid-cols-1 gap-3 rounded-2xl border border-gray-100 bg-gray-50/80 p-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid min-w-0 grid-cols-1 gap-2 rounded-xl border border-neutral-200 bg-neutral-50 p-3 sm:grid-cols-2 xl:grid-cols-4 dark:border-neutral-800 dark:bg-neutral-950">
+              <select aria-label="Statut exact" value={ADMIN_ORDER_GROUPS.has(statusFilter) ? '' : statusFilter === 'all' ? '' : statusFilter}
+                onChange={e => setStatusFilter(e.target.value || 'all')}
+                className="touch-target min-h-11 min-w-0 rounded-xl border border-gray-200 bg-white px-3 text-sm dark:border-neutral-700 dark:bg-neutral-900">
+                <option value="">Tous les statuts exacts</option>
+                {Object.entries(STATUS_LABELS).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
               <select
                 value={cityFilter}
-                onChange={(e) => setCityFilter(e.target.value)}
-                className="rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm focus:ring-2 focus:ring-neutral-500 focus:border-transparent"
+                aria-label="Ville"
+                onChange={(e) => { setPage(1); setCityFilter(e.target.value); }}
+                className="touch-target min-h-11 min-w-0 rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm dark:border-neutral-700 dark:bg-neutral-900"
               >
                 <option value="">Toutes les villes</option>
                 {filterCityOptions.map((city) => (
@@ -1633,14 +1264,15 @@ export default function AdminOrders() {
               <input
                 type="text"
                 value={shopFilter}
-                onChange={(e) => setShopFilter(e.target.value)}
+                onChange={(e) => { setPage(1); setShopFilter(e.target.value); }}
                 placeholder="Boutique (nom ou ID)"
-                className="rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm focus:ring-2 focus:ring-neutral-500 focus:border-transparent"
+                className="touch-target min-h-11 min-w-0 rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm dark:border-neutral-700 dark:bg-neutral-900"
               />
               <select
                 value={deliveryModeFilter}
-                onChange={(e) => setDeliveryModeFilter(e.target.value)}
-                className="rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm focus:ring-2 focus:ring-neutral-500 focus:border-transparent"
+                aria-label="Mode de livraison"
+                onChange={(e) => { setPage(1); setDeliveryModeFilter(e.target.value); }}
+                className="touch-target min-h-11 min-w-0 rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm dark:border-neutral-700 dark:bg-neutral-900"
               >
                 <option value="">Mode livraison (tous)</option>
                 <option value="DELIVERY">Livraison</option>
@@ -1648,8 +1280,9 @@ export default function AdminOrders() {
               </select>
               <select
                 value={paymentTypeFilter}
-                onChange={(e) => setPaymentTypeFilter(e.target.value)}
-                className="rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm focus:ring-2 focus:ring-neutral-500 focus:border-transparent"
+                aria-label="Type de paiement"
+                onChange={(e) => { setPage(1); setPaymentTypeFilter(e.target.value); }}
+                className="touch-target min-h-11 min-w-0 rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm dark:border-neutral-700 dark:bg-neutral-900"
               >
                 <option value="">Paiement (tous)</option>
                 <option value="full">Comptant</option>
@@ -1657,8 +1290,9 @@ export default function AdminOrders() {
               </select>
               <select
                 value={priorityFilter}
-                onChange={(e) => setPriorityFilter(e.target.value)}
-                className="rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm focus:ring-2 focus:ring-neutral-500 focus:border-transparent"
+                aria-label="Priorité"
+                onChange={(e) => { setPage(1); setPriorityFilter(e.target.value); }}
+                className="touch-target min-h-11 min-w-0 rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm dark:border-neutral-700 dark:bg-neutral-900"
               >
                 <option value="">Priorité (toutes)</option>
                 <option value="LOW">Basse</option>
@@ -1669,20 +1303,22 @@ export default function AdminOrders() {
               <input
                 type="date"
                 value={dateFromFilter}
-                onChange={(e) => setDateFromFilter(e.target.value)}
-                className="rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm focus:ring-2 focus:ring-neutral-500 focus:border-transparent"
+                aria-label="Date de début"
+                onChange={(e) => { setPage(1); setDateFromFilter(e.target.value); }}
+                className="touch-target min-h-11 min-w-0 rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm dark:border-neutral-700 dark:bg-neutral-900"
               />
               <input
                 type="date"
                 value={dateToFilter}
-                onChange={(e) => setDateToFilter(e.target.value)}
-                className="rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm focus:ring-2 focus:ring-neutral-500 focus:border-transparent"
+                aria-label="Date de fin"
+                onChange={(e) => { setPage(1); setDateToFilter(e.target.value); }}
+                className="touch-target min-h-11 min-w-0 rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm dark:border-neutral-700 dark:bg-neutral-900"
               />
-              <label className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 cursor-pointer">
+              <label className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-neutral-700 cursor-pointer dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200">
                 <input
                   type="checkbox"
                   checked={delayedOnly}
-                  onChange={(e) => setDelayedOnly(e.target.checked)}
+                  onChange={(e) => { setPage(1); setDelayedOnly(e.target.checked); }}
                   className="rounded"
                 />
                 Retards seulement
@@ -1690,6 +1326,8 @@ export default function AdminOrders() {
               <button
                 type="button"
                 onClick={() => {
+                  setPage(1);
+                  setStatusFilter('all');
                   setCityFilter('');
                   setShopFilter('');
                   setDateFromFilter('');
@@ -1699,38 +1337,25 @@ export default function AdminOrders() {
                   setPriorityFilter('');
                   setDelayedOnly(false);
                 }}
-                className="rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-100 active:scale-95 transition-all"
+                className="rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm font-semibold text-neutral-700 min-h-11 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
               >
                 Réinitialiser les filtres
               </button>
             </div>
           )}
-          {/* Quick filter chips */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPaymentTypeFilter((prev) => (prev === 'installment' ? '' : 'installment'))}
-              className={`inline-flex min-h-[36px] items-center rounded-full px-3 py-1.5 text-xs font-semibold transition border ${
-                paymentTypeFilter === 'installment'
-                  ? 'border-neutral-700 bg-neutral-700 text-white'
-                  : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
-              }`}
-            >
-              <ShoppingCartIcon className="w-3 h-3 mr-1" />
-              Paiement par tranche
-            </button>
-            <button
-              type="button"
-              onClick={() => setDeliveryModeFilter((prev) => (prev === 'PICKUP' ? '' : 'PICKUP'))}
-              className={`inline-flex min-h-[36px] items-center rounded-full px-3 py-1.5 text-xs font-semibold transition border ${
-                deliveryModeFilter === 'PICKUP'
-                  ? 'border-neutral-700 bg-neutral-700 text-white'
-                  : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
-              }`}
-            >
-              <BuildingStorefrontIcon className="w-3 h-3 mr-1" />
-              Récupérer en boutique
-            </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" onClick={() => setStatusFilter('all')} aria-pressed={statusFilter === 'all'}
+              className={`touch-target min-h-11 rounded-lg border px-2.5 text-xs font-semibold ${statusFilter === 'all' ? 'border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900' : 'border-neutral-200 dark:border-neutral-700'}`}>Toutes</button>
+            <button type="button" onClick={() => setStatusFilter('to_process')}
+              aria-pressed={statusFilter === 'to_process'}
+              className={`touch-target min-h-11 rounded-lg border px-2.5 text-xs font-semibold ${statusFilter === 'to_process' ? 'border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900' : 'border-neutral-200 dark:border-neutral-700'}`}>À traiter {formatCount(visibleStats?.queueCounts?.to_process)}</button>
+            {[['DELIVERY', 'Livraison'], ['PICKUP', 'Retrait']].map(([value, label]) => <button key={value} type="button" aria-pressed={deliveryModeFilter === value}
+              onClick={() => { setPage(1); setDeliveryModeFilter(prev => prev === value ? '' : value); }}
+              className={`touch-target min-h-11 rounded-lg border px-2.5 text-xs font-semibold ${deliveryModeFilter === value ? 'border-orange-600 bg-orange-50 text-orange-800 dark:bg-orange-950 dark:text-orange-200' : 'border-neutral-200 dark:border-neutral-700'}`}>{label}</button>)}
+            <button type="button" aria-pressed={paymentTypeFilter === 'installment'} onClick={() => { setPage(1); setPaymentTypeFilter(prev => prev === 'installment' ? '' : 'installment'); }}
+              className={`touch-target min-h-11 rounded-lg border px-2.5 text-xs font-semibold ${paymentTypeFilter === 'installment' ? 'border-orange-600 bg-orange-50 text-orange-800 dark:bg-orange-950 dark:text-orange-200' : 'border-neutral-200 dark:border-neutral-700'}`}>Tranches</button>
+            {['new','prepare','delivery'].includes(statusFilter) && <span className="flex items-center gap-1 rounded-lg bg-orange-50 px-2 py-2 text-xs font-semibold text-orange-800 dark:bg-orange-950 dark:text-orange-200">{KPI_ITEMS.find(item=>item.value===statusFilter)?.label}</span>}
+          </div>
           </div>
         </section>
 
@@ -1753,7 +1378,7 @@ export default function AdminOrders() {
                 className="h-9 w-9 rounded-full border border-gray-200 flex items-center justify-center text-gray-500 hover:text-gray-700 hover:border-gray-300"
                 aria-label="Fermer"
               >
-                XMarkIcon
+                <XMarkIcon className="h-5 w-5" />
               </button>
             </div>
 
@@ -1773,7 +1398,6 @@ export default function AdminOrders() {
                       value={customerQuery}
                       onChange={(e) => {
                         setCustomerQuery(e.target.value);
-                        loadCustomers(e.target.value);
                       }}
                     />
                   </div>
@@ -1809,7 +1433,6 @@ export default function AdminOrders() {
                       value={productQuery}
                       onChange={(e) => {
                         setProductQuery(e.target.value);
-                        loadProducts(e.target.value);
                       }}
                     />
                   </div>
@@ -1971,7 +1594,7 @@ export default function AdminOrders() {
                 className="h-9 w-9 rounded-full border border-gray-200 flex items-center justify-center text-gray-500 hover:text-gray-700 hover:border-gray-300"
                 aria-label="Fermer"
               >
-                XMarkIcon
+                <XMarkIcon className="h-5 w-5" />
               </button>
             </div>
 
@@ -2058,35 +1681,11 @@ export default function AdminOrders() {
         </BaseModal>
       )}
 
-      {statusUpdateInfo && (
-        <BaseModal
-          isOpen={Boolean(statusUpdateInfo)}
-          onClose={() => setStatusUpdateInfo(null)}
-          size="sm"
-          panelClassName="ui-card ui-card-lg p-6 text-center shadow-sm sm:max-w-sm"
-          ariaLabel="Statut de commande mis à jour"
-        >
-            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-green-100 text-green-600">
-              <CheckCircleIcon className="h-6 w-6" />
-            </div>
-            <h3 className="text-lg font-semibold text-gray-900">Statut mis à jour</h3>
-            <p className="mt-1 text-sm text-gray-600">
-              Commande #{statusUpdateInfo.orderId.slice(-6)} — {STATUS_LABELS[statusUpdateInfo.status]}
-            </p>
-            <button
-              type="button"
-              onClick={() => setStatusUpdateInfo(null)}
-              className="mt-4 inline-flex items-center justify-center rounded-full border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:border-gray-300"
-            >
-              OK
-            </button>
-        </BaseModal>
-      )}
-
       {viewOrderOpen && (
         <BaseModal
           isOpen={viewOrderOpen}
-          onClose={() => setViewOrderOpen(false)}
+          onClose={() => { if (!editingOrder && !escrowReleaseLoading) closeOrderPreview(); }}
+          closeOnBackdrop={!editingOrder && !escrowReleaseLoading}
           size="lg"
           panelClassName="ui-card ui-card-lg max-h-[85dvh] overflow-auto p-4 shadow-sm sm:max-w-2xl sm:p-6"
           ariaLabel="Aperçu commande"
@@ -2105,8 +1704,9 @@ export default function AdminOrders() {
               </div>
               <button
                 type="button"
-                onClick={() => setViewOrderOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 text-gray-500 hover:border-gray-300 hover:text-gray-700"
+                onClick={closeOrderPreview}
+                disabled={editingOrder || escrowReleaseLoading}
+                className="touch-target flex h-11 w-11 items-center justify-center rounded-full border border-gray-200 text-gray-500 hover:border-gray-300 hover:text-gray-700"
                 aria-label="Fermer aperçu commande"
               >
                 <XMarkIcon className="h-4 w-4" />
@@ -2149,7 +1749,7 @@ export default function AdminOrders() {
                         <div className="flex items-center justify-between gap-2">
                           <p className="text-sm font-semibold text-gray-900">{item.snapshot?.title || 'Produit'}</p>
                           <p className="text-xs text-gray-600">
-                            x{Number(item.quantity || 1)} · {formatCurrency(item.snapshot?.price || 0)}
+                            x{Number(item.quantity || 1)} · {formatCurrency(item.unitPrice ?? item.snapshot?.price ?? 0)}
                           </p>
                         </div>
                         <SelectedAttributesList
@@ -2190,14 +1790,14 @@ export default function AdminOrders() {
                       <div>
                         <p className="text-[11px] font-semibold uppercase tracking-wide text-orange-700">Escrow HDMarket</p>
                         <p className="mt-1 text-sm font-black text-orange-950">
-                          {viewOrderData.escrowStatus || 'IN_ESCROW'} · {formatCurrency(viewOrderData.escrowAmount || viewOrderData.paidAmount)}
+                          {viewOrderData.escrowStatus || 'Statut inconnu'} · {formatCurrency(viewOrderData.escrowAmount || viewOrderData.paidAmount)}
                         </p>
                       </div>
                       {['DELIVERED', 'WAITING_BUYER_CONFIRMATION'].includes(viewOrderData.escrowStatus) ? (
                         <button
                           type="button"
                           onClick={releaseOrderEscrow}
-                          disabled={escrowReleaseLoading}
+                          disabled={escrowReleaseLoading || editingOrder}
                           className="min-h-10 rounded-xl bg-orange-600 px-4 text-xs font-black text-white disabled:opacity-60"
                         >
                           {escrowReleaseLoading ? 'Libération…' : 'Libérer manuellement'}
@@ -2223,12 +1823,59 @@ export default function AdminOrders() {
                   </div>
                 ) : null}
 
+                <section className="space-y-3 rounded-xl border border-neutral-200 p-3">
+                  <h4 className="font-semibold text-sm">Gestion de la commande</h4>
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                    <span className={`rounded-md px-2 py-1 ${PAYMENT_TONES[getAdminPaymentBadge(viewOrderData).tone]}`}>{getAdminPaymentBadge(viewOrderData).label}</span>
+                    <span className="rounded-md bg-neutral-100 px-2 py-1 text-neutral-700">{getAdminDeliveryModeLabel(viewOrderData)}</span>
+                    {viewOrderData.paymentType === 'installment' && viewOrderData.installmentSaleStatus && <span className="rounded-md bg-neutral-100 px-2 py-1 text-neutral-700">Traitement : {getAdminFulfillmentLabel(viewOrderData, STATUS_LABELS)}</span>}
+                  </div>
+                  <label className="block text-sm font-medium">Statut de la commande
+                    <select aria-label="Modifier le statut" value={detailStatus} onChange={e=>setDetailStatus(e.target.value)}
+                      className="mt-1 min-h-11 w-full rounded-lg border border-neutral-200 bg-white px-3 text-sm">
+                      {Object.entries(STATUS_LABELS).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+                    </select>
+                  </label>
+                  <button type="button" disabled={editingOrder || escrowReleaseLoading || detailStatus === viewOrderData.status || !detailStatus}
+                    onClick={() => handleUpdateOrder(viewOrderData._id, { status: detailStatus })}
+                    className="touch-target min-h-11 rounded-lg border border-neutral-200 px-3 text-sm font-semibold disabled:opacity-50">Enregistrer le statut</button>
+                  <div className="flex items-center justify-between gap-2 rounded-lg bg-neutral-50 p-2">
+                    <span className="min-w-0 break-words text-sm">Livreur : {viewOrderData.deliveryGuy?.name || 'Non assigné'}</span>
+                    <button type="button" disabled={editingOrder || escrowReleaseLoading} onClick={() => { openAssignModal(viewOrderData); closeOrderPreview(); }}
+                      className="touch-target min-h-11 shrink-0 rounded-lg border bg-white px-3 text-sm font-semibold">Changer</button>
+                  </div>
+                  <label className="block text-sm font-medium">Note de suivi
+                    <textarea aria-label="Note de suivi" rows={3} value={detailNote} onChange={e=>setDetailNote(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-neutral-200 bg-white p-2 text-sm" />
+                  </label>
+                  <button type="button" disabled={editingOrder || escrowReleaseLoading || detailNote === (viewOrderData.trackingNote || '')}
+                    onClick={() => handleUpdateOrder(viewOrderData._id, { trackingNote: detailNote.trim() })}
+                    className="touch-target min-h-11 rounded-lg border border-neutral-200 px-3 text-sm font-semibold disabled:opacity-50">Enregistrer la note</button>
+                  {extractOrderSellers(viewOrderData).length > 0 && <div className="space-y-1 text-xs">
+                    <p className="font-semibold">Vendeurs</p>
+                    {extractOrderSellers(viewOrderData).map((seller, index) => seller.sellerId
+                      ? <Link key={index} to={buildShopPath({ _id: seller.sellerId })} {...externalLinkProps} className="block break-words font-semibold text-orange-700">{seller.sellerName}</Link>
+                      : <span key={index} className="block break-words">{seller.sellerName}</span>)}
+                  </div>}
+                  {viewOrderData.status === 'cancelled' && <div className="rounded-lg bg-red-50 p-2 text-sm text-red-800">
+                    Commande annulée{viewOrderData.cancellationReason ? ` : ${viewOrderData.cancellationReason}` : ''}
+                    {viewOrderData.cancelledAt && <div>{new Date(viewOrderData.cancelledAt).toLocaleDateString('fr-FR')}</div>}
+                  </div>}
+                  <div className="grid grid-cols-2 gap-2">
+                    <OrderChat order={viewOrderData} buttonText="Chat" unreadCount={orderUnreadCounts[viewOrderData._id] || 0} />
+                    <button type="button" onClick={() => openOrderPdf(viewOrderData)} className="touch-target min-h-11 rounded-lg border border-neutral-200 text-sm font-semibold">PDF</button>
+                  </div>
+                  <button type="button" disabled={editingOrder || escrowReleaseLoading} onClick={() => { setDeleteOrder(viewOrderData); closeOrderPreview(); }}
+                    className="touch-target min-h-11 w-full rounded-lg border border-red-200 px-3 text-sm font-semibold text-red-700">Supprimer la commande</button>
+                </section>
+
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <button
                     type="button"
+                    disabled={editingOrder || escrowReleaseLoading}
                     onClick={() => {
                       focusOrder(viewOrderData._id);
-                      setViewOrderOpen(false);
+                      closeOrderPreview();
                     }}
                     className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
                   >
@@ -2236,9 +1883,11 @@ export default function AdminOrders() {
                   </button>
                   <button
                     type="button"
-                    onClick={async () => {
-                      await openTimelineDrawer(viewOrderData);
-                      setViewOrderOpen(false);
+                    disabled={editingOrder || escrowReleaseLoading}
+                    onClick={() => {
+                      const current = viewOrderData;
+                      closeOrderPreview();
+                      void openTimelineDrawer(current);
                     }}
                     className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
                   >
@@ -2246,9 +1895,10 @@ export default function AdminOrders() {
                   </button>
                   <button
                     type="button"
+                    disabled={editingOrder || escrowReleaseLoading}
                     onClick={() => {
                       openActionModal(viewOrderData);
-                      setViewOrderOpen(false);
+                      closeOrderPreview();
                     }}
                     className="rounded-xl bg-neutral-900 px-3 py-2 text-sm font-semibold text-white hover:bg-neutral-800"
                   >
@@ -2523,268 +2173,72 @@ export default function AdminOrders() {
         </BaseModal>
       )}
 
-        {/* ── Orders List ── */}
-        <section className="ui-card ui-card-interactive ui-card-fade-in p-4 sm:p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <p className="text-sm font-medium text-gray-500">
-              {meta.total} commande{meta.total > 1 ? 's' : ''} trouvée{meta.total > 1 ? 's' : ''}
-            </p>
-            <div className="flex items-center gap-3 text-sm text-gray-500">
-              <span>Page {page} / {meta.totalPages}</span>
-            </div>
+        <section aria-label="Liste des commandes" aria-busy={listTransitioning} className="min-w-0 overflow-hidden rounded-xl border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 px-3 py-3 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
+            <p>{listReady ? `${formatCount(meta.total)} commande(s) trouvée(s)` : ordersError ? 'Commandes indisponibles' : 'Chargement des commandes…'}</p>
+            {listReady && <span>Page {page} / {meta.totalPages}</span>}
+            {listReady && ordersLoading && <span>Actualisation…</span>}
           </div>
-
-          {ordersError && (
-            <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600">{ordersError}</div>
-          )}
-
-          {ordersLoading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="rounded-2xl border border-gray-100 bg-white p-5 animate-pulse">
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="h-5 bg-gray-100 rounded w-24" />
-                    <div className="h-6 bg-gray-100 rounded-full w-20" />
-                  </div>
-                  <div className="space-y-2">
-                    <div className="h-4 bg-gray-50 rounded w-3/4" />
-                    <div className="h-3 bg-gray-50 rounded w-1/2" />
-                  </div>
-                  <div className="mt-4 flex gap-2">
-                    <div className="h-9 bg-gray-100 rounded-lg flex-1" />
-                    <div className="h-9 bg-gray-100 rounded-lg w-20" />
-                  </div>
-                </div>
-              ))}
+          {ordersError && <p role="alert" className="m-3 rounded-lg bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{ordersError}{visibleOrders.length ? ' Derniers résultats chargés.' : ''}</p>}
+          {!listReady && ordersLoading ? (
+            <div className="divide-y divide-neutral-100 px-3 dark:divide-neutral-800" data-testid="orders-skeleton">
+              {Array.from({length: 4}, (_, index) => <div key={index} className="animate-pulse space-y-3 py-4">
+                <div className="h-4 w-1/3 rounded bg-neutral-100 dark:bg-neutral-800" />
+                <div className="h-3 w-2/3 rounded bg-neutral-100 dark:bg-neutral-800" />
+                <div className="h-9 w-1/2 rounded bg-neutral-100 dark:bg-neutral-800" />
+              </div>)}
             </div>
-          ) : orders.length === 0 ? (
-            <div className="text-center py-12 text-gray-400">
-              <ClipboardDocumentListIcon className="w-12 h-12 mx-auto mb-3 opacity-30" />
-              <p className="text-sm font-medium">Aucune commande à afficher</p>
-              <p className="text-xs mt-1">Modifiez les filtres ou créez une nouvelle commande.</p>
+          ) : visibleOrders.length === 0 ? (
+            <div className="px-4 py-9 text-center text-sm text-neutral-500 dark:text-neutral-400">
+              {ordersError ? 'La liste est indisponible.' : 'Aucune commande à afficher pour ces filtres.'}
+              <button type="button" className="mx-auto mt-2 block min-h-11 font-semibold text-orange-700 dark:text-orange-300" onClick={() => setStatusFilter('all')}>Afficher toutes les commandes</button>
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {orders.map((order) => {
+              <div className="divide-y divide-neutral-200 dark:divide-neutral-800">
+                {visibleOrders.map(order => {
                   const orderItems = getOrderItems(order);
-                  const sellerEntries = extractOrderSellers(order);
-                  const computedTotal = orderItems.reduce((sum, item) => {
-                    const price = Number(item.snapshot?.price || item.product?.price || 0);
-                    const qty = Number(item.quantity || 1);
-                    return sum + price * qty;
-                  }, 0);
-                  const orderTotal = Number(order.totalAmount ?? computedTotal);
-                  const paidAmount = Number(order.paidAmount || 0);
-                  const remainingAmount =
-                    order.remainingAmount != null
-                      ? Number(order.remainingAmount)
-                      : Math.max(0, orderTotal - paidAmount);
-                  const phase = getOrderPhase(order.status);
-                  const phaseInfo = PHASE_CONFIG[phase] || PHASE_CONFIG.payment;
-
-                  return (
-                    <div
-                      id={`order-${order._id}`}
-                      key={order._id}
-                      className="group rounded-2xl border border-gray-100 bg-white p-4 hover:border-gray-200 hover:shadow-sm transition-all scroll-mt-4 flex flex-col gap-3"
-                    >
-                      {/* Top row: Phase + ID + Status */}
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${phaseInfo.className}`}>
-                            {phaseInfo.label}
-                          </span>
-                          <span className="text-xs font-mono font-bold text-gray-900 truncate">
-                            #{order._id.slice(-6)}
-                          </span>
-                        </div>
-                        <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border ${STATUS_CLASSES[order.status] || STATUS_CLASSES.pending} flex-shrink-0`}>
-                          {STATUS_LABELS[order.status] || 'Inconnu'}
-                        </span>
+                  const sellers = extractOrderSellers(order);
+                  const computedTotal = orderItems.reduce((sum,item) => sum + Number(item.lineTotal ?? Number(item.unitPrice ?? item.snapshot?.price ?? item.product?.price ?? 0) * Number(item.quantity || 1)), 0);
+                  const amount = Number(order.totalAmount ?? computedTotal);
+                  const payment = getAdminPaymentBadge(order);
+                  const fulfillment = getAdminFulfillmentLabel(order, STATUS_LABELS);
+                  const orderStatus = STATUS_LABELS[order.status] || order.status || 'Statut inconnu';
+                  const label = order.paymentType === 'installment' ? ' · Tranches' : '';
+                  return <article data-admin-order-row id={`order-${order._id}`} key={order._id} className="min-w-0 scroll-mt-4 px-3 py-3 md:grid md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] md:items-center md:gap-4 md:px-4">
+                    <div className="flex min-w-0 items-start gap-2.5">
+                      <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-neutral-100 font-semibold text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">#</span>
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-sm font-bold">#{order._id.slice(-6).toUpperCase()}</p>
+                        <p className="mt-0.5 break-words text-xs text-neutral-600 dark:text-neutral-400">{sellers.length ? sellers.map(seller => seller.sellerName).join(' · ') : 'Vendeur non renseigné'}</p>
+                        <p className="mt-0.5 break-words text-[11px] text-neutral-500 dark:text-neutral-400">{getAdminDeliveryModeLabel(order)}{label}{order.createdAt ? ` · ${new Date(order.createdAt).toLocaleDateString('fr-FR')}` : ''}</p>
                       </div>
-
-                      {/* Customer */}
-                      <div className="flex items-start gap-2">
-                        <div className="w-8 h-8 rounded-full bg-neutral-100 flex items-center justify-center flex-shrink-0">
-                          <UserIcon className="w-4 h-4 text-neutral-500" />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-gray-900 truncate">{order.customer?.name || 'Client'}</p>
-                          <p className="text-xs text-gray-500 truncate">{order.customer?.phone || '—'}</p>
-                        </div>
-                      </div>
-
-                      {/* Items summary */}
-                      <div className="space-y-1">
-                        {orderItems.slice(0, 2).map((item, idx) => (
-                          <div key={idx} className="flex items-center justify-between gap-2 text-xs">
-                            <span className="text-gray-700 truncate flex-1">{item.snapshot?.title || 'Produit'}</span>
-                            <span className="text-gray-400 flex-shrink-0">×{item.quantity}</span>
-                          </div>
-                        ))}
-                        {orderItems.length > 2 && (
-                          <p className="text-[11px] text-gray-400">+{orderItems.length - 2} autre{orderItems.length - 2 > 1 ? 's' : ''} article{orderItems.length - 2 > 1 ? 's' : ''}</p>
-                        )}
-                      </div>
-
-                      {/* Price summary */}
-                      <div className="flex items-center gap-3 text-xs bg-gray-50 rounded-xl px-3 py-2">
-                        <div>
-                          <span className="text-gray-500">Total</span>
-                          <span className="ml-1 font-bold text-gray-900">{formatCurrency(orderTotal)}</span>
-                        </div>
-                        {paidAmount > 0 && (
-                          <div>
-                            <span className="text-gray-500">Acompte</span>
-                            <span className="ml-1 font-semibold text-emerald-700">{formatCurrency(paidAmount)}</span>
-                          </div>
-                        )}
-                        {remainingAmount > 0 && (
-                          <div>
-                            <span className="text-gray-500">Reste</span>
-                            <span className="ml-1 font-semibold text-amber-700">{formatCurrency(remainingAmount)}</span>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Location */}
-                      <div className="flex items-center gap-1 text-[11px] text-gray-400">
-                        <MapPinIcon className="w-3 h-3 flex-shrink-0" />
-                        <span className="truncate">{order.deliveryCity || '—'}{order.deliveryAddress ? ` · ${order.deliveryAddress}` : ''}</span>
-                      </div>
-
-                      {/* Delivery code */}
-                      {order.deliveryCode && (
-                        <div className="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-center">
-                          <span className="text-xs text-neutral-500">Code livraison</span>
-                          <p className="text-lg font-black text-neutral-900 tracking-wider font-mono">{order.deliveryCode}</p>
-                        </div>
-                      )}
-
-                      {/* Status change */}
-                      <select
-                        value={order.status}
-                        onChange={(e) => handleUpdateOrder(order._id, { status: e.target.value })}
-                        className="w-full rounded-lg border border-gray-200 px-2.5 py-2 text-xs font-medium text-gray-700 focus:ring-2 focus:ring-neutral-500 focus:border-transparent bg-white"
-                      >
-                        {Object.keys(STATUS_LABELS).map((key) => (
-                          <option key={key} value={key}>{STATUS_LABELS[key]}</option>
-                        ))}
-                      </select>
-
-                      {/* Delivery guy */}
-                      <div className="rounded-lg border border-gray-100 bg-gray-50 px-3 py-2 flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 overflow-hidden rounded-full bg-gray-200 flex-shrink-0">
-                            {resolveDeliveryGuyProfileImage(order.deliveryGuy) ? (
-                              <img src={resolveDeliveryGuyProfileImage(order.deliveryGuy)} alt="" className="h-full w-full object-cover" loading="lazy" />
-                            ) : (
-                              <div className="flex h-full w-full items-center justify-center text-[9px] font-semibold text-gray-600">
-                                {String(order.deliveryGuy?.name || '?').charAt(0).toUpperCase()}
-                              </div>
-                            )}
-                          </div>
-                          <span className="text-xs text-gray-700">{order.deliveryGuy?.name || 'Non assigné'}</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => openAssignModal(order)}
-                          className="text-[11px] font-semibold text-neutral-600 hover:text-neutral-800"
-                        >
-                          Changer
-                        </button>
-                      </div>
-
-                      {/* Tracking note */}
-                      <textarea
-                        className="w-full rounded-lg border border-gray-200 px-2.5 py-2 text-xs text-gray-600 focus:ring-2 focus:ring-neutral-500 focus:border-transparent bg-white resize-none"
-                        rows={2}
-                        placeholder="Note de suivi..."
-                        value={order.trackingNote || ''}
-                        onChange={(e) => handleUpdateOrder(order._id, { trackingNote: e.target.value })}
-                      />
-
-                      {/* Seller links */}
-                      {sellerEntries.length > 0 && (
-                        <div className="space-y-1">
-                          <p className="text-[10px] uppercase tracking-wide text-gray-400">Vendeur{sellerEntries.length > 1 ? 's' : ''}</p>
-                          {sellerEntries.map((seller, idx) =>
-                            seller.sellerId ? (
-                              <Link key={idx} to={buildShopPath({ _id: seller.sellerId })} {...externalLinkProps}
-                                className="block text-xs font-semibold text-neutral-700 hover:text-neutral-500">
-                                {seller.sellerName}
-                              </Link>
-                            ) : (
-                              <span key={idx} className="block text-xs font-semibold text-neutral-700">{seller.sellerName}</span>
-                            )
-                          )}
-                        </div>
-                      )}
-
-                      {/* Actions */}
-                      <div className="grid grid-cols-2 gap-2 pt-1 border-t border-gray-50">
-                        <OrderChat order={order} buttonText="Chat" unreadCount={orderUnreadCounts[order._id] || 0} />
-                        <button type="button" onClick={() => openTimelineDrawer(order)}
-                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-gray-200 bg-white px-2 py-2 text-[11px] font-semibold text-gray-700 hover:bg-gray-50">
-                          <ClockIcon className="h-3 w-3" /> Timeline
-                        </button>
-                        <button type="button" onClick={() => openActionModal(order)}
-                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-gray-200 bg-white px-2 py-2 text-[11px] font-semibold text-gray-700 hover:bg-gray-50">
-                          <ExclamationCircleIcon className="h-3 w-3" /> Action
-                        </button>
-                        <button type="button" onClick={() => openOrderPdf(order)}
-                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-neutral-200 bg-neutral-50 px-2 py-2 text-[11px] font-semibold text-neutral-700 hover:bg-neutral-100">
-                          <ClipboardDocumentListIcon className="h-3 w-3" /> PDF
-                        </button>
-                      </div>
-
-                      {/* Cancellation info */}
-                      {order.status === 'cancelled' && (
-                        <div className="rounded-lg border border-red-200 bg-red-50 p-3 space-y-1">
-                          <div className="flex items-center gap-1.5">
-                            <XMarkIcon className="w-3.5 h-3.5 text-red-600" />
-                            <p className="text-xs font-bold text-red-800">Commande annulée</p>
-                          </div>
-                          {order.cancellationReason && <p className="text-[11px] text-red-700">Raison: {order.cancellationReason}</p>}
-                          {order.cancelledAt && <p className="text-[10px] text-red-600">Le {new Date(order.cancelledAt).toLocaleDateString('fr-FR')}</p>}
-                        </div>
-                      )}
-
-                      {/* Delete */}
-                      <button type="button" onClick={() => setDeleteOrder(order)}
-                        className="inline-flex items-center justify-center gap-1.5 w-full rounded-lg border border-red-200 bg-red-50 px-2 py-2 text-[11px] font-semibold text-red-700 hover:bg-red-100 transition-colors">
-                        <TrashIcon className="h-3 w-3" /> Supprimer
-                      </button>
+                      <div className="max-w-[42%] shrink-0 break-words text-right text-sm font-bold tabular-nums md:hidden">{formatCurrency(amount)}</div>
                     </div>
-                  );
+                    <div className="mt-3 flex min-w-0 items-center gap-2 md:contents">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                      <span className={`max-w-full break-words rounded-md px-2 py-1 text-[11px] font-semibold ${PAYMENT_TONES[payment.tone]}`}>{payment.label}</span>
+                      <span className="max-w-full break-words rounded-md bg-neutral-100 px-2 py-1 text-[11px] font-semibold text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200">{fulfillment}</span>
+                      {fulfillment !== orderStatus && <span className="max-w-full break-words text-[11px] text-neutral-500 dark:text-neutral-400">{orderStatus}</span>}
+                      {order.delayStatus === 'delayed' && <span className="rounded-md bg-red-50 px-2 py-1 text-[11px] font-semibold text-red-800 dark:bg-red-950 dark:text-red-200">Retard signalé</span>}
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end justify-end gap-2">
+                      <span className="hidden break-words text-sm font-bold tabular-nums md:inline">{formatCurrency(amount)}</span>
+                      {orderUnreadCounts[order._id] > 0 && <span className="text-xs text-orange-700 dark:text-orange-300">{orderUnreadCounts[order._id]} message(s)</span>}
+                      <button type="button" onClick={() => openOrderPreviewModal(order)} aria-label={`Ouvrir commande #${order._id.slice(-6).toUpperCase()}`}
+                        className={`inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg border px-3 text-xs font-semibold ${order.delayStatus === 'delayed' || ['dispute_opened','overdue_installment'].includes(order.status) ? 'border-[#e75b00] bg-[#e75b00] text-white' : 'border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-900'}`}>Ouvrir <ChevronRightIcon className="h-4 w-4" /></button>
+                    </div>
+                    </div>
+                  </article>;
                 })}
               </div>
-
-              {/* Pagination */}
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-t border-gray-100 pt-4">
-                <p className="text-sm text-gray-500">
-                  Page {page} sur {meta.totalPages} — {meta.total} commande{meta.total > 1 ? 's' : ''}
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPage((prev) => Math.max(1, prev - 1))}
-                    disabled={page <= 1}
-                    className="px-4 py-2 rounded-xl border text-sm font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed active:scale-95 transition-all"
-                  >
-                    Précédent
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPage((prev) => Math.min(meta.totalPages, prev + 1))}
-                    disabled={page >= meta.totalPages}
-                    className="px-4 py-2 rounded-xl border text-sm font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed active:scale-95 transition-all"
-                  >
-                    Suivant
-                  </button>
+              {!orderIdFromUrl && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 px-3 py-3 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
+                <span>Page {page} sur {meta.totalPages}</span>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={ordersLoading || page <= 1} onClick={() => setPage(prev => Math.max(1,prev-1))} className="touch-target min-h-11 rounded-lg border border-neutral-200 px-3 font-semibold disabled:opacity-50 dark:border-neutral-700">Précédent</button>
+                  <button type="button" disabled={ordersLoading || page >= meta.totalPages} onClick={() => setPage(prev => Math.min(meta.totalPages,prev+1))} className="touch-target min-h-11 rounded-lg border border-neutral-200 px-3 font-semibold disabled:opacity-50 dark:border-neutral-700">Suivant</button>
                 </div>
-              </div>
+              </div>}
             </>
           )}
         </section>

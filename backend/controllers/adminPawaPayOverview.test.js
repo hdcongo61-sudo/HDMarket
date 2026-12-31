@@ -1,0 +1,41 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import mongoose from 'mongoose';
+import PawaPayCheckout from '../models/pawapayCheckoutModel.js';
+import Order from '../models/orderModel.js';
+import { getAdminPawaPayOverview, refreshPawaPayCheckoutAdmin, retryPawaPayCheckoutCompletionAdmin } from './pawapayController.js';
+import * as provider from '../services/pawapayService.js';
+const country='a'.repeat(24), foreign='b'.repeat(24), user={role:'admin',adminCountryIds:[country]};
+const response=()=>({status:vi.fn().mockReturnThis(),json:vi.fn().mockReturnThis(),set:vi.fn().mockReturnThis()});
+afterEach(()=>vi.restoreAllMocks());
+it('paginates full failed queue beyond the first 50, returns scoped summary by currency and private response',async()=>{
+ const chain={sort:vi.fn().mockReturnThis(),skip:vi.fn().mockReturnThis(),limit:vi.fn().mockReturnThis(),populate:vi.fn().mockReturnThis(),select:vi.fn().mockReturnThis(),lean:vi.fn().mockResolvedValue([{checkoutId:'demo',status:'COMPLETED'}])};
+ const find=vi.spyOn(PawaPayCheckout,'find').mockReturnValue(chain);
+ const aggregate=vi.spyOn(PawaPayCheckout,'aggregate').mockResolvedValueOnce([{_id:{status:'COMPLETED',currency:'XAF'},count:3,amount:45000},{_id:{status:'COMPLETED',currency:'USD'},count:1,amount:52}]).mockResolvedValueOnce([{_id:'XAF',count:3,amount:45000},{_id:'USD',count:1,amount:52}]);
+ const count=vi.spyOn(PawaPayCheckout,'countDocuments').mockResolvedValueOnce(73).mockResolvedValueOnce(9).mockResolvedValueOnce(122).mockResolvedValueOnce(73);
+ vi.spyOn(Order,'aggregate').mockResolvedValue([{_id:'XAF',count:2,amount:18000}]);
+ const res=response(), next=vi.fn();
+ await getAdminPawaPayOverview({user,query:{countryId:foreign,queue:'failed',page:'5',limit:'15'}},res,next);
+ expect(next).not.toHaveBeenCalled();
+ expect(aggregate.mock.calls[0][0][0].$match.countryId).toEqual(new mongoose.Types.ObjectId(country));
+ expect(find).toHaveBeenCalledWith({countryId:country,status:'COMPLETED',paymentState:'CONFIRMED',autoValidationState:'FAILED'});
+ expect(chain.skip).toHaveBeenCalledWith(60);
+ expect(chain.limit).toHaveBeenCalledWith(15);
+ expect(res.set).toHaveBeenCalledWith('Cache-Control','private, no-store');
+ expect(count).toHaveBeenCalledTimes(4);
+ expect(res.json).toHaveBeenCalledWith(expect.objectContaining({queueCounts:{failed:73,stuck:9,recent:122},pagination:{page:5,pages:5,total:73,limit:15},completed:{count:4,total:null,amounts:[{currency:'USD',amount:52},{currency:'XAF',amount:45000}]},items:[{checkoutId:'demo',status:'COMPLETED'}]}));
+});
+it.each([refreshPawaPayCheckoutAdmin,retryPawaPayCheckoutCompletionAdmin])('prevents direct provider actions on a foreign country checkout',async handler=>{
+ vi.spyOn(PawaPayCheckout,'findOne').mockResolvedValue({countryId:foreign,status:'COMPLETED',paymentState:'CONFIRMED',autoValidationState:'FAILED'});
+ const check=vi.spyOn(provider,'getPawaPayCheckoutStatus');
+ const next=vi.fn();
+ await handler({user,params:{checkoutId:'demo'}},response(),next);
+ expect(next).toHaveBeenCalledWith(expect.objectContaining({status:403,code:'COUNTRY_ACCESS_DENIED'}));
+ expect(check).not.toHaveBeenCalled();
+});
+it('fails closed for an administrator without assigned country',async()=>{
+ const checkout={countryId:country,status:'COMPLETED',paymentState:'CONFIRMED',autoValidationState:'FAILED'};
+ vi.spyOn(PawaPayCheckout,'findOne').mockResolvedValue(checkout);
+ const next=vi.fn();
+ await retryPawaPayCheckoutCompletionAdmin({user:{role:'admin',adminCountryIds:[]},params:{checkoutId:'demo'}},response(),next);
+ expect(next).toHaveBeenCalledWith(expect.objectContaining({status:403}));
+});

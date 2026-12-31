@@ -1,3 +1,5 @@
+import { AdminOpsShell, AdminOpsRefresh, AdminOpsTabs } from '../components/admin/AdminOperationsSurface';
+import './adminMarketingWorkspace.css';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeftIcon, ArrowPathIcon, CheckCircleIcon, ClockIcon, CursorArrowRaysIcon, EyeIcon, InformationCircleIcon, MegaphoneIcon, UsersIcon, XCircleIcon } from '@heroicons/react/24/outline';
@@ -27,6 +29,7 @@ export default function AdminGlobalNotifications() {
   const [searchParams] = useSearchParams();
   const highlightedId = searchParams.get('requestId') || '';
 
+  const [view, setView] = useState('requests');
   const [items, setItems] = useState([]);
   const [statusFilter, setStatusFilter] = useState('PENDING');
   const [loading, setLoading] = useState(true);
@@ -60,11 +63,12 @@ export default function AdminGlobalNotifications() {
   }, [statusFilter]);
 
   const loadPricing = useCallback(async () => {
+    setPricingError('');
     try {
       const { data } = await api.get('/global-notifications/admin/pricing');
       setPricingItems(Array.isArray(data?.items) ? data.items : []);
     } catch {
-      // Non-blocking — the pending queue is the priority view.
+      setPricingError("Tarifs indisponibles. Réessayez.");
     }
   }, []);
 
@@ -73,11 +77,12 @@ export default function AdminGlobalNotifications() {
   }, [loadRequests]);
 
   useEffect(() => {
-    loadPricing();
-  }, [loadPricing]);
+    if (view === "pricing") loadPricing();
+  }, [view, loadPricing]);
 
   const savePricing = async (event) => {
     event.preventDefault();
+    if (!window.confirm('Confirmer ce tarif de notification sponsorisée ?')) return;
     setPricingSaving(true);
     setPricingError('');
     try {
@@ -95,6 +100,7 @@ export default function AdminGlobalNotifications() {
   };
 
   const handleSend = async (id) => {
+    if (!window.confirm('Confirmer la diffusion de cette notification payée ? La diffusion ne pourra pas être annulée.')) return;
     setActioningId(id);
     try {
       await api.post(`/global-notifications/admin/requests/${id}/send`);
@@ -107,7 +113,8 @@ export default function AdminGlobalNotifications() {
   };
 
   const handleReject = async (id) => {
-    const rejectionReason = window.prompt('Motif du rejet (optionnel) :', '') || '';
+    const rejectionReason = window.prompt('Motif du rejet (optionnel) :', '');
+    if (rejectionReason === null) return;
     setActioningId(id);
     try {
       await api.post(`/global-notifications/admin/requests/${id}/reject`, { rejectionReason });
@@ -120,30 +127,9 @@ export default function AdminGlobalNotifications() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 px-3 py-4 sm:px-6 sm:py-8">
-      <div className="mx-auto max-w-6xl space-y-5">
-        <header className="flex flex-col gap-4 rounded-2xl border border-gray-100 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <Link to="/admin" className="mb-2 inline-flex items-center gap-1 text-xs font-bold text-gray-500 hover:text-gray-900">
-              <ArrowLeftIcon className="h-4 w-4" />
-              Admin
-            </Link>
-            <h1 className="text-2xl font-black text-slate-950">Notifications globales sponsorisées</h1>
-            <p className="mt-1 text-sm text-gray-500">
-              Le paiement PawaPay est déjà confirmé — validez le contenu puis diffusez, ou rejetez.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={loadRequests}
-            disabled={loading}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-gray-200 px-4 text-sm font-bold text-gray-700 disabled:opacity-50"
-          >
-            <ArrowPathIcon className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            Actualiser
-          </button>
-        </header>
-
+    <AdminOpsShell page="sponsored-notifications" className="marketing-workspace" title="Notifications globales sponsorisées" description="Vérifiez le contenu des demandes payées avant diffusion."
+      actions={<AdminOpsRefresh loading={loading} onClick={view === 'requests' ? loadRequests : loadPricing} />}>
+        <AdminOpsTabs items={[{value:'requests',label:'Demandes payées'},{value:'pricing',label:'Tarification'}]} value={view} onChange={setView} />
         <p className="flex items-start gap-2 rounded-2xl border border-blue-100 bg-blue-50 p-3.5 text-sm text-blue-800">
           <InformationCircleIcon className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
@@ -155,11 +141,11 @@ export default function AdminGlobalNotifications() {
           </span>
         </p>
 
-        <section className="rounded-2xl border border-gray-100 bg-white p-4">
+        <section hidden={view !== "pricing"} className="marketing-panel p-4">
           <p className="mb-3 text-xs font-bold uppercase text-gray-400">Tarification (déterminée par l’admin)</p>
           <form onSubmit={savePricing} className="flex flex-wrap items-end gap-3">
-            <label className="space-y-1">
-              <span className="text-xs font-semibold text-gray-500">Ville</span>
+            <label className="min-w-0 space-y-1">
+              <span className="text-sm font-semibold text-gray-500">Ville</span>
               <select
                 value={pricingCity}
                 onChange={(e) => setPricingCity(e.target.value)}
@@ -171,8 +157,8 @@ export default function AdminGlobalNotifications() {
                 ))}
               </select>
             </label>
-            <label className="space-y-1">
-              <span className="text-xs font-semibold text-gray-500">Prix (FCFA)</span>
+            <label className="min-w-0 space-y-1">
+              <span className="text-sm font-semibold text-gray-500">Prix (FCFA)</span>
               <input
                 type="number"
                 min={0}
@@ -201,7 +187,9 @@ export default function AdminGlobalNotifications() {
           </div>
         </section>
 
-        <section className="flex flex-wrap gap-2">
+        <section hidden={view !== "requests"} className="marketing-panel p-3">
+          <p className="mb-2 text-sm font-semibold">Demandes récentes (50 au maximum)</p>
+          <div className="flex flex-wrap gap-2">
           {['PENDING', 'SENT', 'REJECTED', ''].map((status) => (
             <button
               key={status || 'ALL'}
@@ -214,13 +202,14 @@ export default function AdminGlobalNotifications() {
               {status ? STATUS_LABELS[status] : 'Toutes'}
             </button>
           ))}
+          </div>
         </section>
 
         {error ? (
           <p className="rounded-2xl border border-red-100 bg-red-50 p-4 text-sm font-semibold text-red-700">{error}</p>
         ) : null}
 
-        <section className="space-y-3">
+        <section hidden={view !== "requests"} className="space-y-3">
           {loading ? (
             <p className="rounded-2xl border border-gray-100 bg-white p-6 text-center text-sm text-gray-500">Chargement…</p>
           ) : !items.length ? (
@@ -247,15 +236,15 @@ export default function AdminGlobalNotifications() {
                           <ClockIcon className="h-3 w-3" /> {formatDate(item.createdAt)}
                         </span>
                       </div>
-                      <p className="mt-1 truncate text-sm font-black text-slate-950">{item.title}</p>
-                      <p className="mt-0.5 line-clamp-2 text-xs text-gray-600">{item.message}</p>
+                      <p className="mt-1 break-words text-sm font-black text-slate-950">{item.title}</p>
+                      <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-gray-600">{item.message}</p>
                       <p className="mt-1 text-xs text-gray-500">
                         {item.seller?.shopName || item.seller?.name || 'Vendeur'} · {item.seller?.phone || '—'}
                         {item.product?.title ? ` · Produit: ${item.product.title}` : ''}
                       </p>
                     </div>
                   </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1">
+                  <div className="flex shrink-0 flex-col items-start sm:items-end gap-1">
                     <span className="text-sm font-black text-slate-950">{formatCurrency(item.price)}</span>
                     <span className="inline-flex items-center gap-1 text-xs text-gray-400">
                       <MegaphoneIcon className="h-3 w-3" /> {item.audienceCity || 'Toutes villes'} · {item.audienceGender}
@@ -269,7 +258,7 @@ export default function AdminGlobalNotifications() {
                 {item.status === 'SENT' && (
                   <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-center">
                     <div>
-                      <p className="text-[11px] font-bold uppercase text-emerald-700">Objectif atteint</p>
+                      <p className="text-[11px] font-bold uppercase text-emerald-700">Destinataires ciblés</p>
                       <p className="text-base font-black text-emerald-900">{item.matchedCount || 0}</p>
                     </div>
                     <div>
@@ -288,7 +277,7 @@ export default function AdminGlobalNotifications() {
                 )}
 
                 {item.status === 'PENDING' && (
-                  <div className="mt-3 flex gap-2">
+                  <div className="mt-3 flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => handleSend(item.id)}
@@ -313,7 +302,6 @@ export default function AdminGlobalNotifications() {
             ))
           )}
         </section>
-      </div>
-    </div>
+    </AdminOpsShell>
   );
 }

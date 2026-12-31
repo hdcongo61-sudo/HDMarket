@@ -1,0 +1,19 @@
+/* Operational tools: constrain legacy settings controls without affecting other admin pages. */
+:is([data-admin-ops="chat-templates"],[data-admin-ops="features"],[data-admin-ops="feedback"],[data-admin-ops="task-center"],[data-admin-ops="countries"],[data-admin-ops="country-detail"],[data-admin-ops="image-edits"],[data-admin-ops="quotations"]) :is(section,article,form,label,div) { min-width:0; overflow-wrap:anywhere; }
+:is([data-admin-ops="chat-templates"],[data-admin-ops="features"],[data-admin-ops="feedback"],[data-admin-ops="task-center"],[data-admin-ops="countries"],[data-admin-ops="country-detail"],[data-admin-ops="image-edits"],[data-admin-ops="quotations"]) :is(button,input:not([type="checkbox"]):not([type="radio"]),select) { min-height:44px!important; max-width:100%; }
+:is([data-admin-ops="chat-templates"],[data-admin-ops="features"],[data-admin-ops="feedback"]) :is(section,div)[hidden] { display:none!important; }
+[data-admin-ops="image-edits"] .admin-ops-panel,
+[data-admin-ops="quotations"] .admin-ops-panel { padding:12px; box-sizing:border-box; }
+[data-admin-ops="image-edits"] .admin-ops-panel-head,
+[data-admin-ops="quotations"] .admin-ops-panel-head { margin-bottom:8px; padding:0 0 12px; }
+[data-admin-ops="image-edits"] .admin-ops-panel > *,
+[data-admin-ops="quotations"] .admin-ops-panel > * { max-width:100%; box-sizing:border-box; }
+.dark :is([data-admin-ops="countries"],[data-admin-ops="country-detail"]) :is(.bg-white,[class*="bg-[#f8f5f0]"],[class*="bg-[#faf7f3]"],[class*="bg-[#fffaf5]"]) { background-color:var(--ops-panel)!important; color:var(--ops-ink)!important; }
+.dark :is([data-admin-ops="countries"],[data-admin-ops="country-detail"]) :is([class*="text-[#1d1814]"],[class*="text-[#201b17]"],[class*="text-[#211b16]"],[class*="text-[#514940]"],[class*="text-[#62594f]"]) { color:var(--ops-ink)!important; }
+.dark :is([data-admin-ops="countries"],[data-admin-ops="country-detail"]) :is([class*="border-[#e"],[class*="border-[#f"]) { border-color:var(--ops-border)!important; }
+@media(max-width:640px){
+  [data-admin-ops="chat-templates"] article button,
+  [data-admin-ops="chat-templates"] button[title="Modifier"],
+  [data-admin-ops="chat-templates"] button[title="Supprimer"] { min-width:44px; }
+  [data-admin-ops="countries"] [class*="max-h-[94dvh]"] { padding:12px; }
+}

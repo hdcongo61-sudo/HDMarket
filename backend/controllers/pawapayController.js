@@ -1,3 +1,5 @@
+import { getAdminCountryFilter, assertCountryRecordAccess } from '../services/countryService.js';
+import { PAWAPAY_FAILED_COMPLETION, PAWAPAY_ADMIN_PROJECTION, castPawaPayScope, normalizePawaPayQueue, stuckCheckoutFilter, buildPawaPayQueueFilter, summarizePawaPayMoney, summarizePawaPayStatus } from '../utils/adminPawaPayOverview.js';
 import crypto from 'crypto';
 import { findActiveOrderPayment, reserveOrderPayment, releaseOrderPromos, assertNegotiatedPayable, completeNegotiatedPayment } from '../services/orderPaymentService.js';
 import { quoteInstallmentCheckout, reserveInstallmentCheckout } from '../services/installmentPaymentService.js';
@@ -1881,6 +1883,7 @@ export const refreshPawaPayCheckoutAdmin = asyncHandler(async (req, res) => {
     checkoutId: String(req.params.checkoutId || '').trim()
   });
   if (!checkout) return res.status(404).json({ message: 'Paiement PawaPay introuvable.' });
+  assertCountryRecordAccess(checkout, req);
 
   // Force the provider check through the existing atomic claim. Saving the
   // whole document here can fail validation for legacy checkout records even
@@ -1900,6 +1903,7 @@ export const retryPawaPayCheckoutCompletionAdmin = asyncHandler(async (req, res)
     checkoutId: String(req.params.checkoutId || '').trim()
   });
   if (!checkout) return res.status(404).json({ message: 'Paiement PawaPay introuvable.' });
+  assertCountryRecordAccess(checkout, req);
   if (checkout.status !== 'COMPLETED' || checkout.paymentState !== 'CONFIRMED') {
     return res.status(409).json({
       message: 'La finalisation ne peut être relancée que pour un paiement confirmé par PawaPay.'
@@ -1931,62 +1935,45 @@ export const retryPawaPayCheckoutCompletionAdmin = asyncHandler(async (req, res)
 // investigated earlier), outstanding COD/partial balances from the 50-100%
 // PawaPay split, and a recent transactions ledger.
 export const getAdminPawaPayOverview = asyncHandler(async (req, res) => {
-  if (!isAdminOrFounder(req.user)) {
-    return res.status(403).json({ message: 'Accès refusé.' });
+  if (!isAdminOrFounder(req.user)) return res.status(403).json({ message: 'Accès refusé.' });
+  const now = new Date();
+  const scope = getAdminCountryFilter(req.user, { countryId: req.query?.countryId }) || {};
+  const aggregateScope = castPawaPayScope(scope);
+  const failedFilter = { ...scope, ...PAWAPAY_FAILED_COMPLETION };
+  const stuckFilter = { ...scope, ...stuckCheckoutFilter(now) };
+  const pendingOrderFilter = { ...aggregateScope, paymentStatus: 'PARTIAL', remainingAmount: { $gt: 0 } };
+  const groupMoney = field => ({ $group: { _id: '$currency', amount: { $sum: '$' + field }, count: { $sum: 1 } } });
+  const options = normalizePawaPayQueue(req.query || {});
+  const findPreview = (filter, sort, limit, skip = 0, projected = false) => {
+    const query = PawaPayCheckout.find(filter).sort(sort).skip(skip).limit(limit).populate('user', 'name phone');
+    return (projected ? query.select(PAWAPAY_ADMIN_PROJECTION) : query).lean();
+  };
+  const summaryPromise = Promise.all([
+    PawaPayCheckout.aggregate([{ $match: aggregateScope }, { $group: { _id: { status: '$status', currency: '$currency' }, count: { $sum: 1 }, amount: { $sum: '$amount' } } }]),
+    PawaPayCheckout.aggregate([{ $match: { ...aggregateScope, status: 'COMPLETED', paymentState: 'CONFIRMED' } }, groupMoney('amount')]),
+    Order.aggregate([{ $match: pendingOrderFilter }, groupMoney('remainingAmount')]),
+    PawaPayCheckout.countDocuments(failedFilter), PawaPayCheckout.countDocuments(stuckFilter), PawaPayCheckout.countDocuments(scope)
+  ]);
+  if (options) {
+    const [summary, matchingUsers] = await Promise.all([summaryPromise, options.matcher ? User.distinct('_id', { $or: [{ name: options.matcher }, { phone: options.matcher }] }) : []]);
+    const filter = buildPawaPayQueueFilter(scope, options, now, matchingUsers);
+    const total = await PawaPayCheckout.countDocuments(filter);
+    const pages = Math.max(1, Math.ceil(total / options.limit));
+    const page = Math.min(options.page, pages);
+    const sort = options.queue === 'stuck' ? { createdAt: 1, _id: 1 } : options.queue === 'failed' ? { updatedAt: -1, _id: -1 } : { createdAt: -1, _id: -1 };
+    const items = await findPreview(filter, sort, options.limit, (page - 1) * options.limit, true);
+    const [statusRows, completedRows, outstandingRows, failed, stuck, recent] = summary;
+    res.set('Cache-Control', 'private, no-store');
+    return res.json({ statusCounts: summarizePawaPayStatus(statusRows), completed: summarizePawaPayMoney(completedRows),
+      outstandingBalance: summarizePawaPayMoney(outstandingRows), queueCounts: { failed , stuck, recent },
+      items, pagination: { page, pages, total, limit: options.limit } });
   }
-
-  const stuckSince = new Date(Date.now() - 15 * 60 * 1000);
-
-  const [statusRows, completedRows, stuckCheckouts, failedCompletions, outstandingRows, recentCheckouts] =
-    await Promise.all([
-      PawaPayCheckout.aggregate([
-        { $group: { _id: '$status', count: { $sum: 1 }, amount: { $sum: '$amount' } } }
-      ]),
-      PawaPayCheckout.aggregate([
-        { $match: { status: 'COMPLETED' } },
-        { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } }
-      ]),
-      PawaPayCheckout.find({
-        status: { $in: ['WAITING_PAYMENT', 'PROCESSING'] },
-        createdAt: { $lt: stuckSince }
-      })
-        .sort({ createdAt: 1 })
-        .limit(50)
-        .populate('user', 'name phone')
-        .lean(),
-      PawaPayCheckout.find({ autoValidationState: 'FAILED' })
-        .sort({ updatedAt: -1 })
-        .limit(50)
-        .populate('user', 'name phone')
-        .lean(),
-      Order.aggregate([
-        { $match: { paymentStatus: 'PARTIAL', remainingAmount: { $gt: 0 } } },
-        { $group: { _id: null, total: { $sum: '$remainingAmount' }, count: { $sum: 1 } } }
-      ]),
-      PawaPayCheckout.find({})
-        .sort({ createdAt: -1 })
-        .limit(30)
-        .populate('user', 'name phone')
-        .lean()
-    ]);
-
-  const statusCounts = statusRows.reduce((acc, row) => {
-    acc[row._id] = { count: row.count, amount: Number(row.amount || 0) };
-    return acc;
-  }, {});
-
-  return res.json({
-    statusCounts,
-    completed: {
-      total: Number(completedRows[0]?.total || 0),
-      count: Number(completedRows[0]?.count || 0)
-    },
-    outstandingBalance: {
-      total: Number(outstandingRows[0]?.total || 0),
-      count: Number(outstandingRows[0]?.count || 0)
-    },
-    stuckCheckouts,
-    failedCompletions,
-    recentCheckouts
-  });
+  // Retain the old overview shape for clients still on the previous frontend.
+  const [[statusRows, completedRows, outstandingRows, failed, stuck, recent], stuckCheckouts, failedCompletions, recentCheckouts] = await Promise.all([
+    summaryPromise, findPreview(stuckFilter, { createdAt: 1, _id: 1 }, 50),
+    findPreview(failedFilter, { updatedAt: -1, _id: -1 }, 50), findPreview(scope, { createdAt: -1, _id: -1 }, 30)
+  ]);
+  res.set('Cache-Control', 'private, no-store');
+  return res.json({statusCounts: summarizePawaPayStatus(statusRows), completed: summarizePawaPayMoney(completedRows),
+    outstandingBalance: summarizePawaPayMoney(outstandingRows), queueCounts: { failed, stuck, recent }, stuckCheckouts, failedCompletions, recentCheckouts });
 });

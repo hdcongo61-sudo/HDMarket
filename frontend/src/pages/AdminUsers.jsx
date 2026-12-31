@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useState, useCallback, useContext } from 'react';
+import React, { useEffect, useMemo, useState, useCallback, useContext, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeftIcon, ArrowLeftOnRectangleIcon, ArrowPathIcon, BuildingStorefrontIcon, CalendarIcon, ChartBarIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, ChevronDownIcon, ClockIcon, CreditCardIcon, CubeIcon, CurrencyDollarIcon, EllipsisVerticalIcon, EnvelopeIcon, ExclamationCircleIcon, EyeSlashIcon, GlobeAltIcon, HashtagIcon, HeartIcon, KeyIcon, LockClosedIcon, LockOpenIcon, MagnifyingGlassIcon, MapPinIcon, NoSymbolIcon, PhoneIcon, PhotoIcon, ShieldExclamationIcon, ShoppingCartIcon, TrophyIcon, TruckIcon, UserIcon, UserMinusIcon, XCircleIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeftOnRectangleIcon, ArrowPathIcon, BuildingStorefrontIcon, CalendarIcon, ChartBarIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, ClockIcon, CreditCardIcon, CubeIcon, CurrencyDollarIcon, ExclamationCircleIcon, EyeSlashIcon, GlobeAltIcon, HashtagIcon, HeartIcon, KeyIcon, LockClosedIcon, LockOpenIcon, MagnifyingGlassIcon, MapPinIcon, NoSymbolIcon, PhotoIcon, ShieldExclamationIcon, ShoppingCartIcon, TrophyIcon, TruckIcon, UserIcon, XCircleIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { buildShopPath } from '../utils/links';
 import api from '../services/api';
-import useIsMobile from '../hooks/useIsMobile';
 import VerifiedBadge from '../components/VerifiedBadge';
 import BaseModal from '../components/modals/BaseModal';
 import { formatPriceWithStoredSettings } from '../utils/priceFormatter';
@@ -98,7 +98,7 @@ const formatDate = (value) => {
   if (!value) return '—';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleDateString();
+  return date.toLocaleDateString('fr-FR');
 };
 
 const formatDateTime = (value) => {
@@ -188,11 +188,6 @@ const normalizeUserRow = (item = {}) => ({
 });
 
 const USERS_PER_PAGE = 15;
-const accountFilterOptions = [
-  { value: 'all', label: 'Tous les types' },
-  { value: 'person', label: 'Particuliers' },
-  { value: 'shop', label: 'Boutiques' }
-];
 const statusFilterOptions = [
   { value: 'all', label: 'Tous les statuts' },
   { value: 'active', label: 'Actifs' },
@@ -220,10 +215,8 @@ const conversionFilterOptions = [
 
 export default function AdminUsers() {
   const { user: authUser } = useContext(AuthContext);
-  const [searchParams] = useSearchParams();
-  const [users, setUsers] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const queryClient = useQueryClient();
   const [actionError, setActionError] = useState('');
   const [actionSuccess, setActionSuccess] = useState('');
   const [searchInput, setSearchInput] = useState('');
@@ -238,36 +231,42 @@ export default function AdminUsers() {
   const [roleFilter, setRoleFilter] = useState('all');
   const [restrictionFilter, setRestrictionFilter] = useState('all');
   const [conversionFilter, setConversionFilter] = useState('all');
-  const [page, setPage] = useState(1);
+  const [page,setPage]=useState(1);
+  const [reviewFilter,setReviewFilter]=useState('all');
+  const [recentFilter,setRecentFilter]=useState('all');
+  const [filtersOpen,setFiltersOpen]=useState(false);
+  const [detailUser,setDetailUser]=useState(null);
   const [pendingUserId, setPendingUserId] = useState('');
   const [verifyingShopId, setVerifyingShopId] = useState('');
   const [togglingChatTemplateUserId, setTogglingChatTemplateUserId] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
   const [securityActionKey, setSecurityActionKey] = useState('');
-  const isMobileView = useIsMobile(1023);
   const isFounder = authUser?.role === 'founder';
   const isScopedCountryAdmin =
     authUser?.role === 'admin' &&
     Array.isArray(authUser?.adminCountryIds) &&
     authUser.adminCountryIds.length > 0;
   const canEditCountryScope = isFounder;
-  const canManageUsers = hasAnyPermission(authUser, ['manage_users']);
-  const canManagePermissions = hasAnyPermission(authUser, ['manage_permissions']);
-  const canManageSellers = hasAnyPermission(authUser, ['manage_sellers']);
+  const canManageUsers = !isScopedCountryAdmin && hasAnyPermission(authUser, ['manage_users']);
+  const canManagePermissions = !isScopedCountryAdmin && hasAnyPermission(authUser, ['manage_permissions']);
+  const canViewConversions = hasAnyPermission(authUser, ['manage_sellers']);
+  const canOpenConversion = !isScopedCountryAdmin && canViewConversions;
+  const canManageSellers = canOpenConversion;
   const canManageOrders = hasAnyPermission(authUser, ['manage_orders']);
-  const canAssignRoles = hasAnyPermission(authUser, ['assign_roles']);
-  const canRevokeRoles = hasAnyPermission(authUser, ['revoke_roles']);
-  const canManageDeliveryProfiles =
-    hasAnyPermission(authUser, ['manage_delivery']) || Boolean(authUser?.canManageDelivery);
-  const canResetPasswords = hasAnyPermission(authUser, ['reset_passwords']);
-  const canForceLogout = hasAnyPermission(authUser, ['force_logout']);
-  const canLockAccounts = hasAnyPermission(authUser, ['lock_accounts']);
+  const canAssignRoles = !isScopedCountryAdmin && hasAnyPermission(authUser, ['assign_roles']);
+  const canRevokeRoles = !isScopedCountryAdmin && hasAnyPermission(authUser, ['revoke_roles']);
+  const canManageDeliveryProfiles = !isScopedCountryAdmin && (hasAnyPermission(authUser,['manage_delivery']) || Boolean(authUser?.canManageDelivery));
+  const canResetPasswords = !isScopedCountryAdmin && hasAnyPermission(authUser, ['reset_passwords']);
+  const canForceLogout = !isScopedCountryAdmin && hasAnyPermission(authUser, ['force_logout']);
+  const canLockAccounts = !isScopedCountryAdmin && hasAnyPermission(authUser, ['lock_accounts']);
   const canViewLogs = hasAnyPermission(authUser, ['view_logs']);
+  const directoryScope = JSON.stringify([
+    authUser?.id || authUser?._id || '', authUser?.role, authUser?.permissionMode,
+    (Array.isArray(authUser?.adminCountryIds) ? authUser.adminCountryIds : []).map(String).sort(), (Array.isArray(authUser?.permissions) ? authUser.permissions : []).slice().sort()
+  ]);
 
   // Restriction modal state
   const [restrictionModal, setRestrictionModal] = useState({ open: false, user: null });
-  const [restrictionMenuOpen, setRestrictionMenuOpen] = useState(null);
-  const [moreMenuOpen, setMoreMenuOpen] = useState(null);
   const [restrictionLoading, setRestrictionLoading] = useState(false);
   const [restrictionForm, setRestrictionForm] = useState({
     type: '',
@@ -294,7 +293,7 @@ export default function AdminUsers() {
 
   // Shop conversion request modal state
   const [conversionModal, setConversionModal] = useState({ open: false, user: null, request: null });
-  const [conversionRequests, setConversionRequests] = useState([]);
+  const conversionRequestSequence=useRef(0);
   const [conversionLoading, setConversionLoading] = useState(false);
   const [convertingUserId, setConvertingUserId] = useState('');
   const [locationReviewModal, setLocationReviewModal] = useState({
@@ -347,210 +346,55 @@ export default function AdminUsers() {
     }
   }, [searchParams]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    let isMounted = true;
-
-    const fetchData = async () => {
-      setLoading(true);
-      setError('');
-      try {
-        const params = { limit: 100 };
-        if (searchTerm) params.search = searchTerm;
-        if (accountTypeFilter !== 'all') params.accountType = accountTypeFilter;
-        const [{ data }, { data: pendingData }] = await Promise.all([
-          api.get('/admin/users', {
-            params,
-            signal: controller.signal
-          }),
-          api.get('/admin/users', {
-            params: { limit: 100, reactivationStatus: 'pending' },
-            signal: controller.signal
-          })
-        ]);
-        if (isMounted) {
-          const merged = new Map();
-          for (const item of [
-            ...(Array.isArray(pendingData) ? pendingData : []),
-            ...(Array.isArray(data) ? data : [])
-          ]) {
-            const normalized = normalizeUserRow(item);
-            merged.set(normalized.id, normalized);
-          }
-          setUsers(Array.from(merged.values()));
-        }
-      } catch (e) {
-        if (!isMounted || e.name === 'CanceledError' || e.name === 'AbortError') return;
-        setError(
-          e.response?.data?.message ||
-            e.message ||
-            'Impossible de charger la liste des utilisateurs.'
-        );
-      } finally {
-        if (isMounted) {
-          setLoading(false);
-        }
-      }
-    };
-
-    fetchData();
-
-    return () => {
-      isMounted = false;
-      controller.abort();
-    };
-  }, [accountTypeFilter, searchTerm, refreshKey]);
-
-  // Load shop conversion requests
-  useEffect(() => {
-    const loadConversionRequests = async () => {
-      try {
-        const { data } = await api.get('/admin/shop-conversion-requests?status=pending');
-        setConversionRequests(data || []);
-      } catch (err) {
-        console.error('Error loading conversion requests:', err);
-      }
-    };
-    loadConversionRequests();
-  }, [refreshKey]);
-
-  const roleFilterOptions = useMemo(() => {
-    const detectedRoles = new Set(
-      users.map((entry) => String(entry?.role || 'user').toLowerCase()).filter(Boolean)
-    );
-    const ordered = KNOWN_ROLE_ORDER.filter((role) => detectedRoles.has(role));
-    const extras = Array.from(detectedRoles)
-      .filter((role) => !KNOWN_ROLE_ORDER.includes(role))
-      .sort((a, b) => a.localeCompare(b));
-    return [
-      { value: 'all', label: 'Tous les rôles' },
-      ...ordered.map((role) => ({ value: role, label: formatRoleLabel(role) })),
-      ...extras.map((role) => ({ value: role, label: formatRoleLabel(role) }))
-    ];
-  }, [users]);
-
-  const displayedUsers = useMemo(() => {
-    let filtered = users;
-
-    // Status filter
-    if (statusFilter === 'blocked') {
-      filtered = filtered.filter((user) => user.isBlocked);
-    } else if (statusFilter === 'active') {
-      filtered = filtered.filter((user) => !user.isBlocked && user.isActive !== false);
-    } else if (statusFilter === 'inactive') {
-      filtered = filtered.filter((user) => user.isActive === false);
-    } else if (statusFilter === 'reactivation_pending') {
-      filtered = filtered.filter(
-        (user) => user.reactivationRequest?.status === 'pending'
-      );
-    }
-
-    if (roleFilter !== 'all') {
-      filtered = filtered.filter((user) => String(user.role || '').toLowerCase() === roleFilter);
-    }
-
-    // Restriction filter
-    if (restrictionFilter === 'any_active') {
-      filtered = filtered.filter((user) =>
-        RESTRICTION_TYPES.some((rt) => user.restrictions?.[rt.key]?.isActive)
-      );
-    } else if (restrictionFilter === 'none') {
-      filtered = filtered.filter((user) =>
-        !RESTRICTION_TYPES.some((rt) => user.restrictions?.[rt.key]?.isActive)
-      );
-    } else if (restrictionFilter !== 'all') {
-      // Filter by specific restriction type
-      filtered = filtered.filter((user) => user.restrictions?.[restrictionFilter]?.isActive);
-    }
-
-    // Conversion filter: users with pending shop conversion request
-    if (conversionFilter === 'pending_conversion') {
-      const pendingUserIds = new Set(
-        (conversionRequests || []).map((r) => (r.user?._id || r.user)?.toString()).filter(Boolean)
-      );
-      filtered = filtered.filter((user) => pendingUserIds.has(user.id));
-    }
-
-    return filtered;
-  }, [statusFilter, roleFilter, restrictionFilter, conversionFilter, users, conversionRequests]);
-
-  const stats = useMemo(() => {
-    const total = users.length;
-    const active = users.filter((user) => !user.isBlocked && user.isActive !== false).length;
-    const blocked = users.filter((user) => user.isBlocked).length;
-    const shops = users.filter((user) => user.accountType === 'shop').length;
-    const restricted = users.filter((user) =>
-      RESTRICTION_TYPES.some((rt) => user.restrictions?.[rt.key]?.isActive)
-    ).length;
-    const roleBuckets = users.reduce((acc, user) => {
-      const key = String(user?.role || 'user').toLowerCase();
-      acc[key] = Number(acc[key] || 0) + 1;
-      return acc;
-    }, {});
-    const pendingConversion = conversionRequests.length;
-    return {
-      total,
-      active,
-      blocked,
-      shops,
-      restricted,
-      pendingConversion,
-      roleBuckets,
-      deliveryAgents: Number(roleBuckets.delivery_agent || 0)
-    };
-  }, [users, conversionRequests]);
-
-  useEffect(() => {
-    setPage(1);
-  }, [accountTypeFilter, statusFilter, roleFilter, restrictionFilter, conversionFilter, searchTerm]);
-
-  useEffect(() => {
-    if (!actionSuccess) return;
-    const timer = setTimeout(() => setActionSuccess(''), 5000);
-    return () => clearTimeout(timer);
-  }, [actionSuccess]);
-
-  useEffect(() => {
-    const totalPages = Math.max(1, Math.ceil(displayedUsers.length / USERS_PER_PAGE));
-    setPage((prev) => Math.min(prev, totalPages));
-  }, [displayedUsers.length]);
-
-  const totalPages = Math.max(1, Math.ceil(displayedUsers.length / USERS_PER_PAGE));
-  const paginatedUsers = useMemo(() => {
-    const start = (page - 1) * USERS_PER_PAGE;
-    return displayedUsers.slice(start, start + USERS_PER_PAGE);
-  }, [displayedUsers, page]);
-  const rangeStart = displayedUsers.length ? (page - 1) * USERS_PER_PAGE + 1 : 0;
-  const rangeEnd = displayedUsers.length ? Math.min(page * USERS_PER_PAGE, displayedUsers.length) : 0;
-
-  useEffect(() => {
-    const handler = setTimeout(() => {
-      setSearchTerm(searchInput.trim());
-    }, 400);
-    return () => clearTimeout(handler);
-  }, [searchInput]);
-
-  const handleSearchSubmit = (e) => {
-    e.preventDefault();
-    setSearchTerm(searchInput.trim());
-  };
-
-  const handleClearSearch = () => {
-    setSearchInput('');
-    setSearchTerm('');
-  };
-
-  const upsertUser = useCallback((nextUser) => {
-    const normalizedNext = normalizeUserRow(nextUser);
-    setUsers((prev) => {
-      const exists = prev.some((user) => user.id === normalizedNext.id);
-      if (exists) {
-        return prev.map((user) => (user.id === normalizedNext.id ? normalizedNext : user));
-      }
-      return [normalizedNext, ...prev];
-    });
-  }, []);
-
+  const directoryQuery=useQuery({
+    queryKey:['admin','users-directory',directoryScope,page,searchTerm,accountTypeFilter,statusFilter,roleFilter,restrictionFilter,conversionFilter,reviewFilter,recentFilter],
+    queryFn:async({signal})=>{
+      const {data}=await api.get('/admin/users',{signal,params:{paginated:true,page,limit:USERS_PER_PAGE,search:searchTerm||undefined,accountType:accountTypeFilter,status:statusFilter,role:roleFilter,restriction:restrictionFilter,conversion:conversionFilter,review:reviewFilter,recent:recentFilter}});
+      if(!Array.isArray(data?.items)||!data?.pagination||!data?.summary)throw new Error('Le répertoire paginé est indisponible. Actualisez la page.');
+      return data;
+    },
+    enabled:Boolean(authUser?.id||authUser?._id),staleTime:30_000,gcTime:2*60_000,refetchOnWindowFocus:true
+  });
+  const users=useMemo(()=>(directoryQuery.data?.items||[]).map(normalizeUserRow),[directoryQuery.data]);
+  const conversionRequests=directoryQuery.data?.conversionRequests||[];
+  const loading=directoryQuery.isFetching;
+  const initialLoading=directoryQuery.isPending;
+  const error=directoryQuery.error?.response?.data?.message||directoryQuery.error?.message||'';
+  const stats=directoryQuery.data?.summary||{};
+  const filteredTotal=directoryQuery.data?.pagination.total;
+  const totalPages=directoryQuery.data?.pagination.pages||1;
+  const actualPage=directoryQuery.data?.pagination.page||page;
+  const rangeStart=filteredTotal?(actualPage-1)*USERS_PER_PAGE+1:0;
+  const rangeEnd=filteredTotal?Math.min(actualPage*USERS_PER_PAGE,filteredTotal):0;
+  const roleFilterOptions=useMemo(()=>[
+    {value:'all',label:'Tous les rôles'},
+    ...KNOWN_ROLE_ORDER.filter(role=>roleFilter===role||stats.roleBuckets?.[role]>0).map(role=>({value:role,label:formatRoleLabel(role)}))
+  ],[stats.roleBuckets,roleFilter]);
+  useEffect(()=>{setPage(1);},[accountTypeFilter,statusFilter,roleFilter,restrictionFilter,conversionFilter,reviewFilter,recentFilter,searchTerm]);
+  useEffect(()=>{
+    if(directoryQuery.data?.pagination.page&&directoryQuery.data.pagination.page!==page)setPage(directoryQuery.data.pagination.page);
+  },[directoryQuery.data,page]);
+  useEffect(()=>{
+    if(refreshKey)queryClient.invalidateQueries({queryKey:['admin','users-directory',directoryScope]});
+  },[refreshKey,directoryScope,queryClient]);
+  useEffect(()=>{
+    setDetailUser(null);
+    setConversionModal({open:false,user:null,request:null});
+    conversionRequestSequence.current++;
+    return ()=>{conversionRequestSequence.current++;};
+  },[directoryScope]);
+  useEffect(()=>{
+    if(!actionSuccess)return;
+    const timer=setTimeout(()=>setActionSuccess(''),5000);
+    return ()=>clearTimeout(timer);
+  },[actionSuccess]);
+  useEffect(()=>{
+    const handler=setTimeout(()=>setSearchTerm(searchInput.trim()),350);
+    return ()=>clearTimeout(handler);
+  },[searchInput]);
+  const handleSearchSubmit=e=>{e.preventDefault();setSearchTerm(searchInput.trim());};
+  const handleClearSearch=()=>{setSearchInput('');setSearchTerm('');};
+  const upsertUser=useCallback(()=>{setRefreshKey(k=>k+1);},[]);
   const handleBlock = async (user) => {
     const defaultReason = user.blockedReason || '';
     const reason = await appPrompt(
@@ -628,29 +472,57 @@ export default function AdminUsers() {
     }
   };
 
-  const openConversionModal = (user) => {
-    if (!canManageSellers) {
-      setActionError("Vous n'avez pas la permission de gérer les boutiques.");
-      return;
-    }
-    const request = conversionRequests.find((r) => r.user?._id === user.id || r.user === user.id);
-    setConversionModal({ open: true, user, request });
+  const openConversionModal=async(user)=>{
+    if(!canOpenConversion){setActionError("Les demandes boutique sont en consultation limitée pour ce compte.");return;}
+    const request=getUserConversionRequest(user.id);
+    if(!request?._id)return;
+    const sequence=++conversionRequestSequence.current;
+    setActionError('');setDetailUser(null);setConversionModal({open:true,user,request});setConversionLoading(true);
+    try{
+      const {data}=await api.get(`/admin/shop-conversion-requests/${request._id}`);
+      if(sequence!==conversionRequestSequence.current)return;
+      if(data?.status!=='pending'||String(data?.user?._id||data?.user||'')!==String(user.id))throw new Error("Cette demande n'est plus en attente.");
+      setConversionModal({open:true,user,request:{...data,loaded:true}});
+    }catch(e){
+      if(sequence!==conversionRequestSequence.current)return;
+      setActionError(e.response?.data?.message||e.message||'Impossible de charger la demande.');
+      setConversionModal({open:false,user:null,request:null});setRefreshKey(k=>k+1);
+    }finally{if(sequence===conversionRequestSequence.current)setConversionLoading(false);}
   };
-
-  const closeConversionModal = () => {
-    setConversionModal({ open: false, user: null, request: null });
+  const closeConversionModal=()=>{
+    conversionRequestSequence.current++;
+    setConversionModal({open:false,user:null,request:null});setConversionLoading(false);
+    if(searchParams.has('shopConversionRequestId'))setSearchParams(current=>{const next=new URLSearchParams(current);next.delete('shopConversionRequestId');return next;},{replace:true});
   };
+  // Notifications link directly to a conversion request, even if the seller is
+  // not on the currently visible page.
+  const linkedConversionId=searchParams.get('shopConversionRequestId');
+  useEffect(()=>{
+    if(!linkedConversionId||!/^[a-f0-9]{24}$/i.test(linkedConversionId))return;
+    if(!canOpenConversion){setActionError('Ce compte ne peut pas ouvrir la fiche de conversion.');return;}
+    const controller=new AbortController();
+    const sequence=++conversionRequestSequence.current;
+    setConversionLoading(true);
+    api.get(`/admin/shop-conversion-requests/${linkedConversionId}`,{signal:controller.signal})
+      .then(({data})=>{
+        if(sequence!==conversionRequestSequence.current)return;
+        if(!data?.user?._id||data.status!=='pending')throw new Error("Cette demande n'est plus en attente.");
+        setConversionModal({open:true,user:normalizeUserRow(data.user),request:{...data,loaded:true}});
+      }).catch(error=>{
+        if(sequence===conversionRequestSequence.current&&error.name!=='CanceledError')setActionError(error.response?.data?.message||error.message||'Impossible de charger la demande.');
+      }).finally(()=>{if(sequence===conversionRequestSequence.current)setConversionLoading(false);});
+    return ()=>{controller.abort();conversionRequestSequence.current++;};
+  },[linkedConversionId,canOpenConversion,directoryScope]);
 
   const handleApproveConversion = async (requestId) => {
-    if (!canManageSellers) {
-      setActionError("Vous n'avez pas la permission de gérer les boutiques.");
+    if (!canManageSellers || !conversionModal.request?.loaded || conversionModal.request.status !== 'pending') {
+      setActionError("La demande doit être chargée et en attente de traitement.");
       return;
     }
     setConversionLoading(true);
     setActionError('');
     try {
       await api.patch(`/admin/shop-conversion-requests/${requestId}/approve`);
-      setConversionRequests((prev) => prev.filter((r) => r._id !== requestId));
       closeConversionModal();
       setRefreshKey((k) => k + 1);
     } catch (e) {
@@ -677,7 +549,6 @@ export default function AdminUsers() {
       await api.patch(`/admin/shop-conversion-requests/${requestId}/reject`, {
         rejectionReason: reason || ''
       });
-      setConversionRequests((prev) => prev.filter((r) => r._id !== requestId));
       closeConversionModal();
       setRefreshKey((k) => k + 1);
     } catch (e) {
@@ -931,12 +802,7 @@ export default function AdminUsers() {
     setTogglingChatTemplateUserId(user.id);
     try {
       const { data } = await api.patch(`/admin/chat-template-managers/${user.id}/toggle`);
-      const nextGranted = Boolean(data?.user?.canManageChatTemplates);
-      setUsers((prev) =>
-        prev.map((item) =>
-          item.id === user.id ? { ...item, canManageChatTemplates: nextGranted } : item
-        )
-      );
+      setRefreshKey(k => k + 1);
     } catch (e) {
       setActionError(
         e.response?.data?.message ||
@@ -949,7 +815,7 @@ export default function AdminUsers() {
   };
 
   const getUserConversionRequest = (userId) => {
-    return conversionRequests.find((r) => r.user?._id === userId || r.user === userId);
+    return conversionRequests.find((r) => String(r.user?._id || r.user || '') === String(userId));
   };
 
   const handleRefresh = () => {
@@ -1186,7 +1052,7 @@ export default function AdminUsers() {
     });
     setActionError('');
     setRestrictionModal({ open: true, user });
-    setRestrictionMenuOpen(null);
+    setDetailUser(null);
   }, [canManageUsers]);
 
   const closeRestrictionModal = useCallback(() => {
@@ -1210,8 +1076,7 @@ export default function AdminUsers() {
         reason: restrictionForm.reason
       });
       // Refresh user data
-      const { data } = await api.get('/admin/users', { params: { limit: 100, search: searchTerm || undefined, accountType: accountTypeFilter !== 'all' ? accountTypeFilter : undefined } });
-      setUsers(Array.isArray(data) ? data.map(normalizeUserRow) : []);
+      setRefreshKey(k => k + 1);
       closeRestrictionModal();
     } catch (e) {
       setActionError(e.response?.data?.message || e.message || 'Erreur lors de l\'application de la restriction.');
@@ -1229,8 +1094,7 @@ export default function AdminUsers() {
     setActionError('');
     try {
       await api.delete(`/admin/users/${userId}/restrictions/${restrictionType}`);
-      const { data } = await api.get('/admin/users', { params: { limit: 100, search: searchTerm || undefined, accountType: accountTypeFilter !== 'all' ? accountTypeFilter : undefined } });
-      setUsers(Array.isArray(data) ? data.map(normalizeUserRow) : []);
+      setRefreshKey(k => k + 1);
     } catch (e) {
       setActionError(e.response?.data?.message || e.message || 'Erreur lors de la suppression de la restriction.');
     } finally {
@@ -1470,12 +1334,12 @@ export default function AdminUsers() {
     const isShopAccount = user.accountType === 'shop';
     const hasShopLocation = Boolean(getLocationCoordinates(user.shopLocation));
     const conversionRequest = getUserConversionRequest(user.id);
-    const itemClass = 'flex w-full items-center gap-2 px-3 py-2 text-xs font-medium text-left text-neutral-700 hover:bg-neutral-50 disabled:opacity-40 disabled:cursor-not-allowed';
+    const itemClass = 'flex min-h-11 touch-target w-full items-center gap-2 px-3 py-2 text-sm font-medium text-left text-neutral-700 hover:bg-neutral-50 disabled:opacity-40 disabled:cursor-not-allowed';
     const run = (fn) => () => { closeMenu(); fn(); };
 
     return (
       <>
-        {user.accountType !== 'shop' && conversionRequest && (
+        {conversionRequest && canOpenConversion && (
           <button type="button" onClick={run(() => openConversionModal(user))} className={itemClass}>
             <BuildingStorefrontIcon className="text-neutral-400 h-3.5 w-3.5" /> Demande boutique
           </button>
@@ -1668,6 +1532,7 @@ export default function AdminUsers() {
     canManagePermissions,
     canManageDeliveryProfiles,
     canManageSellers,
+    canOpenConversion,
     canResetPasswords,
     canRevokeRoles,
     canViewLogs,
@@ -1698,921 +1563,244 @@ export default function AdminUsers() {
     verifyingShopId
   ]);
 
-  return (
-    <div className="mx-auto max-w-7xl space-y-5 px-3 py-4 sm:px-5 md:px-6 lg:px-8">
-      {/* ─── Professional Dashboard Header ─── */}
-      <header className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm">
-        <div className="border-b border-neutral-100 bg-neutral-50/50 px-5 py-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFF0E4] text-[#e85d00]">
-                <ShieldExclamationIcon className="h-[18px] w-[18px]" />
-              </div>
-              <div>
-                <p className="text-[11px] font-black uppercase tracking-[0.15em] text-[#e85d00]">Communauté</p>
-                <h1 className="text-xl font-black tracking-tight text-neutral-900 sm:text-2xl">
-                  Utilisateurs &amp; Rôles
-                </h1>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {isFounder && canViewLogs && (
-                <button
-                  type="button"
-                  onClick={openFounderAuditModal}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
-                >
-                  <ClockIcon className="h-3.5 w-3.5" />
-                  Timeline
-                </button>
-              )}
-              <Link
-                to="/admin"
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-50"
-              >
-                <ArrowLeftIcon className="h-3.5 w-3.5" />
-                Dashboard
-              </Link>
-              <button
-                type="button"
-                onClick={handleRefresh}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-50"
-              >
-                <ArrowPathIcon className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-                Actualiser
-              </button>
-            </div>
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1 rounded-full bg-neutral-100 px-2.5 py-1 text-[11px] font-semibold text-neutral-600">
-              <span className="h-1.5 w-1.5 rounded-full bg-neutral-500" />
-              {displayedUsers.length} utilisateur{displayedUsers.length !== 1 ? 's' : ''}
-            </span>
-            {roleFilter !== 'all' && (
-              <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${getRoleBadgeClass(roleFilter)}`}>
-                <span className="h-1.5 w-1.5 rounded-full bg-current opacity-50" />
-                {formatRoleLabel(roleFilter)}
-              </span>
-            )}
-            {searchTerm && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700">
-                <MagnifyingGlassIcon className="h-3 w-3" />
-                &quot;{searchTerm}&quot;
-              </span>
-            )}
-            {isScopedCountryAdmin && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF0E4] px-2.5 py-1 text-[11px] font-bold text-[#e85d00]">
-                <GlobeAltIcon className="h-3 w-3" />
-                Pays assigné{assignedCountries.length > 1 ? 's' : ''} : {assignedCountryLabel || '…'}
-              </span>
-            )}
-          </div>
-        </div>
+  const openTab = (type) => {
+    setPage(1);
+    setAccountTypeFilter(type === 'attention' ? 'all' : type);
+    setReviewFilter(type === 'attention' ? 'attention' : 'all');
+    setRecentFilter('all');
+    setConversionFilter('all');
+  };
+  const openPendingConversions = () => {
+    setPage(1);
+    setAccountTypeFilter('all');
+    setReviewFilter('all');
+    setRecentFilter('all');
+    setStatusFilter('all');
+    setRoleFilter('all');
+    setRestrictionFilter('all');
+    setConversionFilter('pending_conversion');
+    handleClearSearch();
+  };
+  const activeTab = reviewFilter === 'attention' || conversionFilter !== 'all' ? 'attention' : accountTypeFilter;
+  const activeFilterCount = [statusFilter, roleFilter, restrictionFilter, conversionFilter].filter(value => value !== 'all').length;
+  const displayedDetail = users.find(user => user.id === detailUser) || null;
+  const metric = value => value == null ? '—' : formatNumber(value);
+  const surface = 'rounded-xl border border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-900';
+  const primaryBtn = 'inline-flex min-h-11 touch-target items-center justify-center gap-1.5 rounded-lg bg-[#e85d00] px-3 text-xs font-semibold text-white hover:bg-[#cb5100] disabled:opacity-50';
+  const secondaryBtn = 'inline-flex min-h-11 touch-target items-center justify-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-40 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100';
+  const pill = (selected) => `inline-flex min-h-11 touch-target items-center gap-1.5 whitespace-normal rounded-lg border px-3 text-xs font-semibold transition ${selected ? 'border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900' : 'border-neutral-200 text-neutral-600 dark:border-neutral-700 dark:text-neutral-300'}`;
+  const statusPill = (tone = 'neutral') => `inline-flex max-w-full items-center gap-1 rounded-md px-2 py-1 text-xs font-medium ${tone === 'green' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' : tone === 'amber' ? 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300' : tone === 'red' ? 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300' : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'}`;
+  const accountStatus = user => user.isBlocked ? ['Suspendu','red'] : user.isLocked ? ['Verrouillé','amber'] : user.isActive === false ? ['Désactivé','amber'] : ['Actif','green'];
+  const needsReview = user => Boolean(getUserConversionRequest(user.id) || user.reactivationRequest?.status === 'pending' ||
+    (user.accountType === 'shop' && (!user.shopVerified || user.shopLocationNeedsReview)));
+  const displayName = user => (user.accountType === 'shop' ? user.shopName || user.name : user.name) || 'Utilisateur';
 
-        {/* ─── Stats Grid ─── */}
-        <div className="grid grid-cols-2 gap-px bg-neutral-100 sm:grid-cols-3 xl:grid-cols-6">
-          {/* Total */}
-          <div className="flex flex-col gap-1 bg-white px-4 py-3.5">
-            <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-neutral-100">
-                <UserIcon className="text-neutral-600 h-3.5 w-3.5" />
-              </div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-neutral-400">Total</p>
-            </div>
-            <p className="text-2xl font-bold tabular-nums tracking-tight text-neutral-900">{formatNumber(stats.total)}</p>
-          </div>
-          {/* Actifs */}
-          <div className="flex flex-col gap-1 bg-white px-4 py-3.5">
-            <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-100">
-                <CheckCircleIcon className="text-emerald-600 h-3.5 w-3.5" />
-              </div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-neutral-400">Actifs</p>
-            </div>
-            <p className="text-2xl font-bold tabular-nums tracking-tight text-emerald-600">{formatNumber(stats.active)}</p>
-          </div>
-          {/* Suspendus */}
-          <div className="flex flex-col gap-1 bg-white px-4 py-3.5">
-            <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-red-100">
-                <NoSymbolIcon className="text-red-600 h-3.5 w-3.5" />
-              </div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-neutral-400">Suspendus</p>
-            </div>
-            <p className="text-2xl font-bold tabular-nums tracking-tight text-red-600">{formatNumber(stats.blocked)}</p>
-          </div>
-          {/* Boutiques */}
-          <div className="flex flex-col gap-1 bg-white px-4 py-3.5">
-            <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-violet-100">
-                <BuildingStorefrontIcon className="text-violet-600 h-3.5 w-3.5" />
-              </div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-neutral-400">Boutiques</p>
-            </div>
-            <p className="text-2xl font-bold tabular-nums tracking-tight text-neutral-900">{formatNumber(stats.shops)}</p>
-          </div>
-          {/* Livreurs */}
-          <div className="flex flex-col gap-1 bg-white px-4 py-3.5">
-            <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan-100">
-                <TruckIcon className="text-cyan-600 h-3.5 w-3.5" />
-              </div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-neutral-400">Livreurs</p>
-            </div>
-            <p className="text-2xl font-bold tabular-nums tracking-tight text-cyan-600">{formatNumber(stats.deliveryAgents)}</p>
-          </div>
-          {/* Demandes shop */}
-          <div className="flex flex-col gap-1 bg-white px-4 py-3.5">
-            <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-100">
-                <ClockIcon className="text-amber-600 h-3.5 w-3.5" />
-              </div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-neutral-400">En attente</p>
-            </div>
-            <p className="text-2xl font-bold tabular-nums tracking-tight text-amber-600">{formatNumber(stats.pendingConversion)}</p>
-          </div>
+  return (
+    <div className="mx-auto max-w-7xl space-y-3 px-3 py-4 text-neutral-900 dark:text-neutral-100 sm:px-6 lg:space-y-4">
+      <header className="flex flex-wrap items-start justify-between gap-3 bg-transparent">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-[26px] font-bold leading-tight tracking-tight lg:text-[30px]">Utilisateurs</h1>
+          <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">Suivez les inscriptions et activez les boutiques.</p>
+          {isScopedCountryAdmin && <p className="mt-2 break-words text-xs font-medium text-[#b94d08] dark:text-orange-300">Pays assigné{assignedCountries.length > 1 ? 's' : ''} : {assignedCountryLabel || '…'} · Consultation</p>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {isFounder && canViewLogs && <button type="button" onClick={openFounderAuditModal} className={secondaryBtn}><ClockIcon className="h-4 w-4" />Historique</button>}
+          <button type="button" onClick={handleRefresh} aria-label="Actualiser les utilisateurs" title="Actualiser" className={`${secondaryBtn} min-w-11`}>
+            <ArrowPathIcon className={`h-5 w-5 ${loading ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">Actualiser</span>
+          </button>
         </div>
       </header>
 
-      {/* ─── Role Distribution + Filters ─── */}
-      <section className="rounded-2xl border border-neutral-200 bg-white shadow-sm">
-        {/* Role Filter — single control, doubles as the role distribution readout */}
-        {roleFilterOptions.length > 1 && (
-          <div className="border-b border-neutral-100 px-4 py-3 sm:px-5">
-            <p className="mb-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-neutral-400">Rôles</p>
-            <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              <button
-                type="button"
-                onClick={() => setRoleFilter('all')}
-                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
-                  roleFilter === 'all'
-                    ? 'bg-neutral-900 text-white shadow-sm'
-                    : 'border border-neutral-200 bg-neutral-50 text-neutral-600 hover:bg-neutral-100'
-                }`}
-              >
-                Tous
-                <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                  roleFilter === 'all' ? 'bg-white/20' : 'bg-neutral-200 text-neutral-500'
-                }`}>
-                  {formatNumber(stats.total)}
-                </span>
-              </button>
-              {roleFilterOptions
-                .filter((option) => option.value !== 'all')
-                .map((option) => {
-                  const count = Number(stats.roleBuckets?.[option.value] || 0);
-                  const active = roleFilter === option.value;
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => setRoleFilter(active ? 'all' : option.value)}
-                      aria-pressed={active}
-                      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
-                        active
-                          ? `${getRoleBadgeClass(option.value)} shadow-sm ring-1 ring-inset ring-current/25`
-                          : 'border border-neutral-200 bg-neutral-50 text-neutral-600 hover:bg-neutral-100'
-                      }`}
-                    >
-                      {option.label}
-                      <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                        active ? 'bg-white/30' : 'bg-neutral-200 text-neutral-500'
-                      }`}>
-                        {count}
-                      </span>
-                    </button>
-                  );
-                })}
-            </div>
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        {[
+          ['Comptes', stats.total, 'Tous les comptes', ''],
+          ['Nouveaux · 7 j', stats.new7d, 'Inscriptions récentes', 'text-emerald-700 dark:text-emerald-400'],
+          ['Boutiques', stats.shops, stats.verifiedShops == null ? 'Certifications' : `Dont ${formatNumber(stats.verifiedShops)} vérifiée${stats.verifiedShops === 1 ? '' : 's'}`, ''],
+          ['Conversions', stats.pendingConversion, canViewConversions ? 'Demandes en attente' : 'Accès non autorisé', 'text-[#b94d08] dark:text-orange-300']
+        ].map(([label, value, caption, color]) => (
+          <div key={label} className={`${surface} min-w-0 p-3 sm:p-4`}>
+            <p className="text-xs font-semibold text-neutral-600 dark:text-neutral-400">{label}</p>
+            <p className={`mt-1 text-2xl font-bold tabular-nums tracking-tight sm:text-3xl ${color}`}>{metric(value)}</p>
+            <p className="mt-1 text-[11px] leading-snug text-neutral-500 dark:text-neutral-400">{caption}</p>
           </div>
-        )}
+        ))}
+      </div>
 
-        {/* MagnifyingGlassIcon + Filters */}
-        <form onSubmit={handleSearchSubmit} className="px-4 py-3 sm:px-5">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-            {/* MagnifyingGlassIcon bar */}
-            <div className="relative flex-1">
-              <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400 h-4 w-4" />
-              <input
-                type="search"
-                placeholder="Rechercher nom, email ou téléphone…"
-                className="min-h-0 w-full rounded-lg border border-neutral-200 bg-neutral-50 py-2 pl-9 pr-3 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus:ring-1 focus:ring-neutral-400 transition"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-              />
-            </div>
-
-            {/* Desktop filters */}
-            {!isMobileView ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={accountTypeFilter}
-                  onChange={(e) => setAccountTypeFilter(e.target.value)}
-                  className="w-auto min-h-0 rounded-lg border border-neutral-200 bg-white px-2.5 py-2 text-xs font-medium text-neutral-700 focus:border-neutral-400 focus:outline-none focus:ring-1 focus:ring-neutral-400"
-                >
-                  {accountFilterOptions.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  className={`w-auto min-h-0 rounded-lg border px-2.5 py-2 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-neutral-400 ${
-                    statusFilter !== 'all'
-                      ? 'border-neutral-400 bg-neutral-100 text-neutral-800'
-                      : 'border-neutral-200 bg-white text-neutral-700'
-                  }`}
-                >
-                  {statusFilterOptions.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
-                <select
-                  value={restrictionFilter}
-                  onChange={(e) => setRestrictionFilter(e.target.value)}
-                  className={`w-auto min-h-0 rounded-lg border px-2.5 py-2 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-neutral-400 ${
-                    restrictionFilter !== 'all'
-                      ? 'border-amber-400 bg-amber-50 text-amber-700'
-                      : 'border-neutral-200 bg-white text-neutral-700'
-                  }`}
-                >
-                  {restrictionFilterOptions.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
-                <select
-                  value={conversionFilter}
-                  onChange={(e) => setConversionFilter(e.target.value)}
-                  className={`w-auto min-h-0 rounded-lg border px-2.5 py-2 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-neutral-400 ${
-                    conversionFilter !== 'all'
-                      ? 'border-teal-500 bg-teal-50 text-teal-700'
-                      : 'border-neutral-200 bg-white text-neutral-700'
-                  }`}
-                >
-                  {conversionFilterOptions.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
-              </div>
-            ) : null}
-
-            {/* Action buttons */}
-            <div className="flex gap-2">
-              <button
-                type="submit"
-                className="rounded-lg bg-neutral-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-neutral-800"
-              >
-                Rechercher
-              </button>
-              {searchTerm && (
-                <button
-                  type="button"
-                  onClick={handleClearSearch}
-                  className="rounded-lg border border-neutral-200 bg-white px-3 py-2 text-xs font-medium text-neutral-600 transition hover:bg-neutral-50"
-                >
-                  Effacer
-                </button>
-              )}
-            </div>
+      {canViewConversions && stats.pendingConversion > 0 && (
+        <section className="flex items-center justify-between gap-2 rounded-xl border border-orange-200 bg-[#fff7ed] p-3 dark:border-orange-900 dark:bg-orange-950/40">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-[#92400e] dark:text-orange-200">{formatNumber(stats.pendingConversion)} demande{stats.pendingConversion === 1 ? '' : 's'} boutique</p>
+            <p className="mt-0.5 text-xs text-[#946845] dark:text-orange-300">Priorité : examiner les conversions.</p>
           </div>
+          <button type="button" onClick={openPendingConversions} className="min-h-11 touch-target shrink-0 rounded-lg px-2 text-xs font-bold text-[#b94d08] hover:bg-orange-100 dark:text-orange-300 dark:hover:bg-orange-900" aria-label={canOpenConversion ? 'Examiner les demandes boutique' : 'Afficher les demandes boutique'}>{canOpenConversion ? 'Examiner' : 'Afficher'} <span aria-hidden="true">›</span></button>
+        </section>
+      )}
 
-          {/* Mobile filter pills */}
-          {isMobileView && (
-            <div className="mt-3 space-y-2">
+      <section className={surface}>
+        <nav aria-label="Catégories de comptes" className="flex flex-wrap border-b border-neutral-200 px-2 dark:border-neutral-700 sm:px-4">
+          {[['all','Tous'], ['person','Particuliers'], ['shop','Boutiques'], ['attention','À examiner']].map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={activeTab === value} onClick={() => openTab(value)}
+              className={`min-h-12 touch-target-lg flex-1 basis-auto whitespace-nowrap border-b-2 px-1.5 text-xs font-semibold sm:flex-none sm:px-5 sm:text-sm ${activeTab === value ? 'border-[#e85d00] text-[#b94d08] dark:text-orange-300' : 'border-transparent text-neutral-500 dark:text-neutral-400'}`}>{label}</button>
+          ))}
+        </nav>
+        <form onSubmit={handleSearchSubmit} className="space-y-2 px-3 py-3 sm:px-4">
+          <div className="flex gap-2">
+            <div className="relative min-w-0 flex-1">
+              <MagnifyingGlassIcon className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+              <input type="search" aria-label="Rechercher les utilisateurs" placeholder="Nom, boutique, téléphone…" maxLength={200} value={searchInput}
+                onChange={e => setSearchInput(e.target.value)} className="min-h-11 w-full rounded-lg border border-neutral-200 bg-white py-2 pl-9 pr-3 text-sm dark:border-neutral-700 dark:bg-neutral-800" />
+            </div>
+            <button type="button" onClick={() => setFiltersOpen(open => !open)} aria-expanded={filtersOpen} className={secondaryBtn}>
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z" /></svg>
+              Filtres{activeFilterCount ? ` (${activeFilterCount})` : ''}
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" aria-pressed={recentFilter === 'all' && reviewFilter === 'all' && conversionFilter === 'all'} onClick={() => { setRecentFilter('all'); setReviewFilter('all'); setConversionFilter('all'); }} className={pill(recentFilter === 'all' && reviewFilter === 'all' && conversionFilter === 'all')}>Tous{accountTypeFilter === 'all' && stats.total != null ? ` ${metric(stats.total)}` : ''}</button>
+            <button type="button" aria-pressed={recentFilter === '7d'} onClick={() => { setRecentFilter(current => current === '7d' ? 'all' : '7d'); setReviewFilter('all'); setConversionFilter('all'); }} className={pill(recentFilter === '7d')}>Nouveaux{accountTypeFilter === 'all' && stats.new7d != null ? ` ${metric(stats.new7d)}` : ''}</button>
+            <button type="button" aria-pressed={reviewFilter === 'attention'} onClick={() => openTab(reviewFilter === 'attention' ? 'all' : 'attention')} className={pill(reviewFilter === 'attention')}>À vérifier</button>
+          </div>
+          {filtersOpen && (
+            <div className="grid gap-2 rounded-lg bg-neutral-50 p-3 dark:bg-neutral-800 sm:grid-cols-2 lg:grid-cols-4">
               {[
-                { label: 'Type', options: accountFilterOptions, value: accountTypeFilter, setter: setAccountTypeFilter, activeClass: 'bg-neutral-900 text-white' },
-                { label: 'Statut', options: statusFilterOptions, value: statusFilter, setter: setStatusFilter, activeClass: 'bg-neutral-900 text-white' },
-                { label: 'Restriction', options: restrictionFilterOptions, value: restrictionFilter, setter: setRestrictionFilter, activeClass: 'bg-amber-600 text-white' },
-                { label: 'Conversion', options: conversionFilterOptions, value: conversionFilter, setter: setConversionFilter, activeClass: 'bg-teal-600 text-white' }
-              ].map((group) => (
-                <div key={group.label} className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-400 w-16 shrink-0">{group.label}</span>
-                  <div className="flex gap-1 overflow-x-auto pb-0.5">
-                    {group.options.map((option) => (
-                      <button
-                        key={option.value}
-                        type="button"
-                        onClick={() => group.setter(option.value)}
-                        className={`flex-shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold transition ${
-                          group.value === option.value
-                            ? group.activeClass || `${getRoleBadgeClass(option.value)} shadow-sm`
-                            : 'border border-neutral-200 bg-white text-neutral-500'
-                        }`}
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                ['Rôle', roleFilterOptions, roleFilter, setRoleFilter],
+                ['Statut', statusFilterOptions, statusFilter, setStatusFilter],
+                ['Restrictions', restrictionFilterOptions, restrictionFilter, setRestrictionFilter],
+                ...(canViewConversions ? [['Conversion', conversionFilterOptions, conversionFilter, setConversionFilter]] : [])
+              ].map(([label, options, value, setter]) => (
+                <label key={label} className="block min-w-0 text-xs font-medium text-neutral-600 dark:text-neutral-300">{label}
+                  <select className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-neutral-200 bg-white px-2 text-sm dark:border-neutral-700 dark:bg-neutral-900" aria-label={label}
+                    value={value} onChange={e => setter(e.target.value)}>
+                    {options.map(option => <option key={option.value} value={option.value}>{option.label}{label === 'Rôle' && option.value !== 'all' && stats.roleBuckets?.[option.value] != null ? ` (${stats.roleBuckets[option.value]})` : ''}</option>)}
+                  </select>
+                </label>
               ))}
+              <button type="button" onClick={() => { setStatusFilter('all'); setRoleFilter('all'); setRestrictionFilter('all'); setConversionFilter('all'); setRecentFilter('all'); setReviewFilter('all'); }} className={secondaryBtn}>Réinitialiser les filtres</button>
             </div>
           )}
+          <p role="status" className="text-xs text-neutral-500 dark:text-neutral-400">{filteredTotal == null ? 'Comptes dans le périmètre autorisé' : `${formatNumber(filteredTotal)} compte${filteredTotal === 1 ? '' : 's'} dans le périmètre autorisé`}{loading && !initialLoading ? ' · Actualisation…' : ''}</p>
         </form>
 
-        {/* ─── Messages ─── */}
-        {error && (
-          <div className="mx-4 mb-3 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700 sm:mx-5">
-            <ExclamationCircleIcon className="mr-2 inline-block h-4 w-4" />
-            {error}
-          </div>
-        )}
-        {actionError && (
-          <div className="mx-4 mb-3 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700 sm:mx-5">
-            <ExclamationCircleIcon className="mr-2 inline-block h-4 w-4" />
-            {actionError}
-          </div>
-        )}
-        {actionSuccess && (
-          <div className="mx-4 mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-700 sm:mx-5">
-            <CheckCircleIcon className="mr-2 inline-block h-4 w-4" />
-            {actionSuccess}
-          </div>
-        )}
+        {error && <div role="alert" className="mx-3 mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{error} <button type="button" onClick={handleRefresh} className="ml-2 font-bold underline">Réessayer</button></div>}
+        {actionError && <div role="alert" className="mx-3 mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{actionError}</div>}
+        {actionSuccess && <div role="status" className="mx-3 mb-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">{actionSuccess}</div>}
 
-        {/* ─── UserIcon List ─── */}
+        <div className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.25fr)_106px] gap-4 border-y border-neutral-100 bg-neutral-50 px-4 py-3 text-xs font-semibold text-neutral-500 dark:border-neutral-800 dark:bg-neutral-800 lg:grid">
+          <span>Utilisateur</span><span>Type et rôle</span><span>Vérification et statut</span><span className="text-right">Action</span>
+        </div>
+        <div aria-busy={loading} className="divide-y divide-neutral-100 border-t border-neutral-100 dark:divide-neutral-800 dark:border-neutral-800">
+          {initialLoading && !error ? <div className="px-4 py-10 text-center text-sm text-neutral-500"><ArrowPathIcon className="mx-auto mb-2 h-5 w-5 animate-spin" />Chargement des utilisateurs…</div> : !users.length ? (
+            <div className="px-4 py-10 text-center text-sm text-neutral-500"><p className="font-semibold">{error ? 'Liste indisponible' : 'Aucun utilisateur trouvé'}</p><p className="mt-1 text-xs">Modifiez les filtres ou réessayez.</p></div>
+          ) : users.map(user => {
+            const pending = getUserConversionRequest(user.id);
+            const status = accountStatus(user);
+            const reviewAction = needsReview(user) && !isScopedCountryAdmin;
+            const isShop = user.accountType === 'shop';
+            return (
+              <article key={user.id} data-admin-user={user.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2.5 px-3 py-3 sm:px-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.25fr)_106px] lg:gap-4">
+                <div className="col-span-2 flex min-w-0 items-center gap-3 lg:col-span-1">
+                  <div className={`grid h-11 w-11 flex-none place-items-center overflow-hidden rounded-lg text-sm font-semibold ${isShop ? 'bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300' : 'bg-neutral-100 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-300'}`}>
+                    {resolveUserProfileImage(user) ? <img src={resolveUserProfileImage(user)} alt="" loading="lazy" className="h-full w-full object-cover" /> : displayName(user).slice(0, 2).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-semibold leading-snug">{pending?.shopName || displayName(user)}</p>
+                    <p className="mt-1 break-words text-xs text-neutral-500 dark:text-neutral-400">{pending ? 'Demande de conversion' : `Inscrit le ${formatDate(user.createdAt)}`}{user.city ? ` · ${user.city}` : ''}</p>
+                  </div>
+                </div>
+                <div className="hidden min-w-0 flex-wrap gap-1 lg:flex">
+                  <span className={statusPill()}>{accountTypeLabels[user.accountType] || 'Compte'}</span>
+                  {user.role !== 'user' && <span className={statusPill()}>{formatRoleLabel(user.role)}</span>}
+                </div>
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  {pending ? <span className={statusPill('amber')}>Conversion en attente</span> : isShop ? <span className={statusPill(user.shopVerified ? 'green' : 'amber')}>{user.shopVerified ? 'Vérifiée' : 'Boutique à vérifier'}</span> : <span className={statusPill(user.emailVerified ? 'green' : 'amber')}>{user.emailVerified ? 'E-mail vérifié' : user.email ? 'E-mail à confirmer' : 'E-mail non ajouté'}</span>}
+                  <span className={statusPill(status[1])}>{status[0]}</span>
+                  {user.reactivationRequest?.status === 'pending' && <span className={statusPill('amber')}>Réactivation demandée</span>}
+                  {user.shopLocationNeedsReview && <span className={statusPill('amber')}>GPS à valider</span>}
+                  {getActiveRestrictionsCount(user) > 0 && <span className={statusPill('amber')}>{getActiveRestrictionsCount(user)} restriction(s)</span>}
+                  <span className={`${statusPill()} lg:hidden`}>{accountTypeLabels[user.accountType] || 'Compte'}</span>
+                </div>
+                <div className="flex justify-end">
+                  <button type="button" className={pending && canOpenConversion ? primaryBtn : secondaryBtn} aria-label={`${reviewAction ? 'Examiner' : 'Détails'} ${displayName(user)}`}
+                    onClick={() => pending && canOpenConversion ? openConversionModal(user) : setDetailUser(user.id)} disabled={conversionLoading && Boolean(pending)}>
+                    {reviewAction ? 'Examiner' : 'Détails'} <span aria-hidden="true">›</span>
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
 
-        {isMobileView ? (
-          <div className="divide-y divide-neutral-100">
-            {loading ? (
-              <div className="px-4 py-12 text-center sm:px-5">
-                <ArrowPathIcon className="mx-auto animate-spin text-neutral-300 h-5 w-5" />
-                <p className="mt-3 text-sm text-neutral-400">Chargement des utilisateurs…</p>
+        {filteredTotal > 0 && (
+          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 px-3 py-3 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400 sm:px-4">
+            <p>{formatNumber(rangeStart)}–{formatNumber(rangeEnd)} sur {formatNumber(filteredTotal)}</p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button type="button" onClick={() => setPage(current => Math.max(1, current - 1))} disabled={actualPage <= 1 || loading} className={secondaryBtn}>‹ Précédent</button>
+              <span className="tabular-nums" aria-label={`Page ${actualPage} sur ${totalPages}`}>{actualPage}/{totalPages}</span>
+              <button type="button" onClick={() => setPage(current => Math.min(totalPages, current + 1))} disabled={actualPage >= totalPages || loading} className={secondaryBtn}>Suivant ›</button>
+            </div>
+          </footer>
+        )}
+      </section>
+
+      {displayedDetail && (
+        <BaseModal isOpen onClose={() => setDetailUser(null)} size="lg" ariaLabel={`Détails de ${displayName(displayedDetail)}`} panelClassName="max-h-[90dvh] p-0">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-neutral-200 p-4 dark:border-neutral-700">
+            <div className="min-w-0">
+              <h2 className="break-words text-lg font-bold">{displayName(displayedDetail)}</h2>
+              <p className="text-xs text-neutral-500">Fiche du compte · {formatRoleLabel(displayedDetail.role)}</p>{getUserConversionRequest(displayedDetail.id) && !canOpenConversion && <p className="mt-1 text-xs text-amber-700">Demande boutique en attente · consultation limitée.</p>}
+            </div>
+            <button type="button" aria-label="Fermer la fiche utilisateur" className="grid h-11 w-11 touch-target shrink-0 place-items-center text-neutral-500" onClick={() => setDetailUser(null)}><XMarkIcon className="h-5 w-5" /></button>
+          </div>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+            {actionError && <p role="alert" className="text-sm text-red-700">{actionError}</p>}
+            <div className={`${surface} space-y-2 p-3 text-sm`}>
+              <div className="flex flex-wrap gap-1.5"><span className={statusPill(accountStatus(displayedDetail)[1])}>{accountStatus(displayedDetail)[0]}</span><span className={statusPill()}>{accountTypeLabels[displayedDetail.accountType]}</span>{displayedDetail.accountType === 'shop' && <VerifiedBadge verified={Boolean(displayedDetail.shopVerified)} />}</div>
+              <p className="break-all"><span className="font-semibold">E-mail :</span> {displayedDetail.email || 'Non ajouté'} {displayedDetail.emailVerified && <CheckCircleIcon aria-label="Vérifié" className="inline h-4 w-4 text-emerald-600" />}</p>
+              <p className="break-all"><span className="font-semibold">Téléphone :</span> {displayedDetail.phone || 'Non ajouté'} {displayedDetail.phoneVerified && <CheckCircleIcon aria-label="Vérifié" className="inline h-4 w-4 text-emerald-600" />}</p>
+              <p><span className="font-semibold">Inscription :</span> {formatDateTime(displayedDetail.createdAt)}</p>
+              {(displayedDetail.city || displayedDetail.preferredCity) && <p><span className="font-semibold">Ville :</span> {displayedDetail.city || displayedDetail.preferredCity}</p>}
+              {displayedDetail.isBlocked && <p className="break-words text-red-700 dark:text-red-300">Compte suspendu depuis le {formatDate(displayedDetail.blockedAt)}{displayedDetail.blockedReason ? ` · ${displayedDetail.blockedReason}` : ''}</p>}
+              {displayedDetail.isLocked && <p className="break-words text-amber-700 dark:text-amber-300">Compte verrouillé · {formatDate(displayedDetail.lockedAt)}{displayedDetail.lockReason ? ` · ${displayedDetail.lockReason}` : ''}</p>}
+              {displayedDetail.isActive === false && displayedDetail.deactivatedAt && <p>Compte désactivé le {formatDate(displayedDetail.deactivatedAt)}</p>}
+            </div>
+            {displayedDetail.accountType === 'shop' && (
+              <div className={`${surface} space-y-2 p-3 text-sm`}>
+                <p className="font-semibold">Boutique</p>
+                <p className="break-words">{displayedDetail.shopName} · {formatNumber(displayedDetail.followersCount)} abonnés</p>
+                {displayedDetail.shopAddress && <p className="break-words">{displayedDetail.shopAddress}</p>}
+                <Link to={buildShopPath(displayedDetail)} className="inline-flex min-h-11 touch-target items-center font-semibold text-[#b94d08] dark:text-orange-300">Voir la boutique ›</Link>
+                {(displayedDetail.shopLocationNeedsReview || getLocationCoordinates(displayedDetail.shopLocation) || displayedDetail.shopLocationReviewStatus === 'rejected') && <div className="rounded-lg bg-neutral-50 p-3 dark:bg-neutral-800"><p className="font-semibold">{displayedDetail.shopLocationNeedsReview ? 'GPS à valider' : displayedDetail.shopLocationReviewStatus === 'rejected' ? 'GPS rejeté' : 'GPS enregistré'}</p><p>{formatCoordinates(displayedDetail.shopLocation)}</p><p>Score {Math.round(displayedDetail.shopLocationTrustScore || 0)}%</p></div>}
               </div>
-            ) : paginatedUsers.length === 0 ? (
-              <div className="px-4 py-12 text-center sm:px-5">
-                <UserIcon className="mx-auto text-neutral-200 h-7 w-7" />
-                <p className="mt-3 text-sm font-medium text-neutral-500">Aucun utilisateur trouvé</p>
-                <p className="mt-1 text-xs text-neutral-400">Essayez de modifier vos filtres</p>
-              </div>
-            ) : (
-              paginatedUsers.map((user) => {
-                const isBlocked = Boolean(user.isBlocked);
-                const isInactive = user.isActive === false;
-                const isShopAccount = user.accountType === 'shop';
-                const hasShopLocation = Boolean(getLocationCoordinates(user.shopLocation));
-                const shouldShowLocationPanel =
-                  isShopAccount &&
-                  (hasShopLocation ||
-                    user.shopLocationNeedsReview ||
-                    user.shopLocationReviewStatus === 'rejected' ||
-                    (Array.isArray(user.shopLocationReviewFlags) && user.shopLocationReviewFlags.length > 0));
-                return (
-                  <article key={user.id} className="group px-4 py-3.5 transition hover:bg-neutral-50/50 sm:px-5">
-                    {/* Top row: Avatar + Info + Status */}
-                    <div className="flex items-start gap-3">
-                      <div className="relative shrink-0">
-                        {resolveUserProfileImage(user) ? (
-                          <img
-                            src={resolveUserProfileImage(user)}
-                            alt={user.name || 'Utilisateur'}
-                            className="h-11 w-11 rounded-xl object-cover ring-1 ring-neutral-200"
-                          />
-                        ) : (
-                          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-neutral-100 text-sm font-bold text-neutral-400 uppercase">
-                            {String(user.name || 'U').charAt(0)}
-                          </div>
-                        )}
-                        <span className={`absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-white ${
-                          isBlocked ? 'bg-red-400' : isInactive ? 'bg-amber-400' : 'bg-emerald-400'
-                        }`} />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <p className="truncate text-sm font-semibold text-neutral-900">{user.name}</p>
-                          {user.accountType === 'shop' && <VerifiedBadge verified={Boolean(user.shopVerified)} />}
-                        </div>
-                        <div className="space-y-0.5">
-                          <p className="flex items-center gap-1 truncate text-xs text-neutral-500">
-                            <PhoneIcon className="shrink-0 text-neutral-400 h-2.5 w-2.5" />
-                            <span className="truncate">{user.phone}</span>
-                            {user.phoneVerified ? (
-                              <CheckCircleIcon className="shrink-0 text-emerald-500 h-2.5 w-2.5" />
-                            ) : null}
-                          </p>
-                          <p className="flex items-center gap-1 truncate text-xs text-neutral-500">
-                            <EnvelopeIcon className="shrink-0 text-neutral-400 h-2.5 w-2.5" />
-                            {user.email ? (
-                              <>
-                                <span className="truncate">{user.email}</span>
-                                {user.emailVerified ? (
-                                  <CheckCircleIcon className="shrink-0 text-emerald-500 h-2.5 w-2.5" />
-                                ) : (
-                                  <span className="shrink-0 text-[10px] font-semibold text-amber-600">Non vérifié</span>
-                                )}
-                              </>
-                            ) : (
-                              <span className="italic text-neutral-400">Non ajouté</span>
-                            )}
-                          </p>
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          <span className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${getRoleBadgeClass(user.role)}`}>
-                            {formatRoleLabel(user.role)}
-                          </span>
-                          <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
-                            isBlocked
-                              ? 'bg-red-50 text-red-600'
-                              : isInactive
-                                ? 'bg-amber-50 text-amber-700'
-                                : 'bg-emerald-50 text-emerald-600'
-                          }`}>
-                            {isBlocked
-                              ? <><NoSymbolIcon className="h-2.5 w-2.5" />Suspendu</>
-                              : isInactive
-                                ? <><UserMinusIcon className="h-2.5 w-2.5" />Désactivé</>
-                                : <><CheckCircleIcon className="h-2.5 w-2.5" />Actif</>}
-                          </span>
-                          <span className="rounded-md bg-neutral-100 px-1.5 py-0.5 text-[10px] font-semibold text-neutral-500">
-                            {accountTypeLabels[user.accountType] || user.accountType}
-                          </span>
-                        </div>
-                        {user.accountType === 'shop' && user.shopName && (
-                          <p className="mt-1 text-[11px] text-neutral-500">
-                            <BuildingStorefrontIcon className="mr-1 inline-block text-neutral-400 h-2.5 w-2.5" />
-                            {user.shopName}
-                            <span className="mx-1 text-neutral-300">·</span>
-                            {formatNumber(user.followersCount)} abonnés
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Block/LockClosedIcon details */}
-                    {isBlocked && (
-                      <div className="mt-2 rounded-lg border border-red-100 bg-red-50/50 px-3 py-2 text-[11px] text-red-700">
-                        <p className="font-semibold">Compte suspendu</p>
-                        <p className="mt-0.5 text-red-600">Depuis le {formatDate(user.blockedAt)}</p>
-                        {user.blockedReason && <p className="text-red-500 italic">Motif : {user.blockedReason}</p>}
-                      </div>
-                    )}
-                    {user.isLocked && (
-                      <div className="mt-2 rounded-lg border border-amber-100 bg-amber-50/50 px-3 py-2 text-[11px] text-amber-700">
-                        <p className="font-semibold">Compte verrouillé</p>
-                        <p className="mt-0.5">{formatDate(user.lockedAt)}{user.lockReason ? ` · ${user.lockReason}` : ''}</p>
-                      </div>
-                    )}
-                    {user.reactivationRequest?.status === 'pending' && (
-                      <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-                        <p className="text-xs font-black text-emerald-900">
-                          Demande de réactivation
-                        </p>
-                        {user.reactivationRequest.message && (
-                          <p className="mt-1 text-[11px] leading-5 text-emerald-800">
-                            {user.reactivationRequest.message}
-                          </p>
-                        )}
-                        <p className="mt-1 text-[10px] font-semibold text-emerald-700">
-                          Reçue le {formatDateTime(user.reactivationRequest.requestedAt)}
-                        </p>
-                        <div className="mt-2 grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleReactivationReview(user, 'approve')}
-                            disabled={!canManageUsers || pendingUserId === user.id}
-                            className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-black text-white disabled:opacity-50"
-                          >
-                            Approuver
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleReactivationReview(user, 'reject')}
-                            disabled={!canManageUsers || pendingUserId === user.id}
-                            className="rounded-lg border border-red-300 bg-white px-3 py-2 text-xs font-black text-red-700 disabled:opacity-50"
-                          >
-                            Refuser
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Active restrictions */}
-                    {getActiveRestrictionsCount(user) > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {RESTRICTION_TYPES.filter((rt) => user.restrictions?.[rt.key]?.isActive).map((rt) => {
-                          const IconComponent = rt.icon;
-                          return (
-                            <span key={rt.key} className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
-                              <IconComponent className="h-2.5 w-2.5" />
-                              {rt.label}
-                            </span>
-                          );
-                        })}
-                      </div>
-                    )}
-                    <div className="mt-3 flex items-center gap-2">
-                      {isBlocked ? (
-                        <button
-                          type="button"
-                          onClick={() => handleUnblock(user)}
-                          disabled={!canLockAccounts || !canActOnTargetUser(user) || pendingUserId === user.id}
-                          className="flex-1 rounded-lg border border-green-500 px-3 py-2 text-xs font-semibold text-green-600 hover:bg-green-50 disabled:opacity-50"
-                        >
-                          Réactiver
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleBlock(user)}
-                          disabled={!canLockAccounts || !canActOnTargetUser(user) || pendingUserId === user.id}
-                          className="flex-1 rounded-lg border border-red-500 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
-                        >
-                          Suspendre
-                        </button>
-                      )}
-                      {/* Restrictions dropdown */}
-                      <div className="relative">
-                        <button
-                          type="button"
-                          aria-label={`Restrictions de ${user.name}`}
-                          onClick={() => setRestrictionMenuOpen(restrictionMenuOpen === user.id ? null : user.id)}
-                          disabled={!canManageUsers}
-                          className={`inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-semibold ${
-                            getActiveRestrictionsCount(user) > 0
-                              ? 'border-amber-500 bg-amber-50 text-amber-600'
-                              : 'border-neutral-300 text-neutral-600 hover:bg-amber-50'
-                          }`}
-                        >
-                          <ShieldExclamationIcon className="h-3.5 w-3.5" />
-                          {getActiveRestrictionsCount(user) > 0 && <span>{getActiveRestrictionsCount(user)}</span>}
-                        </button>
-                        {restrictionMenuOpen === user.id && (
-                          <div className="absolute right-0 mt-1 w-48 rounded-lg border bg-white shadow-sm z-20">
-                            {RESTRICTION_TYPES.filter((rt) => !rt.shopOnly || user.accountType === 'shop').map((rt) => {
-                              const isActive = user.restrictions?.[rt.key]?.isActive;
-                              const IconComponent = rt.icon;
-                              return (
-                                <button
-                                  key={rt.key}
-                                  type="button"
-                                  onClick={() => openRestrictionModal(user, rt.key)}
-                                  className="w-full flex items-center gap-2 px-3 py-2 text-xs text-left hover:bg-gray-50 first:rounded-t-lg last:rounded-b-lg"
-                                >
-                                  <IconComponent className={`h-3.5 w-3.5 ${isActive ? 'text-red-500' : 'text-gray-400'}`} />
-                                  <span className={isActive ? 'text-red-600 font-semibold' : 'text-gray-700'}>{rt.label}</span>
-                                  {isActive && <span className="ml-auto text-[10px] bg-red-100 text-red-600 px-1.5 py-0.5 rounded">Actif</span>}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                      {/* More actions dropdown — everything else (conversion, delivery, shop, GPS, security, stats) */}
-                      <div className="relative">
-                        <button
-                          type="button"
-                          onClick={() => setMoreMenuOpen(moreMenuOpen === user.id ? null : user.id)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 px-3 py-2 text-xs font-semibold text-neutral-600 hover:bg-neutral-50"
-                        >
-                          <EllipsisVerticalIcon className="h-3.5 w-3.5" />
-                          Plus
-                        </button>
-                        {moreMenuOpen === user.id && (
-                          <div className="absolute right-0 z-20 mt-1 max-h-80 w-64 overflow-y-auto rounded-lg border bg-white py-1 shadow-lg">
-                            {renderUserMenuItems(user, () => setMoreMenuOpen(null))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })
             )}
-          </div>
-        ) : (
-          <div className="overflow-hidden rounded-2xl border border-neutral-200">
-            <table className="min-w-full divide-y divide-neutral-100 text-sm">
-              <thead>
-                <tr className="bg-neutral-50/80">
-                  <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-neutral-500">Utilisateur</th>
-                  <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-neutral-500">Type</th>
-                  <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-neutral-500">Rôle</th>
-                  <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-neutral-500">Statut</th>
-                  <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-neutral-500">Chat</th>
-                  <th className="px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-neutral-500">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-neutral-100 bg-white">
-                {loading ? (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-16 text-center">
-                      <ArrowPathIcon className="mx-auto animate-spin text-neutral-300 h-5 w-5" />
-                      <p className="mt-3 text-sm text-neutral-400">Chargement des utilisateurs…</p>
-                    </td>
-                  </tr>
-                ) : displayedUsers.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-16 text-center">
-                      <UserIcon className="mx-auto text-neutral-200 h-7 w-7" />
-                      <p className="mt-3 text-sm font-medium text-neutral-500">Aucun utilisateur trouvé</p>
-                      <p className="mt-1 text-xs text-neutral-400">Essayez de modifier vos filtres</p>
-                    </td>
-                  </tr>
-                ) : (
-                  paginatedUsers.map((user) => {
-                    const isBlocked = Boolean(user.isBlocked);
-                    const isInactive = user.isActive === false;
-                    const isShopAccount = user.accountType === 'shop';
-                    const hasShopLocation = Boolean(getLocationCoordinates(user.shopLocation));
-                    const shouldShowLocationPanel =
-                      isShopAccount &&
-                      (hasShopLocation ||
-                        user.shopLocationNeedsReview ||
-                        user.shopLocationReviewStatus === 'rejected' ||
-                        (Array.isArray(user.shopLocationReviewFlags) && user.shopLocationReviewFlags.length > 0));
-                    return (
-                      <tr key={user.id} className="group transition hover:bg-neutral-50/70">
-                        <td className="px-4 py-3">
-                          <div className="flex items-start gap-3">
-                            <div className="relative shrink-0">
-                              {resolveUserProfileImage(user) ? (
-                                <img
-                                  src={resolveUserProfileImage(user)}
-                                  alt={user.name || 'Utilisateur'}
-                                  className="h-10 w-10 rounded-xl object-cover ring-1 ring-neutral-200"
-                                />
-                              ) : (
-                                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-neutral-100 text-sm font-bold text-neutral-400 uppercase">
-                                  {String(user.name || 'U').charAt(0)}
-                                </div>
-                              )}
-                              <span className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white ${
-                                isBlocked ? 'bg-red-400' : isInactive ? 'bg-amber-400' : 'bg-emerald-400'
-                              }`} />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <span className="truncate text-sm font-semibold text-neutral-900">{user.name}</span>
-                                {user.accountType === 'shop' && <VerifiedBadge verified={Boolean(user.shopVerified)} />}
-                              </div>
-                              <span className="inline-flex items-center gap-1 text-xs text-neutral-500">
-                                {user.email ? (
-                                  <>
-                                    {user.email}
-                                    {user.emailVerified ? (
-                                      <CheckCircleIcon className="shrink-0 text-emerald-500 h-[11px] w-[11px]" />
-                                    ) : (
-                                      <span className="shrink-0 text-[10px] font-semibold text-amber-600">Non vérifié</span>
-                                    )}
-                                  </>
-                                ) : (
-                                  <span className="italic text-neutral-400">Email non ajouté</span>
-                                )}
-                              </span>
-                              <span className="ml-2 inline-flex items-center gap-1 text-xs text-neutral-400">
-                                {user.phone || '—'}
-                                {user.phoneVerified ? (
-                                  <CheckCircleIcon className="shrink-0 text-emerald-500 h-[11px] w-[11px]" />
-                                ) : null}
-                              </span>
-                            {user.accountType === 'shop' && user.shopName ? (
-                              <div className="text-xs text-gray-500 mt-1 space-y-1">
-                                <span className="text-neutral-600 font-semibold">
-                                  Boutique : {user.shopName}
-                                </span>
-                                <p>Abonnés : {formatNumber(user.followersCount)}</p>
-                                <Link
-                                  to={buildShopPath(user)}
-                                  className="text-neutral-500 underline text-xs font-semibold"
-                                >
-                                  Voir la boutique
-                                </Link>
-                              </div>
-                            ) : null}
-                            {shouldShowLocationPanel ? (
-                              <div className="mt-2 rounded-lg border border-sky-100 bg-sky-50/70 px-2 py-1.5 text-[11px] text-sky-900">
-                                <div className="flex items-center gap-2">
-                                  <MapPinIcon className="text-sky-700 h-3 w-3" />
-                                  <span className="font-semibold">
-                                    {user.shopLocationNeedsReview
-                                      ? 'GPS à valider'
-                                      : user.shopLocationReviewStatus === 'rejected'
-                                        ? 'GPS rejeté'
-                                        : 'GPS validé'}
-                                  </span>
-                                </div>
-                                <p className="mt-1">{formatCoordinates(user.shopLocation)}</p>
-                                <p className="mt-0.5 text-sky-700">
-                                  Score {Number.isFinite(Number(user.shopLocationTrustScore)) ? Math.round(Number(user.shopLocationTrustScore)) : 0}%
-                                </p>
-                              </div>
-                            ) : null}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-2">
-                            <span className="inline-flex items-center rounded-md bg-neutral-100 px-2 py-0.5 text-[11px] font-semibold text-neutral-600">
-                              {accountTypeLabels[user.accountType] || user.accountType}
-                            </span>
-                            {user.accountType === 'shop' && (
-                              <VerifiedBadge verified={Boolean(user.shopVerified)} />
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className={`inline-flex rounded-md px-2 py-1 text-[11px] font-semibold ${getRoleBadgeClass(user.role)}`}>
-                            {formatRoleLabel(user.role)}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3">
-                          {isBlocked ? (
-                            <div className="flex flex-col gap-1">
-                              <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-600">
-                                <NoSymbolIcon className="h-3 w-3" />
-                                Suspendu
-                              </span>
-                              <span className="text-xs text-gray-500">
-                                Depuis le {formatDate(user.blockedAt)}
-                              </span>
-                              {user.blockedReason ? (
-                                <span className="text-xs text-gray-500 italic">
-                                  Motif : {user.blockedReason}
-                                </span>
-                              ) : null}
-                              {user.isLocked ? (
-                                <span className="text-xs text-amber-700">
-                                  Verrouillé {user.lockReason ? `· ${user.lockReason}` : ''}
-                                </span>
-                              ) : null}
-                            </div>
-                          ) : isInactive ? (
-                            <div className="flex flex-col gap-1">
-                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">
-                                <UserMinusIcon className="h-3 w-3" />
-                                Désactivé
-                              </span>
-                              {user.deactivatedAt ? (
-                                <span className="text-xs text-gray-500">
-                                  Depuis le {formatDate(user.deactivatedAt)}
-                                </span>
-                              ) : null}
-                            </div>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 text-xs font-semibold text-green-600">
-                              <CheckCircleIcon className="h-3 w-3" />
-                              Actif
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleChatTemplateAccess(user)}
-                            disabled={!canManagePermissions || ['admin', 'founder'].includes(user.role) || togglingChatTemplateUserId === user.id}
-                            className={`inline-flex min-w-[110px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition disabled:opacity-50 ${
-                              user.canManageChatTemplates
-                                ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200'
-                                : 'bg-neutral-50 text-neutral-500 hover:bg-neutral-100 border border-neutral-200'
-                            }`}
-                            title={
-                              ['admin', 'founder'].includes(user.role)
-                                ? 'Permission toujours active pour un administrateur/fondateur'
-                                : 'Basculer l’accès à la gestion des templates chat'
-                            }
-                          >
-                            {togglingChatTemplateUserId === user.id
-                              ? 'Mise à jour...'
-                              : user.canManageChatTemplates
-                                ? 'Accès accordé'
-                                : 'Accès retiré'}
-                          </button>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex flex-wrap items-center justify-end gap-1.5">
-                            {user.reactivationRequest?.status === 'pending' && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => handleReactivationReview(user, 'approve')}
-                                  disabled={!canManageUsers || pendingUserId === user.id}
-                                  title={user.reactivationRequest.message || 'Demande de réactivation'}
-                                  className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-black text-white disabled:opacity-50"
-                                >
-                                  Réactiver
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleReactivationReview(user, 'reject')}
-                                  disabled={!canManageUsers || pendingUserId === user.id}
-                                  className="rounded-lg border border-red-300 px-3 py-1.5 text-xs font-black text-red-700 disabled:opacity-50"
-                                >
-                                  Refuser
-                                </button>
-                              </>
-                            )}
-                            {isBlocked ? (
-                              <button
-                                type="button"
-                                onClick={() => handleUnblock(user)}
-                                disabled={!canLockAccounts || !canActOnTargetUser(user) || pendingUserId === user.id}
-                                className="rounded-lg border border-green-500 px-3 py-1.5 text-xs font-semibold text-green-600 hover:bg-green-50 disabled:opacity-50"
-                              >
-                                Réactiver
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleBlock(user)}
-                                disabled={!canLockAccounts || !canActOnTargetUser(user) || pendingUserId === user.id}
-                                className="rounded-lg border border-red-500 px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
-                              >
-                                Suspendre
-                              </button>
-                            )}
-                            {/* Restrictions dropdown */}
-                            <div className="relative">
-                              <button
-                                type="button"
-                                aria-label={`Restrictions de ${user.name}`}
-                          onClick={() => setRestrictionMenuOpen(restrictionMenuOpen === user.id ? null : user.id)}
-                                disabled={!canManageUsers}
-                                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold hover:bg-amber-50 ${
-                                  getActiveRestrictionsCount(user) > 0 ? 'border-amber-500 text-amber-600 bg-amber-50' : 'border-gray-300 text-gray-600'
-                                }`}
-                                title="Restrictions"
-                              >
-                                <ShieldExclamationIcon className="h-3 w-3" />
-                                {getActiveRestrictionsCount(user) > 0 && <span>{getActiveRestrictionsCount(user)}</span>}
-                              </button>
-                              {restrictionMenuOpen === user.id && (
-                                <div className="absolute right-0 mt-1 w-52 rounded-lg border bg-white shadow-sm z-20">
-                                  <div className="px-3 py-2 border-b text-xs font-semibold text-gray-500">Restrictions</div>
-                                  {RESTRICTION_TYPES.filter((rt) => !rt.shopOnly || user.accountType === 'shop').map((rt) => {
-                                    const isActive = user.restrictions?.[rt.key]?.isActive;
-                                    const IconComponent = rt.icon;
-                                    return (
-                                      <button
-                                        key={rt.key}
-                                        type="button"
-                                        onClick={() => openRestrictionModal(user, rt.key)}
-                                        className="w-full flex items-center gap-2 px-3 py-2 text-xs text-left hover:bg-gray-50"
-                                      >
-                                        <IconComponent className={`h-3.5 w-3.5 ${isActive ? 'text-red-500' : 'text-gray-400'}`} />
-                                        <span className={isActive ? 'text-red-600 font-semibold' : 'text-gray-700'}>{rt.label}</span>
-                                        {isActive && <span className="ml-auto text-[10px] bg-red-100 text-red-600 px-1.5 py-0.5 rounded">Actif</span>}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                            {/* More actions dropdown — everything else (conversion, delivery, shop, GPS, security, stats) */}
-                            <div className="relative">
-                              <button
-                                type="button"
-                                onClick={() => setMoreMenuOpen(moreMenuOpen === user.id ? null : user.id)}
-                                className="inline-flex items-center justify-center rounded-lg border border-gray-300 p-1.5 text-gray-600 hover:bg-gray-50"
-                                title="Plus d'actions"
-                              >
-                                <EllipsisVerticalIcon className="h-3.5 w-3.5" />
-                              </button>
-                              {moreMenuOpen === user.id && (
-                                <div className="absolute right-0 z-20 mt-1 max-h-80 w-64 overflow-y-auto rounded-lg border bg-white py-1 shadow-lg">
-                                  {renderUserMenuItems(user, () => setMoreMenuOpen(null))}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {displayedUsers.length > 0 && !loading ? (
-          <div className="flex flex-col gap-3 border-t border-gray-100 pt-4 text-xs text-gray-600 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-xs text-neutral-400">
-              {rangeStart}-{rangeEnd} sur {displayedUsers.length}
-            </p>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-40"
-                onClick={() => setPage((prev) => Math.max(1, prev - 1))}
-                disabled={page <= 1}
-              >
-                <ChevronDownIcon className="rotate-90 h-3.5 w-3.5" />
-                Précédent
-              </button>
-              <span className="text-xs font-medium text-neutral-500 tabular-nums">
-                {page}/{totalPages}
-              </span>
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-40"
-                onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
-                disabled={page >= totalPages}
-              >
-                Suivant
-                <ChevronDownIcon className="-rotate-90 h-3.5 w-3.5" />
-              </button>
+            {displayedDetail.reactivationRequest?.status === 'pending' && (
+              <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm dark:border-amber-900 dark:bg-amber-950/40">
+                <p className="font-semibold">Demande de réactivation</p>
+                <p className="break-words">{displayedDetail.reactivationRequest.message || '—'}</p>
+                <p className="text-xs">{formatDateTime(displayedDetail.reactivationRequest.requestedAt)}</p>
+                {canManageUsers && <div className="flex flex-wrap gap-2"><button type="button" disabled={pendingUserId === displayedDetail.id} className={secondaryBtn} onClick={() => handleReactivationReview(displayedDetail,'approve')}>Approuver</button><button type="button" disabled={pendingUserId === displayedDetail.id} className={secondaryBtn} onClick={() => handleReactivationReview(displayedDetail,'reject')}>Refuser</button></div>}
+              </div>
+            )}
+            <div className={`${surface} p-3`}>
+              <p className="mb-2 text-sm font-semibold">Restrictions</p>
+              {RESTRICTION_TYPES.filter(type => !type.shopOnly || displayedDetail.accountType === 'shop').map(type => (
+                <button type="button" key={type.key} disabled={!canManageUsers} onClick={() => openRestrictionModal(displayedDetail, type.key)}
+                  className="flex min-h-11 touch-target w-full items-center justify-between gap-2 rounded-lg px-2 text-left text-xs hover:bg-neutral-50 disabled:cursor-default dark:hover:bg-neutral-800">
+                  <span className="min-w-0 break-words">{type.label}</span><span className={statusPill(displayedDetail.restrictions?.[type.key]?.isActive ? 'amber' : 'neutral')}>{displayedDetail.restrictions?.[type.key]?.isActive ? 'Active' : 'Inactive'}</span>
+                </button>
+              ))}
+            </div>
+            <div className={`${surface} space-y-2 p-3`}>
+              <p className="text-sm font-semibold">Gestion du compte</p>
+              <div className="flex flex-wrap gap-2">
+                {canLockAccounts && canActOnTargetUser(displayedDetail) && <button type="button" disabled={pendingUserId === displayedDetail.id} className={secondaryBtn} onClick={() => displayedDetail.isBlocked ? handleUnblock(displayedDetail) : handleBlock(displayedDetail)}>{displayedDetail.isBlocked ? 'Rétablir le compte' : 'Suspendre le compte'}</button>}
+                {canManagePermissions && !['admin','founder'].includes(displayedDetail.role) && <button type="button" className={secondaryBtn} disabled={togglingChatTemplateUserId === displayedDetail.id} onClick={() => handleToggleChatTemplateAccess(displayedDetail)}>{displayedDetail.canManageChatTemplates ? 'Retirer accès templates chat' : 'Accorder accès templates chat'}</button>}
+              </div>
+              <div className="divide-y divide-neutral-100 dark:divide-neutral-800">{renderUserMenuItems(displayedDetail, () => setDetailUser(null))}</div>
             </div>
           </div>
-        ) : null}
-      </section>
+        </BaseModal>
+      )}
 
       {/* Restriction Modal */}
       {restrictionModal.open && restrictionModal.user && (() => {
@@ -3030,13 +2218,17 @@ export default function AdminUsers() {
                     </h4>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div>
+                        <label className="text-xs font-semibold text-gray-600">Statut du paiement</label>
+                        <p className="text-sm font-semibold mt-1">{({paid:'Payé',awaiting_payment:'En attente de paiement',refunded:'Remboursé',pending_admin_validation:'À contrôler'})[conversionModal.request.paymentStatus] || 'À contrôler'}</p>
+                      </div>
+                      <div>
                         <label className="text-xs font-semibold text-gray-600">Opérateur</label>
-                        <p className="text-sm text-gray-900 mt-1 font-semibold">{conversionModal.request.operator || 'MTN'}</p>
+                        <p className="text-sm text-gray-900 mt-1 font-semibold">{conversionModal.request.operator || '—'}</p>
                       </div>
                       <div>
                         <label className="text-xs font-semibold text-gray-600">Montant</label>
                         <p className="text-sm text-gray-900 mt-1 font-semibold">
-                          {formatCurrency(conversionModal.request.paymentAmount || 50000)}
+                          {conversionModal.request.paymentAmount == null ? '—' : formatCurrency(conversionModal.request.paymentAmount)}
                         </p>
                       </div>
                       <div>
@@ -3086,12 +2278,12 @@ export default function AdminUsers() {
                 </div>
               )}
             </div>
-            {!conversionLoading && (
-              <div className="flex items-center justify-end gap-3 border-t px-6 py-4 flex-shrink-0">
+            {!conversionLoading && conversionModal.request.loaded && (
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t px-3 py-3 flex-shrink-0">
                 <button
                   type="button"
                   onClick={closeConversionModal}
-                  className="px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
+                  className="touch-target px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
                 >
                   Fermer
                 </button>
@@ -3099,7 +2291,7 @@ export default function AdminUsers() {
                   type="button"
                   onClick={() => handleRejectConversion(conversionModal.request._id)}
                   disabled={!canManageSellers || conversionLoading}
-                  className="px-4 py-2 text-sm font-semibold text-red-600 border border-red-500 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50"
+                  className="touch-target px-4 py-2 text-sm font-semibold text-red-600 border border-red-500 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50"
                 >
                   <XCircleIcon className="inline mr-1 h-4 w-4" />
                   Rejeter
@@ -3108,7 +2300,7 @@ export default function AdminUsers() {
                   type="button"
                   onClick={() => handleApproveConversion(conversionModal.request._id)}
                   disabled={!canManageSellers || conversionLoading}
-                  className="px-4 py-2 text-sm font-semibold text-white bg-green-600 hover:bg-green-700 rounded-lg transition-colors disabled:opacity-50"
+                  className="touch-target px-4 py-2 text-sm font-semibold text-white bg-green-600 hover:bg-green-700 rounded-lg transition-colors disabled:opacity-50"
                 >
                   <CheckCircleIcon className="inline mr-1 h-4 w-4" />
                   Approuver
@@ -3549,14 +2741,6 @@ export default function AdminUsers() {
         </BaseModal>
       )}
 
-      {/* Click outside to close restriction menu */}
-      {restrictionMenuOpen && (
-        <div className="fixed inset-0 z-10" onClick={() => setRestrictionMenuOpen(null)} />
-      )}
-      {/* Click outside to close the "more actions" menu */}
-      {moreMenuOpen && (
-        <div className="fixed inset-0 z-10" onClick={() => setMoreMenuOpen(null)} />
-      )}
     </div>
   );
 }

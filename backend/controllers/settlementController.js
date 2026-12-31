@@ -11,6 +11,11 @@ import {
 } from '../services/sellerSettlementService.js';
 import { getPawaPayPayoutStatus, predictPawaPayProvider } from '../services/pawapayService.js';
 import { invalidateSellerCache, invalidateUserCache } from '../utils/cache.js';
+import { assertCountryRecordAccess, getAdminCountryFilter } from '../services/countryService.js';
+import {
+  buildAdminPayoutPagePipeline, buildAdminPayoutSummaryPipeline, castAdminPayoutCountryScope,
+  normalizeAdminPayoutQuery, summarizeAdminPayoutRows
+} from '../utils/adminSellerPayouts.js';
 
 export const getMySellerSettlements = asyncHandler(async (req, res) => {
   const [settlements, payouts, totals] = await Promise.all([
@@ -92,22 +97,61 @@ export const updateMyPayoutAccount = asyncHandler(async (req, res) => {
 });
 
 export const listSellerPayoutsAdmin = asyncHandler(async (req, res) => {
-  const status = String(req.query.status || '').trim().toUpperCase();
-  const query = status ? { status } : {};
-  const payouts = await SellerPayout.find(query)
+  res.set('Cache-Control', 'private, no-store');
+  // Preserve the non-paginated response for legacy consumers. Country admins
+  // must never bypass their scope by switching to the legacy query format.
+  const countryScope = getAdminCountryFilter(req.user, { countryId: req.query.countryId }) || {};
+  const populatePayout = (query) => query
     .populate('seller', 'name shopName email phone payoutAccount')
     .populate({
       path: 'settlements',
       populate: { path: 'order', select: 'status totalAmount settlementStatus' }
-    })
-    .sort({ createdAt: -1 })
-    .limit(Math.min(100, Math.max(1, Number(req.query.limit || 50))))
-    .lean();
-  res.json({ payouts });
+    });
+
+  if (String(req.query.paginated) !== '1') {
+    const status = String(req.query.status || '').trim().toUpperCase();
+    const query = { ...countryScope, ...(status ? { status } : {}) };
+    const payouts = await populatePayout(SellerPayout.find(query))
+      .sort({ createdAt: -1 })
+      .limit(Math.min(100, Math.max(1, Number(req.query.limit || 50))))
+      .lean();
+    return res.json({ payouts });
+  }
+
+  const filters = normalizeAdminPayoutQuery(req.query);
+  const scope = castAdminPayoutCountryScope(countryScope);
+  const [[pageResult], summaryRows] = await Promise.all([
+    SellerPayout.aggregate(buildAdminPayoutPagePipeline(scope, filters)).allowDiskUse(true),
+    SellerPayout.aggregate(buildAdminPayoutSummaryPipeline(scope)).allowDiskUse(true)
+  ]);
+  const ids = (pageResult?.items || []).map((item) => item._id);
+  const total = pageResult?.metadata?.[0]?.total || 0;
+  // Fetch and populate only the current page. Apply the scope again, in case
+  // a record is reassigned while the pagination query is running.
+  const records = ids.length ? await populatePayout(
+    SellerPayout.find({ ...scope, _id: { $in: ids } })
+      .select('-rawResponse')
+  ).lean() : [];
+  const byId = new Map(records.map(record => [String(record._id), record]));
+  const payouts = ids.map(id => byId.get(String(id))).filter(Boolean);
+  return res.json({
+    payouts,
+    pagination: {
+      page: filters.page,
+      limit: filters.limit,
+      total,
+      pages: Math.max(1, Math.ceil(total / filters.limit))
+    },
+    summary: summarizeAdminPayoutRows(summaryRows)
+  });
 });
 
 export const retrySellerPayoutAdmin = asyncHandler(async (req, res) => {
-  const result = await retryFailedSellerPayout(String(req.params.payoutId || '').trim());
+  const payoutId = String(req.params.payoutId || '').trim();
+  const payout = await SellerPayout.findOne({ payoutId }).select('countryId').lean();
+  if (!payout) return res.status(404).json({ message: 'Versement échoué introuvable.' });
+  assertCountryRecordAccess(payout, req);
+  const result = await retryFailedSellerPayout(payoutId);
   if (!result) return res.status(404).json({ message: 'Versement échoué introuvable.' });
   res.json({ message: 'Nouvelle tentative de versement programmée.', result });
 });
@@ -116,6 +160,7 @@ export const refreshSellerPayoutAdmin = asyncHandler(async (req, res) => {
   const payoutId = String(req.params.payoutId || '').trim();
   const payout = await SellerPayout.findOne({ payoutId });
   if (!payout) return res.status(404).json({ message: 'Versement introuvable.' });
+  assertCountryRecordAccess(payout, req);
   const providerStatus = await getPawaPayPayoutStatus(payoutId, { timeoutMs: 12_000 });
   const reconciled = await reconcileSellerPayout(payoutId, providerStatus);
   res.json({ payout: reconciled });

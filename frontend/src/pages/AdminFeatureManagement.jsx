@@ -1,9 +1,10 @@
+import '../components/admin/adminToolsWorkspace.css';
+import { AdminOpsShell, AdminOpsMetrics, AdminOpsTabs, AdminOpsButton, AdminOpsRefresh } from '../components/admin/AdminOperationsSurface';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AdjustmentsHorizontalIcon, ArchiveBoxIcon, ArrowPathIcon, BeakerIcon, CheckIcon, ChevronRightIcon, ClockIcon, CodeBracketIcon, ExclamationTriangleIcon, FlagIcon, MagnifyingGlassIcon, NoSymbolIcon, PlusIcon, RocketLaunchIcon, ShieldExclamationIcon, UsersIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import api from '../services/api';
 import { useToast } from '../context/ToastContext';
 import { appConfirm } from '../utils/appDialog';
-import { AdminCommandHero } from '../components/admin/AdminCommandSurface';
 
 const STAGE_META = {
   development: { label: 'Développement', className: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200' },
@@ -128,6 +129,7 @@ export default function AdminFeatureManagement() {
   const [totalUsers, setTotalUsers] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [view, setView] = useState('directory');
   const [selected, setSelected] = useState(null);
   const [form, setForm] = useState(emptyFeature);
   const [showCreate, setShowCreate] = useState(false);
@@ -169,6 +171,7 @@ export default function AdminFeatureManagement() {
 
   const openFeature = useCallback(async (feature) => {
     setSelected(feature);
+    setView('editor');
     setShowCreate(false);
     setForm(makeForm(feature));
     setHistory([]);
@@ -339,42 +342,17 @@ export default function AdminFeatureManagement() {
   }));
 
   return (
-    <div className="mx-auto max-w-[1600px] space-y-6 px-3 pb-12 pt-4 sm:px-6 lg:px-8">
-      <AdminCommandHero
-        eyebrow="Système de publication"
-        title="Gestion des fonctionnalités"
-        subtitle="Pilotez les fonctionnalités sans redéploiement : développement, bêta ciblée, publication, arrêt d’urgence et configuration distante."
-        actions={[
-          {
-            label: 'Nouvelle fonctionnalité',
-            icon: PlusIcon,
-            onClick: () => {
-              setSelected(null);
-              setShowCreate(true);
-              setForm(emptyFeature());
-              setHistory([]);
-              setFeedback([]);
-            }
-          },
-          { label: 'Actualiser', icon: ArrowPathIcon, onClick: () => loadFeatures() }
-        ]}
-      />
-
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric label="Fonctionnalités" value={features.length} />
-        <Metric label="En bêta" value={betaCount} />
-        <Metric label="Publiées" value={releasedCount} />
-        <Metric label="Arrêts d’urgence" value={emergencyCount} />
-      </section>
-
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(430px,0.9fr)]">
-        <section className="rounded-3xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-950 sm:p-5">
+    <AdminOpsShell page="features" title="Gestion des fonctionnalités" description="Pilotez les déploiements, la bêta ciblée, les configurations et l’arrêt d’urgence." actions={<><AdminOpsRefresh onClick={() => loadFeatures()} loading={loading}/><AdminOpsButton primary onClick={() => {setSelected(null);setShowCreate(true);setForm(emptyFeature());setHistory([]);setFeedback([]);setView('editor');}}>Nouvelle fonctionnalité</AdminOpsButton></>}>
+      <AdminOpsMetrics items={[{label:'Fonctionnalités',value:loading ? undefined : features.length},{label:'En bêta',value:loading ? undefined : betaCount},{label:'Publiées',value:loading ? undefined : releasedCount},{label:'Arrêts d’urgence',value:loading ? undefined : emergencyCount}]}/>
+      <AdminOpsTabs label="Gestion des fonctionnalités" items={[{value:'directory',label:'Répertoire'},{value:'editor',label:showCreate ? 'Nouvelle fonctionnalité' : 'Configuration'},{value:'testers',label:'Testeurs bêta'}]} value={view} onChange={setView}/>
+      <div className={view === 'testers' ? 'hidden' : 'grid min-w-0 gap-4'}>
+        <section hidden={view !== 'directory'} className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-950 sm:p-5">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-bold text-neutral-900 dark:text-white">Répertoire des fonctionnalités</h2>
               <p className="text-sm text-neutral-500">{totalUsers.toLocaleString('fr-FR')} utilisateurs actifs sur la plateforme.</p>
             </div>
-            <label className="flex min-w-[220px] items-center gap-2 rounded-xl border border-neutral-200 px-3 py-2 dark:border-neutral-700">
+            <label className="flex w-full sm:w-auto min-w-0 items-center gap-2 rounded-xl border border-neutral-200 px-3 py-2 dark:border-neutral-700">
               <MagnifyingGlassIcon className="text-neutral-400 h-4 w-4" />
               <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher" className="w-full bg-transparent text-sm outline-none" />
             </label>
@@ -384,7 +362,8 @@ export default function AdminFeatureManagement() {
             <div className="flex min-h-64 items-center justify-center text-neutral-500"><ArrowPathIcon className="mr-2 animate-spin h-5 w-5" /> Chargement…</div>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
-              {visibleFeatures.map((feature) => {
+              {visibleFeatures.length === 0 && <p className="text-sm text-neutral-500">Aucune fonctionnalité pour cette recherche.</p>}
+      {visibleFeatures.map((feature) => {
                 const stage = STAGE_META[feature.effectiveReleaseStage || feature.releaseStage] || STAGE_META.development;
                 const isSelected = selected?.featureName === feature.featureName && !showCreate;
                 return (
@@ -398,17 +377,17 @@ export default function AdminFeatureManagement() {
                       <span className="rounded-xl bg-neutral-100 p-2.5 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"><FlagIcon className="h-[18px] w-[18px]" /></span>
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-2">
-                          <span className="truncate font-bold text-neutral-900 dark:text-white">{feature.displayName || feature.featureName}</span>
+                          <span className="break-words font-semibold text-neutral-900 dark:text-white">{feature.displayName || feature.featureName}</span>
                         {(feature.emergencyDisabled || feature.isExpired) && <ShieldExclamationIcon className="shrink-0 text-red-500 h-4 w-4" />}
                         </span>
-                        <span className="mt-1 block truncate font-mono text-xs text-neutral-500">{feature.featureName}</span>
+                        <span className="mt-1 block break-all font-mono text-xs text-neutral-500">{feature.featureName}</span>
                       </span>
                       <ChevronRightIcon className="mt-1 text-neutral-400 group-hover:text-neutral-900 dark:group-hover:text-white h-[18px] w-[18px]" />
                     </div>
                     <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
                       <span className={`rounded-full px-2 py-1 font-semibold ${stage.className}`}>{stage.label}</span>
                       <span className={`rounded-full px-2 py-1 font-semibold ${feature.enabled && !feature.emergencyDisabled ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-200' : 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-200'}`}>
-                        {feature.enabled && !feature.emergencyDisabled && !feature.isExpired ? 'ON' : 'OFF'}
+                        {feature.enabled && !feature.emergencyDisabled && !feature.isExpired ? 'Activée' : 'Désactivée'}
                       </span>
                       <span className="text-neutral-500">{Number(feature.rolloutPercentage || 0)} %</span>
                     </div>
@@ -424,7 +403,7 @@ export default function AdminFeatureManagement() {
           )}
         </section>
 
-        <section className="rounded-3xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-950 sm:p-5">
+        <section hidden={view !== 'editor'} className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-950 sm:p-5">
           {!selected && !showCreate ? (
             <div className="flex min-h-96 flex-col items-center justify-center text-center text-neutral-500">
               <AdjustmentsHorizontalIcon className="mb-3 h-8 w-8" />
@@ -438,7 +417,7 @@ export default function AdminFeatureManagement() {
                   <div className="text-xs font-semibold uppercase tracking-wide text-neutral-500">{showCreate ? 'Nouvelle entrée' : 'Configuration complète'}</div>
                   <h2 className="mt-1 text-xl font-bold text-neutral-900 dark:text-white">{showCreate ? 'Créer une fonctionnalité' : selected.displayName || selected.featureName}</h2>
                 </div>
-                <button type="button" onClick={() => { setSelected(null); setShowCreate(false); }} className="rounded-lg p-2 text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800"><XMarkIcon className="h-[18px] w-[18px]" /></button>
+                <button type="button" onClick={() => { setSelected(null); setShowCreate(false); setView('directory'); }} className="rounded-lg p-2 text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800"><XMarkIcon className="h-[18px] w-[18px]" /></button>
               </div>
 
               {!showCreate && selected && (
@@ -515,11 +494,11 @@ export default function AdminFeatureManagement() {
         </section>
       </div>
 
-      <section className="rounded-3xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-950 sm:p-5">
+      <section hidden={view !== 'testers'} className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-950 sm:p-5">
         <div className="mb-4 flex items-center gap-2"><UsersIcon className="h-[19px] w-[19px]" /><div><h2 className="font-bold text-neutral-900 dark:text-white">Demandes de testeurs bêta</h2><p className="text-sm text-neutral-500">Une appartenance bêta conserve le rôle d’origine du client, de la boutique ou du livreur.</p></div></div>
         <div className="relative mb-4 max-w-xl"><input value={betaUserSearch} onChange={(event) => searchBetaUsers(event.target.value)} placeholder="Ajouter manuellement : rechercher nom, email, téléphone ou boutique" className="w-full rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm outline-none dark:border-neutral-700 dark:bg-neutral-900" />{betaUserResults.length > 0 && <div className="absolute z-20 mt-1 w-full overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-lg dark:border-neutral-700 dark:bg-neutral-900">{betaUserResults.map((user) => <button key={user._id || user.id} type="button" onClick={() => setManualBetaTester(user._id || user.id, true)} className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800"><span><b>{user.name}</b><span className="ml-2 text-neutral-500">{user.email || user.phone}</span></span><span className="rounded-lg bg-emerald-600 px-2 py-1 text-xs font-bold text-white">Ajouter</span></button>)}</div>}</div>
         {betaRequests.length ? <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{betaRequests.map((request) => <div key={request._id} className="rounded-2xl border border-neutral-200 p-3 dark:border-neutral-800"><div className="font-semibold text-neutral-900 dark:text-white">{request.name}</div><div className="mt-0.5 text-xs text-neutral-500">{request.email || request.phone} · {request.role}</div><div className="mt-2 text-xs text-neutral-600 dark:text-neutral-300">Statut : <b>{request.betaTesterApplication?.status || (request.betaTester ? 'approved' : 'none')}</b></div>{request.betaTesterApplication?.status === 'pending' && <div className="mt-3 flex gap-2"><button type="button" onClick={() => reviewBetaRequest(request._id, 'approved')} className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white">Approuver</button><button type="button" onClick={() => reviewBetaRequest(request._id, 'rejected')} className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-bold text-red-700 dark:border-red-900 dark:text-red-300">Refuser</button></div>}{request.betaTester && <button type="button" onClick={() => setManualBetaTester(request._id, false)} className="mt-3 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-bold text-red-700 dark:border-red-900 dark:text-red-300">Retirer du programme</button>}</div>)}</div> : <p className="text-sm text-neutral-500">Aucune demande bêta pour le moment.</p>}
       </section>
-    </div>
+    </AdminOpsShell>
   );
 }

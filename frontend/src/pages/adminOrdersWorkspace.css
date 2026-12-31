@@ -1,0 +1,11 @@
+/* The mobile-wide native-control defaults in index.css set a 10px minimum;
+   this workspace deliberately keeps its operational controls at 44px. */
+[data-admin-orders-workspace] button,
+[data-admin-orders-workspace] a.inline-flex {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+[data-admin-orders-workspace] nav button {
+  border-radius: 0;
+}

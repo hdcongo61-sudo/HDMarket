@@ -1,3 +1,5 @@
+import { AdminOpsShell, AdminOpsHeader, AdminOpsMetrics, AdminOpsPriority, AdminOpsTabs, AdminOpsButton, AdminOpsRefresh } from '../components/admin/AdminOperationsSurface';
+import '../components/admin/adminLogistics.css';
 import useDisputeTarget from '../hooks/useDisputeTarget';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatPriceWithStoredSettings } from "../utils/priceFormatter";
@@ -5,7 +7,6 @@ import { ArrowPathIcon, CheckCircleIcon, ClockIcon, ExclamationCircleIcon, Magni
 import api from '../services/api';
 import PrivateAttachmentLink from '../components/PrivateAttachmentLink';
 import { useToast } from '../context/ToastContext';
-import { AdminCommandHero, AdminSegmentedControl } from '../components/admin/AdminCommandSurface';
 
 const STATUS_OPTIONS = [
   { value: '', label: 'Tous', icon: ShieldExclamationIcon },
@@ -243,50 +244,23 @@ export default function AdminComplaints() {
   const activeCount = items.filter((item) => !['RESOLVED_CLIENT', 'RESOLVED_SELLER', 'REJECTED'].includes(item.status)).length;
   const reviewCount = items.filter((item) => item.status === 'UNDER_REVIEW' || item.status === 'SELLER_RESPONDED').length;
   const closedCount = items.filter((item) => ['RESOLVED_CLIENT', 'RESOLVED_SELLER', 'REJECTED'].includes(item.status)).length;
-  const statusOptions = STATUS_OPTIONS.map((option) => ({
-    ...option,
-    count: option.value ? items.filter((item) => item.status === option.value).length : items.length
-  }));
+  const statusOptions = STATUS_OPTIONS;
 
   return (
-    <div className="min-h-screen bg-neutral-50 text-neutral-950 dark:bg-neutral-950 dark:text-white lg:min-h-0">
-      <div className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:px-4 sm:py-6 lg:px-8">
-        <AdminCommandHero
-          eyebrow="Support commerce"
-          title="Réclamations & litiges"
-          subtitle="Arbitrez les réclamations post-livraison avec les preuves client, la réponse vendeur, les messages de commande et une décision admin traçable."
-          meta={query ? `Recherche active: ${query}` : 'File opérationnelle support'}
-          metrics={[
-            { label: 'Affichés', value: loading ? '...' : items.length, help: STATUS_LABELS[statusFilter] || 'Tous statuts', icon: ShieldExclamationIcon },
-            { label: 'Actifs', value: activeCount, help: 'À traiter', icon: ExclamationCircleIcon },
-            { label: 'En revue', value: reviewCount, help: 'Vendeur/admin', icon: ScaleIcon },
-            { label: 'Clôturés', value: closedCount, help: 'Décisions rendues', icon: CheckCircleIcon }
-          ]}
-          actions={[
-            {
-              label: 'Deadlines',
-              description: 'Vérifier les réponses vendeur',
-              icon: ClockIcon,
-              tone: 'amber',
-              loading: refreshingDeadlines,
-              onClick: triggerDeadlineCheck
-            },
-            {
-              label: 'Actualiser',
-              description: 'Recharger les litiges',
-              icon: ArrowPathIcon,
-              tone: 'dark',
-              loading,
-              onClick: loadDisputes
-            }
-          ]}
-        />
-
+    <AdminOpsShell page="complaints" className="admin-logistics">
+        <AdminOpsHeader title="Réclamations & litiges" description="Examiner les preuves et rendre une décision traçable." actions={<><AdminOpsButton onClick={triggerDeadlineCheck} disabled={refreshingDeadlines}>Vérifier les échéances</AdminOpsButton><AdminOpsRefresh onClick={loadDisputes} loading={loading}/></>}/>
+        <AdminOpsMetrics items={[
+          {label:'Affichés',value:loading||error?'—':items.length,detail:'Résultats du filtre'},
+          {label:'Actifs',value:loading||error?'—':activeCount,detail:'Dans les résultats',tone:'amber'},
+          {label:'En revue',value:loading||error?'—':reviewCount,detail:'Dans les résultats'},
+          {label:'Clôturés',value:loading||error?'—':closedCount,detail:'Dans les résultats',tone:'green'}
+        ]}/>
+        {activeCount > 0 && <AdminOpsPriority title="Dossiers actifs" description="Consultez la réponse du vendeur et les preuves avant toute décision." />}
         <section className="rounded-2xl border border-neutral-200 bg-white p-3 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
           <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-center">
-            <AdminSegmentedControl
-              className="border-0 bg-transparent p-0 shadow-none"
-              options={statusOptions}
+            <AdminOpsTabs
+              label="Statut des litiges"
+              items={statusOptions}
               value={statusFilter}
               onChange={(value) => setStatusFilter(value)}
             />
@@ -621,7 +595,6 @@ export default function AdminComplaints() {
             })}
           </ul>
         )}
-      </div>
-    </div>
+    </AdminOpsShell>
   );
 }

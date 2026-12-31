@@ -1,113 +1,158 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowPathIcon, ChartBarIcon, CheckBadgeIcon, CheckIcon, CursorArrowRaysIcon, EyeIcon, FlagIcon, MegaphoneIcon, PlayIcon, ShieldExclamationIcon, ShoppingCartIcon, TrashIcon, UserMinusIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { PlayIcon } from '@heroicons/react/24/outline';
 import api from '../services/api';
 import { useToast } from '../context/ToastContext';
+import { appConfirm, appPrompt } from '../utils/appDialog';
+import BaseModal, { ModalBody, ModalHeader } from '../components/modals/BaseModal';
+import { AdminOpsShell, AdminOpsMetrics, AdminOpsPriority, AdminOpsTabs, AdminOpsPanel, AdminOpsButton, AdminOpsRefresh, AdminOpsEmpty } from '../components/admin/AdminOperationsSurface';
 
-const FILTERS = ['', 'pending', 'approved', 'rejected', 'hidden', 'deleted'];
 const LABELS = { '': 'Toutes', pending: 'En attente', approved: 'Publiées', rejected: 'Refusées', hidden: 'Masquées', deleted: 'Supprimées' };
-
-function Stat({ icon: Icon, label, value }) {
-  return <div className="rounded-2xl border border-neutral-200 bg-white p-4 dark:border-white/10 dark:bg-neutral-900"><div className="flex items-center gap-2 text-xs font-semibold text-neutral-500"><Icon className="h-[15px] w-[15px]" />{label}</div><p className="mt-2 text-2xl font-black">{Number(value || 0).toLocaleString('fr-FR')}</p></div>;
-}
+const count = (value) => value == null ? '—' : Number(value).toLocaleString('fr-FR');
+const options = { headers: { 'x-skip-cache': '1' } };
 
 export default function AdminProductVideos() {
   const { showToast } = useToast();
-  const loadSequence = useRef(0);
+  const sequence = useRef(0);
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
+  const [total, setTotal] = useState(null);
   const [items, setItems] = useState([]);
-  const [analytics, setAnalytics] = useState({});
-  const [reports, setReports] = useState([]);
+  const [analytics, setAnalytics] = useState(null);
+  const [reports, setReports] = useState(null);
   const [filter, setFilter] = useState('pending');
   const [tab, setTab] = useState('videos');
   const [loading, setLoading] = useState(true);
+  const [auxLoading, setAuxLoading] = useState(false);
+  const [error, setError] = useState('');
   const [busyId, setBusyId] = useState('');
+  const [preview, setPreview] = useState(null);
 
   const load = useCallback(async () => {
-    const sequence = ++loadSequence.current;
+    const token = ++sequence.current;
     setLoading(true);
+    setError('');
     try {
-      const [videosResult, analyticsResult, reportsResult] = await Promise.all([
-        api.get('/product-videos/admin', { params: { status: filter || undefined, limit: 50, page }, headers: { 'x-skip-cache': '1' } }),
-        api.get('/product-videos/admin/analytics', { headers: { 'x-skip-cache': '1' } }),
-        api.get('/product-videos/admin/reports', { headers: { 'x-skip-cache': '1' } })
-      ]);
-      if (sequence !== loadSequence.current) return;
-      setItems(videosResult.data?.items || []);
-      setPages(Math.max(1, videosResult.data?.pages || 1));
-      setAnalytics(analyticsResult.data || {});
-      setReports(reportsResult.data?.items || []);
-    } catch (error) {
-      if (sequence !== loadSequence.current) return;
-      showToast(error.response?.data?.message || 'Centre vidéo indisponible.', { variant: 'error' });
+      const { data } = await api.get('/product-videos/admin', { ...options, params: { status: filter || undefined, limit: 50, page } });
+      if (token !== sequence.current) return;
+      setItems(data?.items || []);
+      setTotal(data?.total ?? null);
+      const lastPage = Math.max(1, data?.pages || 1);
+      setPages(lastPage);
+      if (page > lastPage) setPage(lastPage);
+    } catch (err) {
+      if (token === sequence.current) setError(err.response?.data?.message || 'Impossible de charger les vidéos.');
     } finally {
-      if (sequence === loadSequence.current) setLoading(false);
+      if (token === sequence.current) setLoading(false);
     }
-  }, [filter, page, showToast]);
+  }, [filter, page]);
+  useEffect(() => { load(); return () => { sequence.current++; }; }, [load]);
 
-  useEffect(() => { load(); }, [load]);
+  const loadAux = useCallback(async (section) => {
+    if (section === 'videos') return;
+    setAuxLoading(true);
+    try {
+      const { data } = await api.get(section === 'reports' ? '/product-videos/admin/reports' : '/product-videos/admin/analytics', options);
+      if (section === 'reports') setReports(data?.items || []);
+      else setAnalytics(data || {});
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Impossible de charger cette section.', { variant: 'error' });
+    } finally { setAuxLoading(false); }
+  }, [showToast]);
+  useEffect(() => { if (tab === 'reports' && reports === null) loadAux(tab); if (tab === 'analytics' && analytics === null) loadAux(tab); }, [tab, reports, analytics, loadAux]);
 
-  const refreshAnalytics = useCallback(() => {
-    api.get('/product-videos/admin/analytics', { headers: { 'x-skip-cache': '1' } })
-      .then(({ data }) => setAnalytics(data || {}))
-      .catch(() => {});
-  }, []);
-
+  const changeFilter = (value) => { setPage(1); setFilter(value); setTab('videos'); };
   const moderate = async (video, action, reason = '') => {
-    if (action === 'ban_seller' && !window.confirm('Suspendre ce vendeur et masquer la vidéo ?')) return;
-    if (action === 'delete' && !window.confirm('Supprimer définitivement cette vidéo (fichier, commentaires et statistiques inclus) ? Cette action est irréversible.')) return;
+    if (busyId) return false;
+    if (action === 'ban_seller' && !(await appConfirm('Suspendre ce vendeur et masquer la vidéo ?'))) return false;
+    if (action === 'delete' && !(await appConfirm('Supprimer définitivement cette vidéo, ses commentaires et statistiques ? Cette action est irréversible.'))) return false;
+    if (action === 'reject') {
+      reason = await appPrompt('Motif du refus envoyé au vendeur', 'Contenu non conforme aux règles vidéo HDMarket');
+      if (!reason?.trim()) return false;
+    }
     setBusyId(video._id);
     try {
       const { data } = await api.patch(`/product-videos/admin/${video._id}`, { action, reason });
       if (action === 'delete') {
-        // Hard delete on the backend: drop the card, its open reports, and
-        // re-sync the counter tiles.
-        setItems((current) => current.filter((item) => item._id !== video._id));
-        setReports((current) => current.filter((report) => String(report.video?._id || '') !== String(video._id)));
-        refreshAnalytics();
-        showToast('Vidéo supprimée définitivement.', { variant: 'success' });
-        return true;
+        setItems(current => current.filter(item => item._id !== video._id));
+        setReports(current => current?.filter(report => report.video?._id !== video._id) ?? null);
+        setPreview(current => current?._id === video._id ? null : current);
+      } else {
+        // Mutation response has raw ids. Keep already populated seller/product for display.
+        const merge = item => ({ ...item, ...data, product: item.product, seller: item.seller });
+        setItems(current => current.map(item => item._id === video._id ? merge(item) : item).filter(item => !filter || item.status === filter));
+        setPreview(current => current?._id === video._id ? merge(current) : current);
       }
-      setItems((current) => current.map((item) => item._id === video._id ? { ...item, ...data } : item));
+      setAnalytics(null);
+      await load();
       showToast('Action de modération appliquée.', { variant: 'success' });
-      if (['approve', 'reject', 'hide'].includes(action) && filter) {
-        setItems((current) => current.filter((item) => item._id !== video._id));
-      }
-      if (['approve', 'reject', 'hide', 'restore'].includes(action)) refreshAnalytics();
       return true;
-    } catch (error) {
-      showToast(error.response?.data?.message || 'Action impossible.', { variant: 'error' });
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Action impossible.', { variant: 'error' });
       return false;
-    } finally {
-      setBusyId('');
-    }
+    } finally { setBusyId(''); }
   };
-
   const resolveReport = async (report, status) => {
     try {
       await api.patch(`/product-videos/admin/reports/${report._id}`, { status, resolution: status === 'resolved' ? 'Traité par la modération' : 'Signalement non retenu' });
-      setReports((current) => current.filter((item) => item._id !== report._id));
+      await loadAux('reports');
+      setAnalytics(null);
       showToast('Signalement clôturé.', { variant: 'success' });
-    } catch (error) {
-      showToast(error.response?.data?.message || 'Action impossible.', { variant: 'error' });
-    }
+    } catch (err) { showToast(err.response?.data?.message || 'Action impossible.', { variant:'error' }); }
   };
+  const renderActions = video => <div className="flex flex-wrap gap-2">
+    {video.status !== 'approved' ? <AdminOpsButton primary disabled={!!busyId || loading} onClick={()=>moderate(video,'approve')}>Approuver</AdminOpsButton> : <AdminOpsButton disabled={!!busyId || loading} onClick={()=>moderate(video,'hide','Masquée par la modération')}>Masquer</AdminOpsButton>}
+    {video.status === 'pending' && <AdminOpsButton disabled={!!busyId || loading} onClick={()=>moderate(video,'reject')}>Refuser</AdminOpsButton>}
+  </div>;
 
-  return (
-    <div className="space-y-7 p-4 sm:p-6 lg:p-8">
-      <div className="flex flex-wrap items-end justify-between gap-4"><div><p className="text-sm font-bold uppercase tracking-[0.18em] text-violet-600">Confiance & croissance</p><h1 className="text-3xl font-black">HDMarket Videos</h1><p className="mt-1 text-sm text-neutral-500">Modération, mise en avant, sponsoring et conversion du flux achetable.</p></div><button type="button" onClick={load} className="flex h-10 items-center gap-2 rounded-xl border border-neutral-200 px-4 text-sm font-bold dark:border-white/10"><ArrowPathIcon className="h-4 w-4" /> Actualiser</button></div>
-
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8"><Stat icon={PlayIcon} label="Vidéos" value={analytics.videos} /><Stat icon={ShieldExclamationIcon} label="En attente" value={analytics.pending} /><Stat icon={EyeIcon} label="Vues" value={analytics.views} /><Stat icon={ChartBarIcon} label="Complétions" value={analytics.completions} /><Stat icon={CursorArrowRaysIcon} label="Clics produit" value={analytics.productClicks} /><Stat icon={ShoppingCartIcon} label="Ajouts panier" value={analytics.addToCarts} /><Stat icon={MegaphoneIcon} label="Sponsorisé" value={analytics.sponsored} /><Stat icon={FlagIcon} label="Signalements" value={analytics.reports} /></div>
-
-      <div className="flex border-b border-neutral-200 dark:border-white/10"><button type="button" onClick={() => setTab('videos')} className={`px-5 py-3 text-sm font-bold ${tab === 'videos' ? 'border-b-2 border-violet-600 text-violet-600' : 'text-neutral-500'}`}>Vidéos</button><button type="button" onClick={() => setTab('reports')} className={`px-5 py-3 text-sm font-bold ${tab === 'reports' ? 'border-b-2 border-violet-600 text-violet-600' : 'text-neutral-500'}`}>Signalements ({reports.length})</button></div>
-
-      {tab === 'videos' ? <>
-        <div className="flex flex-wrap gap-2">{FILTERS.map((value) => <button key={value || 'all'} type="button" onClick={() => { setPage(1); setFilter(value); }} className={`rounded-full px-4 py-2 text-xs font-bold ${filter === value ? 'bg-neutral-950 text-white dark:bg-white dark:text-neutral-950' : 'bg-neutral-100 text-neutral-600 dark:bg-white/10 dark:text-neutral-300'}`}>{LABELS[value]}</button>)}</div>
-        {loading ? <div className="grid min-h-64 place-items-center"><ArrowPathIcon className="animate-spin" /></div> : null}
-        {!loading && !items.length ? <div className="rounded-3xl border border-dashed border-neutral-300 p-12 text-center text-neutral-500 dark:border-white/15">Aucune vidéo dans cette file.</div> : null}
-        <div className="grid gap-4 xl:grid-cols-2">{items.map((video) => <article key={video._id} className="grid overflow-hidden rounded-2xl border border-neutral-200 bg-white sm:grid-cols-[180px_1fr] dark:border-white/10 dark:bg-neutral-900"><div className="relative aspect-[4/5] bg-neutral-950 sm:aspect-auto"><img src={video.thumbnailUrl || video.product?.images?.[0]} alt="" className="h-full w-full object-cover" loading="lazy" />{video.sponsored ? <span className="absolute left-2 top-2 rounded-full bg-violet-600 px-2 py-1 text-[10px] font-bold text-white">Sponsorisé</span> : null}{video.featured ? <CheckBadgeIcon className="absolute right-2 top-2 text-amber-300" fill="currentColor" /> : null}</div><div className="flex min-w-0 flex-col p-4"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase text-neutral-500">{video.seller?.shopName || video.seller?.name}</p><h2 className="mt-1 line-clamp-2 font-black">{video.product?.title || 'Produit supprimé'}</h2></div><span className="rounded-full bg-neutral-100 px-2.5 py-1 text-[10px] font-bold uppercase dark:bg-white/10">{LABELS[video.status] || video.status}</span></div><p className="mt-3 line-clamp-3 text-sm text-neutral-600 dark:text-neutral-300">{video.caption || 'Sans légende'}</p><div className="mt-3 flex flex-wrap gap-3 text-xs text-neutral-500"><span>{video.counters?.views || 0} vues</span><span>{video.counters?.likes || 0} J’aime</span><span>{video.counters?.productClicks || 0} clics</span></div>{video.moderationReason ? <p className="mt-3 rounded-lg bg-rose-50 p-2 text-xs text-rose-700 dark:bg-rose-950/30">{video.moderationReason}</p> : null}<div className="mt-auto flex flex-wrap gap-2 pt-4">{video.status !== 'approved' ? <button type="button" disabled={busyId === video._id} onClick={() => moderate(video, 'approve')} className="flex h-9 items-center gap-1 rounded-lg bg-emerald-500 px-3 text-xs font-bold text-white"><CheckIcon className="h-3.5 w-3.5" /> Approuver</button> : <button type="button" onClick={() => moderate(video, 'hide', 'Masquée par la modération')} className="flex h-9 items-center gap-1 rounded-lg border border-neutral-200 px-3 text-xs font-bold dark:border-white/10"><XMarkIcon className="h-3.5 w-3.5" /> Masquer</button>}<button type="button" onClick={() => moderate(video, video.featured ? 'unfeature' : 'feature')} className="h-9 rounded-lg border border-amber-200 px-3 text-xs font-bold text-amber-700">{video.featured ? 'Retirer sélection' : 'Mettre en avant'}</button><button type="button" onClick={() => moderate(video, video.sponsored ? 'unsponsor' : 'sponsor')} className="h-9 rounded-lg border border-violet-200 px-3 text-xs font-bold text-violet-700">{video.sponsored ? 'Retirer sponsor' : 'Sponsoriser'}</button>{video.status === 'pending' ? <button type="button" onClick={() => moderate(video, 'reject', 'Contenu non conforme aux règles vidéo HDMarket')} className="h-9 rounded-lg border border-rose-200 px-3 text-xs font-bold text-rose-600">Refuser</button> : null}<button type="button" title="Suspendre le vendeur" onClick={() => moderate(video, 'ban_seller', 'Contenu vidéo non conforme')} className="grid h-9 w-9 place-items-center rounded-lg border border-rose-200 text-rose-600"><UserMinusIcon className="h-[15px] w-[15px]" /></button><button type="button" title="Supprimer" onClick={() => moderate(video, 'delete', 'Suppression administrative')} className="grid h-9 w-9 place-items-center rounded-lg border border-neutral-200 text-neutral-500 dark:border-white/10"><TrashIcon className="h-[15px] w-[15px]" /></button></div></div></article>)}</div>
-        <div className="flex justify-center gap-4"><button disabled={loading || page === 1} onClick={() => setPage(page - 1)}>Précédent</button><span>Page {page} / {pages}</span><button disabled={loading || page >= pages} onClick={() => setPage(page + 1)}>Suivant</button></div>
-      </> : <div className="space-y-3">{!reports.length ? <div className="rounded-3xl border border-dashed border-neutral-300 p-12 text-center text-neutral-500 dark:border-white/15">Aucun signalement ouvert.</div> : null}{reports.map((report) => <article key={report._id} className="flex flex-col gap-4 rounded-2xl border border-neutral-200 bg-white p-4 md:flex-row md:items-center dark:border-white/10 dark:bg-neutral-900"><img src={report.video?.thumbnailUrl || report.video?.product?.images?.[0]} alt="" className="h-24 w-20 rounded-xl object-cover" /><div className="min-w-0 flex-1"><p className="text-xs font-bold uppercase text-rose-600">{report.category}</p><h2 className="mt-1 font-bold">{report.video?.product?.title || 'Vidéo'}</h2><p className="mt-1 text-sm text-neutral-600 dark:text-neutral-300">{report.reason || 'Aucun détail fourni.'}</p><p className="mt-2 text-xs text-neutral-500">Signalé par {report.reporter?.name || report.reporter?.email || 'Utilisateur'}</p></div><div className="flex gap-2"><button type="button" onClick={() => resolveReport(report, 'dismissed')} className="h-10 rounded-xl border border-neutral-200 px-4 text-xs font-bold dark:border-white/10">Classer</button><button type="button" onClick={async () => { if (!report.video?._id) return; const hidden = await moderate(report.video, 'hide', 'Masquée après signalement'); if (hidden) await resolveReport(report, 'resolved'); }} className="h-10 rounded-xl bg-rose-500 px-4 text-xs font-bold text-white">Masquer et résoudre</button></div></article>)}</div>}
-    </div>
-  );
+  return <AdminOpsShell page="videos" title="HDMarket Videos" description="Examinez les vidéos, traitez les signalements et suivez leurs performances." actions={<AdminOpsRefresh loading={tab==='videos'?loading:auxLoading} onClick={()=>tab==='videos'?load():loadAux(tab)}/>}>
+    <AdminOpsMetrics items={[
+      {label:'Vidéos en attente',value:count(analytics?.pending ?? (filter==='pending'?total:null)),tone:'amber',onClick:()=>changeFilter('pending')},
+      {label:'Toutes les vidéos',value:count(analytics?.videos ?? (filter===''?total:null)),onClick:()=>changeFilter('')},
+      {label:'Signalements ouverts',value:count(analytics?.reports),onClick:()=>setTab('reports')}
+    ]}/>
+    {filter==='pending' && total>0 && <AdminOpsPriority title={`${total} vidéo(s) à examiner`} description="Vérifiez le contenu avant de le publier."/>}
+    <AdminOpsTabs items={[{value:'videos',label:'Vidéos'},{value:'reports',label:'Signalements',count:analytics?.reports},{value:'analytics',label:'Performance'}]} value={tab} onChange={setTab}/>
+    {tab==='videos' && <AdminOpsPanel title="File de modération" description={total==null?'Chargement…':`${total} résultat(s)`}>
+      <AdminOpsTabs label="Statut vidéo" items={Object.entries(LABELS).map(([value,label])=>({value,label}))} value={filter} onChange={changeFilter}/>
+      {error && <p role="alert" className="text-red-700 text-sm">{error}</p>}
+      <div aria-busy={loading} className="divide-y divide-neutral-200 dark:divide-white/10">
+        {loading && !items.length && <p role="status" className="py-6 text-sm">Chargement des vidéos…</p>}
+        {!loading && !items.length && !error && <AdminOpsEmpty message="Aucune vidéo dans cette file."/>}
+        {items.map(video=><article key={video._id} className="py-3 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
+          <div className="flex gap-3 min-w-0"><button type="button" aria-label={`Prévisualiser ${video.product?.title || 'la vidéo'}`} onClick={()=>setPreview(video)} className="relative h-24 w-16 shrink-0 rounded-lg overflow-hidden bg-neutral-900">
+            {(video.thumbnailUrl || video.product?.images?.[0]) && <img src={video.thumbnailUrl || video.product?.images?.[0]} alt="" className="h-full w-full object-cover" loading="lazy"/>}
+            <PlayIcon className="absolute inset-0 m-auto h-8 w-8 rounded-full bg-black/60 text-white p-1"/>
+          </button><div className="min-w-0"><h3 className="font-semibold break-words">{video.product?.title || 'Produit supprimé'}</h3>
+            <p className="text-sm text-neutral-500 break-words">{video.seller?.shopName || video.seller?.name || 'Vendeur indisponible'}</p>
+            <p className="text-xs mt-1">{LABELS[video.status] || video.status}{video.featured?' · En avant':''}{video.sponsored?' · Sponsorisé':''}</p>
+            <p className="text-xs text-neutral-500 mt-1">{count(video.counters?.views)} vues · {count(video.counters?.productClicks)} clics</p>
+          </div></div>
+          <div className="flex flex-wrap gap-2"><AdminOpsButton onClick={()=>setPreview(video)}>Détails</AdminOpsButton>{renderActions(video)}</div>
+        </article>)}
+      </div>
+      <div className="flex flex-wrap justify-between items-center gap-2 pt-3"><span>Page {page} / {pages}</span><div className="flex gap-2"><AdminOpsButton disabled={loading||page<=1} onClick={()=>setPage(p=>p-1)}>Précédent</AdminOpsButton><AdminOpsButton disabled={loading||page>=pages} onClick={()=>setPage(p=>p+1)}>Suivant</AdminOpsButton></div></div>
+    </AdminOpsPanel>}
+    {tab==='reports' && <AdminOpsPanel title="Signalements ouverts" description={reports?.length===100?'100 signalements les plus récents':reports==null?'Chargement…':`${reports.length} signalement(s) affiché(s)`}>
+      {!auxLoading && reports?.length===0 && <AdminOpsEmpty message="Aucun signalement ouvert."/>}
+      {reports?.map(report=><article key={report._id} className="border-b border-neutral-200 py-3 space-y-2">
+        <p className="text-xs text-red-700">{report.category}</p><h3 className="font-semibold">{report.video?.product?.title || 'Vidéo'}</h3>
+        <p className="text-sm break-words">{report.reason || 'Aucun détail fourni.'}</p><p className="text-xs text-neutral-500 break-words">Signalé par {report.reporter?.name || report.reporter?.email || 'Utilisateur'}</p>
+        <div className="flex flex-wrap gap-2">{report.video?._id && <AdminOpsButton onClick={()=>setPreview(report.video)}>Examiner</AdminOpsButton>}<AdminOpsButton onClick={()=>resolveReport(report,'dismissed')}>Classer</AdminOpsButton><AdminOpsButton disabled={!!busyId || !report.video?._id} onClick={async()=>{if(await moderate(report.video,'hide','Masquée après signalement')) await resolveReport(report,'resolved');}}>Masquer et résoudre</AdminOpsButton></div>
+      </article>)}
+    </AdminOpsPanel>}
+    {tab==='analytics' && <AdminOpsPanel title="Performance du catalogue vidéo">
+      <AdminOpsMetrics items={[['Vues','views'],['Complétions','completions'],['Clics produit','productClicks'],['Ajouts panier','addToCarts'],['Sponsorisé','sponsored'],['Publiées','approved']].map(([label,key])=>({label,value:count(analytics?.[key])}))}/>
+    </AdminOpsPanel>}
+    <BaseModal isOpen={!!preview} onClose={()=>setPreview(null)} mobileSheet size="lg" ariaLabel="Détail vidéo">
+      {preview && <><ModalHeader title={preview.product?.title || 'Détail vidéo'} subtitle={preview.seller?.shopName || preview.seller?.name} onClose={()=>setPreview(null)}/>
+      <ModalBody><div className="space-y-4">
+        {preview.videoUrl ? <video key={preview._id} src={preview.videoUrl} poster={preview.thumbnailUrl} controls playsInline preload="metadata" className="mx-auto max-h-[45vh] w-full rounded-lg bg-black" /> : <p>Fichier vidéo indisponible.</p>}
+        <p className="text-sm break-words">{preview.caption || 'Sans légende'}</p>
+        {preview.moderationReason && <p className="text-sm break-words">Motif : {preview.moderationReason}</p>}
+        {renderActions(preview)}
+        <div className="flex flex-wrap gap-2"><AdminOpsButton disabled={!!busyId} onClick={()=>moderate(preview,preview.featured?'unfeature':'feature')}>{preview.featured?'Retirer sélection':'Mettre en avant'}</AdminOpsButton><AdminOpsButton disabled={!!busyId} onClick={()=>moderate(preview,preview.sponsored?'unsponsor':'sponsor')}>{preview.sponsored?'Retirer sponsor':'Sponsoriser'}</AdminOpsButton></div>
+        <div className="flex flex-wrap gap-2 border-t pt-3"><AdminOpsButton disabled={!!busyId} className="text-red-700" onClick={()=>moderate(preview,'ban_seller','Contenu vidéo non conforme')}>Suspendre le vendeur</AdminOpsButton><AdminOpsButton disabled={!!busyId} className="text-red-700" onClick={()=>moderate(preview,'delete','Suppression administrative')}>Supprimer définitivement</AdminOpsButton></div>
+      </div></ModalBody></>}
+    </BaseModal>
+  </AdminOpsShell>;
 }

@@ -1,3 +1,5 @@
+import '../components/admin/adminToolsWorkspace.css';
+import { AdminOpsShell, AdminOpsMetrics, AdminOpsTabs, AdminOpsRefresh, AdminOpsEmpty } from '../components/admin/AdminOperationsSurface';
 import FormSteps from '../components/FormSteps';
 import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { ArrowLeftIcon, ArrowRightIcon, BookOpenIcon, CheckIcon, PlusIcon, RocketLaunchIcon, XMarkIcon } from '@heroicons/react/24/outline';
@@ -61,6 +63,7 @@ export default function AdminCountries() {
   const [form, setForm] = useState(initialForm);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [statusFilter,setStatusFilter] = useState('ALL');
   const [showGuide, setShowGuide] = useState(false);
 
   const load = async () => {
@@ -109,15 +112,11 @@ export default function AdminCountries() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div><p className="text-xs font-black uppercase tracking-[.18em] text-[#e85d00]">{isScoped ? 'HDMarket — Mes marchés' : 'HDMarket Global'}</p><h1 className="mt-1 text-3xl font-black text-[#1d1814]">Pays & marchés</h1><p className="mt-1 text-sm text-[#80766c]">{isScoped ? 'Vous administrez uniquement les pays qui vous sont assignés.' : 'Ouvrez, testez et pilotez chaque marché sans modifier le core.'}</p></div>
-        <div className="flex items-center gap-2">
+    <AdminOpsShell page="countries" title="Pays et marchés" description={isScoped ? 'Vous administrez uniquement les marchés assignés.' : 'Préparez et pilotez les marchés HDMarket.'} actions={<><AdminOpsRefresh onClick={load} loading={loading}/>
           <button onClick={() => setShowGuide((value) => !value)} className="inline-flex min-h-12 items-center gap-2 rounded-2xl border border-[#e2d8cd] bg-white px-4 font-black text-[#514940] transition hover:border-[#e85d00]"><BookOpenIcon className="h-[18px] w-[18px] text-[#e85d00]" /> Guide</button>
           {isFounder ? <button onClick={() => { setWizard(true); setStep(0); setForm(initialForm); }} className="inline-flex min-h-12 items-center gap-2 rounded-2xl bg-[#e85d00] px-5 font-black text-white transition hover:bg-[#c94f00]"><PlusIcon className="h-[18px] w-[18px]" /> Ajouter un pays</button> : null}
-        </div>
-      </div>
-
+      </>}>
+      <AdminOpsMetrics items={[{label:"Marchés",value:loading?undefined:items.length},{label:"Actifs",value:loading?undefined:items.filter(item=>item.status==="ACTIVE").length},{label:"En test",value:loading?undefined:items.filter(item=>item.status==="TEST").length},{label:"Brouillons",value:loading?undefined:items.filter(item=>item.status==="DRAFT").length}]}/>
       {isScoped ? (
         <p className="mt-4 rounded-2xl border border-[#f0d9c6] bg-[#fffaf5] px-4 py-3 text-sm font-semibold text-[#8a7263]">
           Votre accès est limité à vos pays assignés. Pour gérer d’autres marchés ou l’ensemble de l’application, demandez au fondateur de mettre à jour votre profil dans <b>Utilisateurs → Pays assignés</b>.
@@ -125,7 +124,7 @@ export default function AdminCountries() {
       ) : null}
 
       {showGuide ? (
-        <section className="mt-5 rounded-[26px] border border-[#f0d9c6] bg-[#fffaf5] p-5 sm:p-6">
+        <section className="mt-5 rounded-xl border border-[#f0d9c6] bg-[#fffaf5] p-5 sm:p-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <span className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-[#e85d00] ring-1 ring-[#f0d9c6]"><BookOpenIcon className="h-5 w-5" /></span>
@@ -153,21 +152,23 @@ export default function AdminCountries() {
         </section>
       ) : null}
       {error ? <p className="mt-4 rounded-2xl bg-rose-50 p-4 text-sm font-bold text-rose-700">{error}</p> : null}
-      <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {loading ? Array.from({ length: 3 }, (_, i) => <div key={i} className="h-56 animate-pulse rounded-[26px] bg-neutral-100" />) : items.map((item) => {
+      <AdminOpsTabs label="Statut des marchés" value={statusFilter} onChange={setStatusFilter} items={[['ALL','Tous'],['ACTIVE','Actifs'],['TEST','En test'],['DRAFT','Brouillons'],['DISABLED','Désactivés']].map(([value,label])=>({value,label,count:loading?undefined:items.filter(item=>value==='ALL'||item.status===value).length}))}/>
+      {!loading && !error && !items.some(item=>statusFilter==='ALL'||item.status===statusFilter) && <AdminOpsEmpty message="Aucun marché pour ce statut."/>}
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {loading ? Array.from({ length: 3 }, (_, i) => <div key={i} className="h-56 animate-pulse rounded-[26px] bg-neutral-100" />) : items.filter(item=>statusFilter==='ALL'||item.status===statusFilter).map((item) => {
           const missing = Object.entries(item.readiness?.checks || {}).filter(([, ok]) => !ok).map(([key]) => READINESS_LABELS[key]).filter(Boolean);
           return (
-          <Link key={item._id} to={`/admin/countries/${item._id}`} className="rounded-[26px] border border-[#e8ded3] bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+          <Link key={item._id} to={`/admin/countries/${item._id}`} className="rounded-xl border border-[#e8ded3] bg-white p-5 transition hover:border-orange-400">
             <div className="flex items-start justify-between"><span className="text-4xl">{item.flagEmoji}</span><span className={`rounded-full px-3 py-1 text-xs font-black ${statusStyles[item.status]}`}>{item.status}</span></div>
             <h2 className="mt-4 text-xl font-black text-[#201b17]">{item.name}</h2><p className="text-sm text-[#82786e]">{item.officialName}</p>
-            <div className="mt-5 grid grid-cols-3 gap-2 text-center"><div className="rounded-xl bg-[#f8f5f0] p-2"><b className="block">{item.currency?.code}</b><span className="text-[11px] text-[#8b8178]">Devise</span></div><div className="rounded-xl bg-[#f8f5f0] p-2"><b className="block">{item.phoneCode}</b><span className="text-[11px] text-[#8b8178]">Indicatif</span></div><div className="rounded-xl bg-[#f8f5f0] p-2"><b className="block">{item.readiness?.score || 0}%</b><span className="text-[11px] text-[#8b8178]">Prêt</span></div></div>
+            <div className="mt-5 grid grid-cols-3 gap-2 text-center"><div className="rounded-xl bg-[#f8f5f0] p-2"><b className="block">{item.currency?.code}</b><span className="text-[11px] text-[#8b8178]">Devise</span></div><div className="rounded-xl bg-[#f8f5f0] p-2"><b className="block">{item.phoneCode}</b><span className="text-[11px] text-[#8b8178]">Indicatif</span></div><div className="rounded-xl bg-[#f8f5f0] p-2"><b className="block">{item.readiness?.score == null ? "—" : item.readiness.score + "%"} </b><span className="text-[11px] text-[#8b8178]">Prêt</span></div></div>
             <div className="mt-4 h-2 overflow-hidden rounded-full bg-[#eee8e1]"><div className="h-full rounded-full bg-[#e85d00]" style={{ width: `${item.readiness?.score || 0}%` }} /></div>
             {missing.length > 0 ? (
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {missing.slice(0, 3).map((label) => <span key={label} className="rounded-full bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-700 ring-1 ring-amber-200">{label}</span>)}
                 {missing.length > 3 ? <span className="rounded-full bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-700 ring-1 ring-amber-200">+{missing.length - 3}</span> : null}
               </div>
-            ) : <p className="mt-3 text-xs font-bold text-emerald-600">Prêt à être activé ✓</p>}
+            ) : <p className="mt-3 text-xs font-bold text-emerald-600">Toutes les vérifications sont remplies</p>}
           </Link>
           );
         })}
@@ -188,6 +189,6 @@ export default function AdminCountries() {
         {error ? <p className="mt-4 rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-700">{error}</p> : null}
         <div className="mt-7 flex justify-between gap-3"><button disabled={step === 0 || saving} onClick={() => setStep((value) => value - 1)} className="inline-flex min-h-12 items-center gap-2 rounded-2xl border border-[#ded5cc] bg-white px-5 font-bold disabled:opacity-40"><ArrowLeftIcon className="h-[17px] w-[17px]" /> Retour</button>{step < 6 ? <button disabled={!canContinue} onClick={() => setStep((value) => value + 1)} className="inline-flex min-h-12 items-center gap-2 rounded-2xl bg-[#1e1915] px-5 font-black text-white disabled:opacity-40">Continuer <ArrowRightIcon className="h-[17px] w-[17px]" /></button> : <button disabled={saving} onClick={createCountry} className="inline-flex min-h-12 items-center gap-2 rounded-2xl bg-[#e85d00] px-5 font-black text-white"><RocketLaunchIcon className="h-[17px] w-[17px]" /> {saving ? 'Création…' : 'Créer le pays'}</button>}</div>
       </section></div> : null}
-    </div>
+    </AdminOpsShell>
   );
 }

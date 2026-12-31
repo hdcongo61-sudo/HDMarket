@@ -1,1502 +1,334 @@
-import React, { useCallback, useEffect, useState, useContext, useMemo } from 'react';
-import { PLACEHOLDER_IMAGE } from '../utils/placeholderImage';
-import { ArrowPathIcon, ArrowTrendingUpIcon, BoltIcon, BuildingStorefrontIcon, CalendarIcon, ChartBarIcon, CheckIcon, ChevronRightIcon, CubeIcon, ExclamationCircleIcon, HeartIcon, MagnifyingGlassIcon, MapPinIcon, ShoppingCartIcon, SparklesIcon, StarIcon, TagIcon, UserMinusIcon, UserPlusIcon, UsersIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import api from '../services/api';
+import React, { useContext, useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { ArrowPathIcon, BoltIcon, ChevronRightIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline';
 import AuthContext from '../context/AuthContext';
-import { formatPriceWithStoredSettings } from '../utils/priceFormatter';
-import { appAlert } from '../utils/appDialog';
+import { useCountry } from '../context/CountryContext';
+import { useToast } from '../context/ToastContext';
+import BaseModal, { ModalBody, ModalFooter, ModalHeader } from '../components/modals/BaseModal';
+import api from '../services/api';
+import { PLACEHOLDER_IMAGE } from '../utils/placeholderImage';
+import { formatPriceWithStoredSettings as formatPrice } from '../utils/priceFormatter';
+import { appConfirm } from '../utils/appDialog';
+import './adminProductBoosts.css';
 
-const PAGE_SIZE = 12;
-
+const STATES = [
+  ['all', 'Tous'], ['active', 'Actifs'], ['scheduled', 'Prévus'],
+  ['expired', 'Expirés'], ['none', 'Sans boost']
+];
+const STATUS_LABEL = { active: 'Actif', scheduled: 'Programmé', expired: 'Expiré', none: 'Sans boost' };
+const ENTITY = {
+  product: { path: 'products', label: 'Produits', singular: 'produit', start: 'boostStartDate', end: 'boostEndDate', changed: 'boostedAt', by: 'boostedByName' },
+  shop: { path: 'shops', label: 'Boutiques', singular: 'boutique', start: 'shopBoostStartDate', end: 'shopBoostEndDate', changed: 'shopBoostedAt', by: 'shopBoostedByName' }
+};
+const getTitle = (item, kind) => kind === 'shop' ? item.shopName || item.name || 'Boutique' : item.title || 'Produit';
+const getDate = value => value ? new Date(value).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+const dateInput = value => {
+  if (!value) return '';
+  const d = new Date(value);
+  if (!Number.isFinite(d.getTime())) return '';
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+};
+const dateAt = (value, end = false) => {
+  const [y, m, d] = value.split('-').map(Number);
+  return new Date(y, m - 1, d, end ? 23 : 0, end ? 59 : 0, end ? 59 : 0, end ? 999 : 0);
+};
+const futureInput = days => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return dateInput(d);
+};
+const periodLabel = (item, kind) => {
+  const { start, end } = ENTITY[kind];
+  if (item.manualBoostStatus === 'none') return 'Aucune période';
+  if (item.manualBoostStatus === 'expired') return `Fin le ${getDate(item[end])}`;
+  if (item[start] && item[end]) return `${getDate(item[start])} → ${getDate(item[end])}`;
+  if (item[end]) return `Jusqu’au ${getDate(item[end])}`;
+  if (item[start]) return `Dès le ${getDate(item[start])} · sans fin`;
+  return 'Sans date de fin';
+};
+const number = n => n == null ? '—' : Number(n).toLocaleString('fr-FR');
+const errorMessage = (error, fallback) => error?.response?.data?.message || fallback;
+const queryOptions = { staleTime: 30_000, gcTime: 120_000, meta: { silentGlobalError: true } };
+const apiGet = async (url, signal, params) => (await api.get(url, { signal, params })).data;
+const useDebounced = value => {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), 300);
+    return () => clearTimeout(timer);
+  }, [value]);
+  return debounced;
+};
+function useCandidates(scope, kind, status, q, page, enabled = true) {
+  return useQuery({
+    ...queryOptions,
+    queryKey: [...scope, 'candidates', kind, status, q, page],
+    queryFn: ({ signal }) => apiGet(`/admin/${ENTITY[kind].path}/boosts`, signal, { boostStatus: status, q, page, limit: 12 }),
+    enabled, refetchInterval: enabled ? 60_000 : false
+  });
+}
+function Status({ value }) {
+  return <span className={`boost-status boost-status--${value || 'unknown'}`}>{STATUS_LABEL[value] || 'Indisponible'}</span>;
+}
+function Identity({ item, kind }) {
+  const title = getTitle(item, kind);
+  const photo = kind === 'shop' ? item.shopLogo : item.images?.[0] || item.image;
+  const subtitle = kind === 'shop'
+    ? item.shopAddress || 'Boutique vérifiée'
+    : [item.user?.shopName || item.user?.name, Number.isFinite(Number(item.price)) && item.price != null ? formatPrice(Number(item.price)) : null].filter(Boolean).join(' · ');
+  return <div className="boost-identity">
+    <img src={photo || PLACEHOLDER_IMAGE} alt="" loading="lazy" onError={e => { if (e.currentTarget.getAttribute('src') !== PLACEHOLDER_IMAGE) e.currentTarget.src = PLACEHOLDER_IMAGE; }} />
+    <div className="min-w-0"><div className="boost-title">{title}</div><div className="boost-muted boost-secondary">{subtitle}</div></div>
+  </div>;
+}
+function Pagination({ pagination, page, setPage, busy }) {
+  if (!pagination) return null;
+  const pages = pagination.pages || 1;
+  return <div className="boost-pagination">
+    <span>Page {number(page)} sur {number(pages)}</span>
+    <div className="flex gap-2"><button className="boost-btn" disabled={page <= 1 || busy} onClick={() => setPage(page - 1)}>‹ <span>Précédent</span></button>
+      <button className="boost-btn" disabled={page >= pages || busy} onClick={() => setPage(page + 1)}>Suivant ›</button></div>
+  </div>;
+}
+function QueryError({ query, label }) {
+  if (!query.isError) return null;
+  return <div role="alert" className="boost-error"><span>{errorMessage(query.error, label)}</span><button className="boost-btn" onClick={() => query.refetch()}>Réessayer</button></div>;
+}
+function Kpi({ label, value, detail, color }) {
+  return <div className="boost-kpi"><p className="boost-muted text-xs font-semibold">{label}</p><div className={`boost-kpi-value ${color || ''}`}>{number(value)}</div><p className="boost-muted text-xs">{detail}</p></div>;
+}
+const initFilters = () => ({ product: { q: '', status: 'all', page: 1 }, shop: { q: '', status: 'all', page: 1 } });
 export default function AdminProductBoosts() {
   const { user } = useContext(AuthContext);
-  const [boostedProducts, setBoostedProducts] = useState([]);
-  const [nonBoostedProducts, setNonBoostedProducts] = useState([]);
-  const [boostedLoading, setBoostedLoading] = useState(false);
-  const [nonBoostedLoading, setNonBoostedLoading] = useState(false);
-  const [boostedError, setBoostedError] = useState('');
-  const [nonBoostedError, setNonBoostedError] = useState('');
-  const [boostedPage, setBoostedPage] = useState(1);
-  const [nonBoostedPage, setNonBoostedPage] = useState(1);
-  const [boostedTotalPages, setBoostedTotalPages] = useState(1);
-  const [nonBoostedTotalPages, setNonBoostedTotalPages] = useState(1);
-  const [savingId, setSavingId] = useState(null);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [stats, setStats] = useState(null);
-  const [statsLoading, setStatsLoading] = useState(true);
-  const [boostManagers, setBoostManagers] = useState([]);
-  const [managersLoading, setManagersLoading] = useState(false);
-  const [allUsers, setAllUsers] = useState([]);
-  const [usersLoading, setUsersLoading] = useState(false);
-  const [showUserManager, setShowUserManager] = useState(false);
-  const [userSearchQuery, setUserSearchQuery] = useState('');
-  const [productDateRanges, setProductDateRanges] = useState({});
-  // Shop boost state
-  const [boostedShops, setBoostedShops] = useState([]);
-  const [nonBoostedShops, setNonBoostedShops] = useState([]);
-  const [boostedShopsLoading, setBoostedShopsLoading] = useState(false);
-  const [nonBoostedShopsLoading, setNonBoostedShopsLoading] = useState(false);
-  const [boostedShopsError, setBoostedShopsError] = useState('');
-  const [nonBoostedShopsError, setNonBoostedShopsError] = useState('');
-  const [boostedShopsPage, setBoostedShopsPage] = useState(1);
-  const [nonBoostedShopsPage, setNonBoostedShopsPage] = useState(1);
-  const [boostedShopsTotalPages, setBoostedShopsTotalPages] = useState(1);
-  const [nonBoostedShopsTotalPages, setNonBoostedShopsTotalPages] = useState(1);
-  const [savingShopId, setSavingShopId] = useState(null);
-  const [shopSearchTerm, setShopSearchTerm] = useState('');
-  const [shopStats, setShopStats] = useState(null);
-  const [shopStatsLoading, setShopStatsLoading] = useState(true);
-  const [shopDateRanges, setShopDateRanges] = useState({});
-  // Filter states
-  const [productFilter, setProductFilter] = useState('all'); // 'all', 'boosted', 'non-boosted'
-  const [shopFilter, setShopFilter] = useState('all'); // 'all', 'boosted', 'non-boosted'
-
-  const isAdmin = user?.role === 'admin' || user?.role === 'founder';
-
-  const handleSearchTermChange = (event) => {
-    setSearchTerm(event.target.value);
-    setBoostedPage(1);
-    setNonBoostedPage(1);
-  };
-
-  const handleShopSearchTermChange = (event) => {
-    setShopSearchTerm(event.target.value);
-    setBoostedShopsPage(1);
-    setNonBoostedShopsPage(1);
-  };
-
-  const fetchStatistics = useCallback(async () => {
-    setStatsLoading(true);
-    try {
-      const { data } = await api.get('/admin/products/boosts/stats');
-      setStats(data);
-    } catch (err) {
-      console.error('Stats load error', err);
-    } finally {
-      setStatsLoading(false);
-    }
-  }, []);
-
-  const fetchShopStatistics = useCallback(async () => {
-    setShopStatsLoading(true);
-    try {
-      const { data } = await api.get('/admin/shops/boosts/stats');
-      setShopStats(data);
-    } catch (err) {
-      console.error('Shop stats load error', err);
-    } finally {
-      setShopStatsLoading(false);
-    }
-  }, []);
-
-  const fetchBoostManagers = useCallback(async () => {
-    if (!isAdmin) return;
-    setManagersLoading(true);
-    try {
-      const { data } = await api.get('/admin/boost-managers');
-      setBoostManagers(Array.isArray(data) ? data : []);
-    } catch (err) {
-      console.error('Boost managers load error', err);
-    } finally {
-      setManagersLoading(false);
-    }
-  }, [isAdmin]);
-
-  const fetchUsers = useCallback(async (query = '') => {
-    if (!isAdmin) return;
-    setUsersLoading(true);
-    try {
-      const { data } = await api.get('/admin/users', {
-        params: { q: query, limit: 50 }
-      });
-      const users = Array.isArray(data) ? data : data?.items || [];
-      setAllUsers(users);
-    } catch (err) {
-      console.error('UsersIcon load error', err);
-    } finally {
-      setUsersLoading(false);
-    }
-  }, [isAdmin]);
-
-  const fetchProductsSection = useCallback(
-    async ({
-      boostedFilter,
-      pageNumber,
-      searchQuery,
-      setItems,
-      setTotalPages,
-      setLoading,
-      setError
-    }) => {
-      setLoading(true);
-      setError('');
-      try {
-        const { data } = await api.get('/admin/products/boosts', {
-          params: {
-            q: searchQuery,
-            page: pageNumber,
-            limit: PAGE_SIZE,
-            boosted: boostedFilter
-          }
-        });
-        setItems(Array.isArray(data?.items) ? data.items : []);
-        setTotalPages(data?.pagination?.pages || 1);
-      } catch (err) {
-        console.error('Boosts load error', err);
-        setItems([]);
-        setTotalPages(1);
-        setError(
-          boostedFilter
-            ? 'Impossible de charger les produits boostés.'
-            : 'Impossible de charger les produits à booster.'
-        );
-      } finally {
-        setLoading(false);
-      }
-    },
-    []
-  );
-
-  const fetchShopsSection = useCallback(
-    async ({
-      boostedFilter,
-      pageNumber,
-      searchQuery,
-      setItems,
-      setTotalPages,
-      setLoading,
-      setError
-    }) => {
-      setLoading(true);
-      setError('');
-      try {
-        const { data } = await api.get('/admin/shops/boosts', {
-          params: {
-            q: searchQuery,
-            page: pageNumber,
-            limit: PAGE_SIZE,
-            boosted: boostedFilter
-          }
-        });
-        setItems(Array.isArray(data?.items) ? data.items : []);
-        setTotalPages(data?.pagination?.pages || 1);
-      } catch (err) {
-        console.error('Shop boosts load error', err);
-        setItems([]);
-        setTotalPages(1);
-        setError(
-          boostedFilter
-            ? 'Impossible de charger les boutiques boostées.'
-            : 'Impossible de charger les boutiques à booster.'
-        );
-      } finally {
-        setLoading(false);
-      }
-    },
-    []
-  );
-
+  const [params] = useSearchParams();
+  const { country } = useCountry();
+  const sessionKey = [user?._id || user?.id, user?.role, user?.canManageBoosts, country?._id || country?.id || country?.code].join(':');
+  if (params.get('status') === 'PENDING') return <Navigate to="/admin/boost-management?tab=requests&status=PENDING" replace />;
+  return <BoostWorkspace key={sessionKey} user={user} scope={['admin', 'manual-boosts', sessionKey]} />;
+}
+function BoostWorkspace({ user, scope }) {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  const canManagePermissions = ['admin', 'founder'].includes(user?.role);
+  const [tab, setTab] = useState('product');
+  const [filters, setFilters] = useState(initFilters);
+  const [editor, setEditor] = useState(null);
+  const [analyticsOpen, setAnalyticsOpen] = useState(false);
+  const kind = tab === 'shop' ? 'shop' : 'product';
+  const filter = filters[kind];
+  const q = useDebounced(filter.q.trim());
+  const updateFilter = patch => setFilters(prev => ({ ...prev, [kind]: { ...prev[kind], ...patch } }));
+  const productStats = useQuery({ ...queryOptions, queryKey: [...scope, 'summary', 'product'], refetchInterval: 60_000, queryFn: ({ signal }) => apiGet('/admin/products/boosts/stats', signal, { summary: 1 }) });
+  const shopStats = useQuery({ ...queryOptions, queryKey: [...scope, 'summary', 'shop'], refetchInterval: 60_000, queryFn: ({ signal }) => apiGet('/admin/shops/boosts/stats', signal, { summary: 1 }) });
+  const requests = useQuery({ ...queryOptions, queryKey: [...scope, 'paid-pending'], refetchInterval: 60_000, queryFn: ({ signal }) => apiGet('/admin/boost-requests', signal, { status: 'PENDING', page: 1, limit: 1 }) });
+  const list = useCandidates(scope, kind, filter.status, q, filter.page, tab !== 'permissions' && q === filter.q.trim());
+  const counts = (kind === 'product' ? productStats : shopStats).data?.statusCounts;
+  const pc = productStats.data?.statusCounts, sc = shopStats.data?.statusCounts;
+  const sum = name => pc?.[name] == null || sc?.[name] == null ? null : pc[name] + sc[name];
+  const items = Array.isArray(list.data?.items) ? list.data.items : [];
+  const pagination = list.data?.pagination;
+  const searchPending = q !== filter.q.trim();
+  const previousPage = pagination?.pages;
   useEffect(() => {
-    fetchStatistics();
-    fetchShopStatistics();
-    fetchBoostManagers();
-    const interval = setInterval(() => {
-      fetchStatistics();
-      fetchShopStatistics();
-    }, 60000); // Refresh stats every minute
-    return () => clearInterval(interval);
-  }, [fetchStatistics, fetchShopStatistics, fetchBoostManagers]);
-
-  useEffect(() => {
-    fetchProductsSection({
-      boostedFilter: true,
-      pageNumber: boostedPage,
-      searchQuery: searchTerm,
-      setItems: setBoostedProducts,
-      setTotalPages: setBoostedTotalPages,
-      setLoading: setBoostedLoading,
-      setError: setBoostedError
-    });
-  }, [searchTerm, boostedPage, fetchProductsSection]);
-
-  useEffect(() => {
-    fetchProductsSection({
-      boostedFilter: false,
-      pageNumber: nonBoostedPage,
-      searchQuery: searchTerm,
-      setItems: setNonBoostedProducts,
-      setTotalPages: setNonBoostedTotalPages,
-      setLoading: setNonBoostedLoading,
-      setError: setNonBoostedError
-    });
-  }, [searchTerm, nonBoostedPage, fetchProductsSection]);
-
-  useEffect(() => {
-    fetchShopsSection({
-      boostedFilter: true,
-      pageNumber: boostedShopsPage,
-      searchQuery: shopSearchTerm,
-      setItems: setBoostedShops,
-      setTotalPages: setBoostedShopsTotalPages,
-      setLoading: setBoostedShopsLoading,
-      setError: setBoostedShopsError
-    });
-  }, [shopSearchTerm, boostedShopsPage, fetchShopsSection]);
-
-  useEffect(() => {
-    fetchShopsSection({
-      boostedFilter: false,
-      pageNumber: nonBoostedShopsPage,
-      searchQuery: shopSearchTerm,
-      setItems: setNonBoostedShops,
-      setTotalPages: setNonBoostedShopsTotalPages,
-      setLoading: setNonBoostedShopsLoading,
-      setError: setNonBoostedShopsError
-    });
-  }, [shopSearchTerm, nonBoostedShopsPage, fetchShopsSection]);
-
-  useEffect(() => {
-    // Only fetch users when search query has at least 2 characters
-    if (showUserManager && userSearchQuery.length >= 2) {
-      fetchUsers(userSearchQuery);
-    } else if (showUserManager && userSearchQuery.length === 0) {
-      setAllUsers([]);
-    }
-  }, [showUserManager, userSearchQuery, fetchUsers]);
-
-  const handleDateRangeChange = (productId, field, value) => {
-    setProductDateRanges((prev) => ({
-      ...prev,
-      [productId]: {
-        ...prev[productId],
-        [field]: value
-      }
-    }));
+    if (!searchPending && previousPage && filter.page > previousPage) updateFilter({ page: previousPage });
+    // updateFilter targets the current tab; pagination belongs to the current query.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, filter.page, previousPage, searchPending]);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: scope });
+  const afterSave = async () => {
+    setEditor(null);
+    showToast('Boost enregistré.', { variant: 'success' });
+    await refresh();
   };
-
-  const handleShopDateRangeChange = (shopId, field, value) => {
-    setShopDateRanges((prev) => ({
-      ...prev,
-      [shopId]: {
-        ...prev[shopId],
-        [field]: value
-      }
-    }));
-  };
-
-  const handleToggle = async (id) => {
-    setSavingId(id);
-    try {
-      const dateRange = productDateRanges[id] || {};
-      const payload = {};
-      
-      if (dateRange.boostStartDate) {
-        payload.boostStartDate = dateRange.boostStartDate;
-      }
-      if (dateRange.boostEndDate) {
-        payload.boostEndDate = dateRange.boostEndDate;
-      }
-
-      await api.patch(`/admin/products/${id}/boost`, payload);
-      
-      // Clear date range for this product after successful boost
-      setProductDateRanges((prev) => {
-        const updated = { ...prev };
-        delete updated[id];
-        return updated;
-      });
-
-      await Promise.all([
-        fetchProductsSection({
-          boostedFilter: true,
-          pageNumber: boostedPage,
-          searchQuery: searchTerm,
-          setItems: setBoostedProducts,
-          setTotalPages: setBoostedTotalPages,
-          setLoading: setBoostedLoading,
-          setError: setBoostedError
-        }),
-        fetchProductsSection({
-          boostedFilter: false,
-          pageNumber: nonBoostedPage,
-          searchQuery: searchTerm,
-          setItems: setNonBoostedProducts,
-          setTotalPages: setNonBoostedTotalPages,
-          setLoading: setNonBoostedLoading,
-          setError: setNonBoostedError
-        }),
-        fetchStatistics()
-      ]);
-    } catch (err) {
-      console.error('Toggle boost error', err);
-      const message = err.response?.data?.message || 'Impossible de modifier le boost.';
-      setBoostedError(message);
-      setNonBoostedError(message);
-    } finally {
-      setSavingId(null);
-    }
-  };
-
-  const handleToggleShopBoost = async (id) => {
-    setSavingShopId(id);
-    try {
-      const dateRange = shopDateRanges[id] || {};
-      const payload = {};
-      
-      if (dateRange.shopBoostStartDate) {
-        payload.shopBoostStartDate = dateRange.shopBoostStartDate;
-      }
-      if (dateRange.shopBoostEndDate) {
-        payload.shopBoostEndDate = dateRange.shopBoostEndDate;
-      }
-
-      await api.patch(`/admin/shops/${id}/boost`, payload);
-      
-      // Clear date range for this shop after successful boost
-      setShopDateRanges((prev) => {
-        const updated = { ...prev };
-        delete updated[id];
-        return updated;
-      });
-
-      await Promise.all([
-        fetchShopsSection({
-          boostedFilter: true,
-          pageNumber: boostedShopsPage,
-          searchQuery: shopSearchTerm,
-          setItems: setBoostedShops,
-          setTotalPages: setBoostedShopsTotalPages,
-          setLoading: setBoostedShopsLoading,
-          setError: setBoostedShopsError
-        }),
-        fetchShopsSection({
-          boostedFilter: false,
-          pageNumber: nonBoostedShopsPage,
-          searchQuery: shopSearchTerm,
-          setItems: setNonBoostedShops,
-          setTotalPages: setNonBoostedShopsTotalPages,
-          setLoading: setNonBoostedShopsLoading,
-          setError: setNonBoostedShopsError
-        }),
-        fetchShopStatistics()
-      ]);
-    } catch (err) {
-      console.error('Toggle shop boost error', err);
-      const message = err.response?.data?.message || 'Impossible de modifier le boost.';
-      setBoostedShopsError(message);
-      setNonBoostedShopsError(message);
-    } finally {
-      setSavingShopId(null);
-    }
-  };
-
-  const handleToggleBoostManager = async (userId) => {
-    try {
-      await api.patch(`/admin/boost-managers/${userId}/toggle`);
-      await Promise.all([fetchBoostManagers(), fetchUsers(userSearchQuery)]);
-    } catch (err) {
-      console.error('Toggle boost manager error', err);
-      await appAlert(err.response?.data?.message || 'Erreur lors de la modification de la permission.');
-    }
-  };
-
-  const renderPaginationButtons = (groupId, currentPage, total, onPageChange) => {
-    if (total <= 1) return null;
-    const buttons = [];
-    const maxVisible = 7;
-    let start = Math.max(1, currentPage - Math.floor(maxVisible / 2));
-    let end = Math.min(total, start + maxVisible - 1);
-    if (end - start < maxVisible - 1) {
-      start = Math.max(1, end - maxVisible + 1);
-    }
-
-    if (start > 1) {
-      buttons.push(
-        <button
-          key={`${groupId}-1`}
-          type="button"
-          onClick={() => onPageChange(1)}
-          className="px-3 py-1.5 rounded-lg text-sm font-medium bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
-        >
-          1
-        </button>
-      );
-      if (start > 2) {
-        buttons.push(
-          <span key={`${groupId}-ellipsis-start`} className="px-2 text-gray-500">
-            ...
-          </span>
-        );
-      }
-    }
-
-    for (let i = start; i <= end; i++) {
-      buttons.push(
-        <button
-          key={`${groupId}-${i}`}
-          type="button"
-          onClick={() => onPageChange(i)}
-          className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-            currentPage === i
-              ? 'bg-neutral-600 text-white shadow-md'
-              : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'
-          }`}
-        >
-          {i}
-        </button>
-      );
-    }
-
-    if (end < total) {
-      if (end < total - 1) {
-        buttons.push(
-          <span key={`${groupId}-ellipsis-end`} className="px-2 text-gray-500">
-            ...
-          </span>
-        );
-      }
-      buttons.push(
-        <button
-          key={`${groupId}-${total}`}
-          type="button"
-          onClick={() => onPageChange(total)}
-          className="px-3 py-1.5 rounded-lg text-sm font-medium bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
-        >
-          {total}
-        </button>
-      );
-    }
-
-    return buttons;
-  };
-
-  const renderProductCard = (product) => {
-    const imageUrl =
-      product.images?.[0] ||
-      product.image ||
-      PLACEHOLDER_IMAGE;
-    const descriptionExcerpt = product.description
-      ? `${product.description.slice(0, 100)}...`
-      : 'Aucune description disponible.';
-    const priceValue = Number(product.price);
-    const priceLabel = Number.isFinite(priceValue) ? formatPriceWithStoredSettings(priceValue) : '-';
-    const createdDate = product.createdAt
-      ? new Date(product.createdAt).toLocaleDateString('fr-FR')
-      : '-';
-
-    return (
-      <article
-        key={product._id}
-        className="ui-card ui-card-interactive ui-card-fade-in group p-4 sm:p-5"
-      >
-        <div className="ui-media-frame mb-3 h-40 rounded-xl sm:mb-4 sm:h-48">
-          <img
-            src={imageUrl}
-            alt={product.title}
-            className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
-            loading="lazy"
-          />
-        </div>
-        <div className="space-y-3">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 mb-1">
-                <TagIcon className="h-3.5 w-3.5 text-neutral-500 flex-shrink-0" />
-                <p className="text-xs font-medium text-neutral-600 dark:text-neutral-400 truncate">
-                  {product.category}
-                </p>
-              </div>
-              <h2 className="text-lg font-bold text-gray-900 dark:text-white line-clamp-2">
-                {product.title}
-              </h2>
-            </div>
-            <div className="flex-shrink-0 text-left sm:text-right">
-              <p className="text-lg font-black text-neutral-600 dark:text-neutral-400">
-                {priceLabel}
-              </p>
-              <p className="text-xs text-gray-500 dark:text-gray-400">{createdDate}</p>
-            </div>
-          </div>
-          <p className="text-sm text-gray-600 dark:text-gray-300 line-clamp-2">
-            {descriptionExcerpt}
-          </p>
-          <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
-            <div className="flex items-center gap-1">
-              <HeartIcon className="h-3.5 w-3.5" />
-              <span>{product.favoritesCount || 0}</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <ShoppingCartIcon className="h-3.5 w-3.5" />
-              <span>{product.salesCount || 0}</span>
-            </div>
-            {product.user?.shopName && (
-              <div className="flex items-center gap-1">
-                <span className="truncate max-w-[100px]">{product.user.shopName}</span>
-              </div>
-            )}
-          </div>
-          {!product.boosted && (
-            <div className="ui-card-soft-separator space-y-2 rounded-lg border border-gray-200 px-3 py-2 dark:border-gray-600">
-              <div className="flex items-center gap-2 mb-2">
-                <CalendarIcon className="h-4 w-4 text-neutral-600 dark:text-neutral-400 flex-shrink-0" />
-                <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">Période de boost (optionnel)</span>
-              </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Date de début</label>
-                  <input
-                    type="date"
-                    value={productDateRanges[product._id]?.boostStartDate || ''}
-                    onChange={(e) => handleDateRangeChange(product._id, 'boostStartDate', e.target.value)}
-                    min={new Date().toISOString().split('T')[0]}
-                    className="ui-input w-full rounded-lg px-2 py-1.5 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Date de fin</label>
-                  <input
-                    type="date"
-                    value={productDateRanges[product._id]?.boostEndDate || ''}
-                    onChange={(e) => handleDateRangeChange(product._id, 'boostEndDate', e.target.value)}
-                    min={productDateRanges[product._id]?.boostStartDate || new Date().toISOString().split('T')[0]}
-                    className="ui-input w-full rounded-lg px-2 py-1.5 text-xs"
-                  />
-                </div>
-              </div>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                Laissez vide pour un boost permanent
-              </p>
-            </div>
-          )}
-          {product.boosted && (product.boostStartDate || product.boostEndDate) && (
-            <div className="ui-card-soft-separator flex items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 dark:border-neutral-800">
-              <CalendarIcon className="h-4 w-4 text-neutral-600 dark:text-neutral-400 flex-shrink-0" />
-              <div className="flex-1 text-xs text-neutral-700 dark:text-neutral-300">
-                {product.boostStartDate && product.boostEndDate ? (
-                  <span>
-                    Du {new Date(product.boostStartDate).toLocaleDateString('fr-FR', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric'
-                    })} au {new Date(product.boostEndDate).toLocaleDateString('fr-FR', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric'
-                    })}
-                  </span>
-                ) : product.boostStartDate ? (
-                  <span>
-                    À partir du {new Date(product.boostStartDate).toLocaleDateString('fr-FR', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric'
-                    })}
-                  </span>
-                ) : product.boostEndDate ? (
-                  <span>
-                    Jusqu'au {new Date(product.boostEndDate).toLocaleDateString('fr-FR', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric'
-                    })}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-          )}
-          <button
-            onClick={() => handleToggle(product._id)}
-            disabled={savingId === product._id}
-            className={`w-full min-h-[42px] rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-200 ${
-              product.boosted
-                ? 'bg-red-500 hover:bg-red-600 text-white shadow-md hover:shadow-sm'
-                : 'bg-[#e85d00] text-white shadow-sm hover:bg-[#f05f00]'
-            } disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2`}
-          >
-            {savingId === product._id ? (
-              <>
-                <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                <span>Chargement...</span>
-              </>
-            ) : product.boosted ? (
-              <>
-                <XMarkIcon className="h-4 w-4" />
-                <span>Retirer le boost</span>
-              </>
-            ) : (
-              <>
-                <BoltIcon className="h-4 w-4" />
-                <span>Booster ce produit</span>
-              </>
-            )}
-          </button>
-        </div>
-      </article>
-    );
-  };
-
-  const renderShopCard = (shop) => {
-    const logoUrl = shop.shopLogo || PLACEHOLDER_IMAGE;
-    const createdDate = shop.createdAt
-      ? new Date(shop.createdAt).toLocaleDateString('fr-FR')
-      : '-';
-
-    return (
-      <article
-        key={shop._id}
-        className="ui-card ui-card-interactive ui-card-fade-in group p-4 sm:p-5"
-      >
-        <div className="ui-media-frame mb-3 flex h-40 items-center justify-center rounded-xl sm:mb-4 sm:h-48">
-          <img
-            src={logoUrl}
-            alt={shop.shopName || shop.name}
-            className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
-            loading="lazy"
-          />
-        </div>
-        <div className="space-y-3">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 mb-1">
-                <BuildingStorefrontIcon className="h-3.5 w-3.5 text-neutral-500 flex-shrink-0" />
-                <p className="text-xs font-medium text-neutral-600 dark:text-neutral-400 truncate">
-                  Boutique vérifiée
-                </p>
-              </div>
-              <h2 className="text-lg font-bold text-gray-900 dark:text-white line-clamp-2">
-                {shop.shopName || shop.name}
-              </h2>
-            </div>
-            <div className="flex-shrink-0 text-left sm:text-right">
-              <p className="text-xs text-gray-500 dark:text-gray-400">{createdDate}</p>
-            </div>
-          </div>
-          {shop.shopAddress && (
-            <div className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300">
-              <MapPinIcon className="h-3.5 w-3.5 flex-shrink-0" />
-              <span className="line-clamp-1">{shop.shopAddress}</span>
-            </div>
-          )}
-          <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
-            <div className="flex items-center gap-1">
-              <HeartIcon className="h-3.5 w-3.5" />
-              <span>{shop.followersCount || 0}</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <ShoppingCartIcon className="h-3.5 w-3.5" />
-              <span>{shop.productCount || 0}</span>
-            </div>
-            {shop.ratingAverage > 0 && (
-              <div className="flex items-center gap-1">
-                <StarIcon className="h-3.5 w-3.5 text-amber-400 fill-amber-400" />
-                <span>{Number(shop.ratingAverage).toFixed(1)}</span>
-                {shop.ratingCount > 0 && (
-                  <span className="text-gray-400">({shop.ratingCount})</span>
-                )}
-              </div>
-            )}
-          </div>
-          {!isShopCurrentlyBoosted(shop) && (
-            <div className="ui-card-soft-separator space-y-2 rounded-lg border border-gray-200 px-3 py-2 dark:border-gray-600">
-              <div className="flex items-center gap-2 mb-2">
-                <CalendarIcon className="h-4 w-4 text-neutral-600 dark:text-neutral-400 flex-shrink-0" />
-                <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">Période de boost (optionnel)</span>
-              </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Date de début</label>
-                  <input
-                    type="date"
-                    value={shopDateRanges[shop._id]?.shopBoostStartDate || ''}
-                    onChange={(e) => handleShopDateRangeChange(shop._id, 'shopBoostStartDate', e.target.value)}
-                    min={new Date().toISOString().split('T')[0]}
-                    className="ui-input w-full rounded-lg px-2 py-1.5 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Date de fin</label>
-                  <input
-                    type="date"
-                    value={shopDateRanges[shop._id]?.shopBoostEndDate || ''}
-                    onChange={(e) => handleShopDateRangeChange(shop._id, 'shopBoostEndDate', e.target.value)}
-                    min={shopDateRanges[shop._id]?.shopBoostStartDate || new Date().toISOString().split('T')[0]}
-                    className="ui-input w-full rounded-lg px-2 py-1.5 text-xs"
-                  />
-                </div>
-              </div>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                Laissez vide pour un boost permanent
-              </p>
-            </div>
-          )}
-          {isShopCurrentlyBoosted(shop) && (shop.shopBoostStartDate || shop.shopBoostEndDate) && (
-            <div className="ui-card-soft-separator flex items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 dark:border-neutral-800">
-              <CalendarIcon className="h-4 w-4 text-neutral-600 dark:text-neutral-400 flex-shrink-0" />
-              <div className="flex-1 text-xs text-neutral-700 dark:text-neutral-300">
-                {shop.shopBoostStartDate && shop.shopBoostEndDate ? (
-                  <span>
-                    Du {new Date(shop.shopBoostStartDate).toLocaleDateString('fr-FR', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric'
-                    })} au {new Date(shop.shopBoostEndDate).toLocaleDateString('fr-FR', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric'
-                    })}
-                  </span>
-                ) : shop.shopBoostStartDate ? (
-                  <span>
-                    À partir du {new Date(shop.shopBoostStartDate).toLocaleDateString('fr-FR', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric'
-                    })}
-                  </span>
-                ) : shop.shopBoostEndDate ? (
-                  <span>
-                    Jusqu'au {new Date(shop.shopBoostEndDate).toLocaleDateString('fr-FR', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric'
-                    })}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-          )}
-          <button
-            onClick={() => handleToggleShopBoost(shop._id)}
-            disabled={savingShopId === shop._id}
-            className={`w-full min-h-[42px] rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-200 ${
-              isShopCurrentlyBoosted(shop)
-                ? 'bg-red-500 hover:bg-red-600 text-white shadow-md hover:shadow-sm'
-                : 'bg-[#e85d00] text-white shadow-sm hover:bg-[#f05f00]'
-            } disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2`}
-          >
-            {savingShopId === shop._id ? (
-              <>
-                <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                <span>Chargement...</span>
-              </>
-            ) : isShopCurrentlyBoosted(shop) ? (
-              <>
-                <XMarkIcon className="h-4 w-4" />
-                <span>Retirer le boost</span>
-              </>
-            ) : (
-              <>
-                <BoltIcon className="h-4 w-4" />
-                <span>Booster cette boutique</span>
-              </>
-            )}
-          </button>
-        </div>
-      </article>
-    );
-  };
-
-  // Combine and filter products client-side
-  const allProducts = useMemo(() => {
-    return [...boostedProducts, ...nonBoostedProducts];
-  }, [boostedProducts, nonBoostedProducts]);
-
-  const filteredProducts = useMemo(() => {
-    if (productFilter === 'all') return allProducts;
-    if (productFilter === 'boosted') return allProducts.filter(p => p.boosted);
-    if (productFilter === 'non-boosted') return allProducts.filter(p => !p.boosted);
-    return allProducts;
-  }, [allProducts, productFilter]);
-
-  // Helper function to check if a shop is currently boosted based on date range
-  const isShopCurrentlyBoosted = useCallback((shop) => {
-    if (!shop.shopBoosted) return false;
-    
-    const now = new Date();
-    const hasStartDate = shop.shopBoostStartDate !== null && shop.shopBoostStartDate !== undefined;
-    const hasEndDate = shop.shopBoostEndDate !== null && shop.shopBoostEndDate !== undefined;
-    
-    // If no dates are set, consider it always boosted (backward compatibility)
-    if (!hasStartDate && !hasEndDate) {
-      return true;
-    }
-    
-    // CheckIcon if current date is within the boost range
-    if (hasStartDate && now < new Date(shop.shopBoostStartDate)) {
-      return false; // Boost hasn't started yet
-    }
-    
-    if (hasEndDate && now > new Date(shop.shopBoostEndDate)) {
-      return false; // Boost has ended
-    }
-    
-    return true;
-  }, []);
-
-  // Combine and filter shops client-side
-  const allShops = useMemo(() => {
-    return [...boostedShops, ...nonBoostedShops];
-  }, [boostedShops, nonBoostedShops]);
-
-  const filteredShops = useMemo(() => {
-    if (shopFilter === 'all') return allShops;
-    if (shopFilter === 'boosted') return allShops.filter(s => isShopCurrentlyBoosted(s));
-    if (shopFilter === 'non-boosted') return allShops.filter(s => !isShopCurrentlyBoosted(s));
-    return allShops;
-  }, [allShops, shopFilter, isShopCurrentlyBoosted]);
-
-  const boostedPagination = renderPaginationButtons(
-    'boosted',
-    boostedPage,
-    boostedTotalPages,
-    setBoostedPage
-  );
-  const nonBoostedPagination = renderPaginationButtons(
-    'non-boosted',
-    nonBoostedPage,
-    nonBoostedTotalPages,
-    setNonBoostedPage
-  );
-  const boostedShopsPagination = renderPaginationButtons(
-    'boosted-shops',
-    boostedShopsPage,
-    boostedShopsTotalPages,
-    setBoostedShopsPage
-  );
-  const nonBoostedShopsPagination = renderPaginationButtons(
-    'non-boosted-shops',
-    nonBoostedShopsPage,
-    nonBoostedShopsTotalPages,
-    setNonBoostedShopsPage
-  );
-
-  return (
-    <div className="mx-auto max-w-7xl space-y-4 px-3 pb-8 pt-4 sm:space-y-6 sm:px-4 sm:py-6">
-      {/* Header */}
-      <header className="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-        <div className="flex items-center gap-3 sm:gap-4">
-          <div className="p-3 rounded-2xl bg-neutral-500 shadow-sm">
-            <SparklesIcon className="h-8 w-8 text-white" />
-          </div>
-          <div>
-            <h1 className="text-xl font-black text-gray-900 dark:text-white sm:text-3xl">Gestion des Boosts</h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-              Promouvez vos produits et augmentez leur visibilité
-            </p>
-          </div>
-        </div>
-        {isAdmin && (
-          <button
-            type="button"
-            onClick={() => setShowUserManager(!showUserManager)}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-neutral-600 px-4 py-2.5 font-semibold text-white shadow-md transition-all hover:bg-neutral-700 hover:shadow-sm sm:w-auto"
-          >
-            <UsersIcon className="h-5 w-5" />
-            <span>Gérer les permissions</span>
-          </button>
-        )}
-      </header>
-
-      {/* Statistics Dashboard */}
-      {statsLoading ? (
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div
-              key={i}
-              className="ui-card ui-card-interactive ui-card-fade-in p-4 animate-pulse sm:p-6"
-            >
-              <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-24 mb-3" />
-              <div className="h-8 bg-gray-200 dark:bg-gray-700 rounded w-16" />
-            </div>
-          ))}
-        </div>
-      ) : stats ? (
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          <div className="ui-card ui-card-interactive ui-card-fade-in !bg-neutral-50 p-4 dark:!from-neutral-900/20 dark:!to-neutral-800/20 sm:p-6">
-            <div className="flex items-center justify-between mb-3">
-              <div className="p-2 rounded-xl bg-neutral-500 text-white">
-                <BoltIcon className="h-5 w-5" />
-              </div>
-              <ArrowTrendingUpIcon className="h-5 w-5 text-neutral-600 dark:text-neutral-400" />
-            </div>
-            <p className="text-sm font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
-              Produits boostés
-            </p>
-            <p className="text-2xl font-black text-neutral-900 dark:text-neutral-100 sm:text-3xl">
-              {stats.totalBoosted || 0}
-            </p>
-            <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-2">
-              Sur {stats.totalProducts || 0} produits
-            </p>
-          </div>
-
-          <div className="ui-card ui-card-interactive ui-card-fade-in !bg-neutral-50 p-4 dark:!from-neutral-900/20 dark:!to-neutral-800/20 sm:p-6">
-            <div className="flex items-center justify-between mb-3">
-              <div className="p-2 rounded-xl bg-neutral-500 text-white">
-                <CubeIcon className="h-5 w-5" />
-              </div>
-              <ChartBarIcon className="h-5 w-5 text-neutral-600 dark:text-neutral-400" />
-            </div>
-            <p className="text-sm font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
-              Non boostés
-            </p>
-            <p className="text-2xl font-black text-neutral-900 dark:text-neutral-100 sm:text-3xl">
-              {stats.totalNonBoosted || 0}
-            </p>
-            <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-2">
-              Disponibles pour boost
-            </p>
-          </div>
-
-          <div className="ui-card ui-card-interactive ui-card-fade-in border-emerald-200 !bg-emerald-50 p-4 dark:border-emerald-800 dark:!from-emerald-900/20 dark:!to-emerald-800/20 sm:p-6">
-            <div className="flex items-center justify-between mb-3">
-              <div className="p-2 rounded-xl bg-emerald-500 text-white">
-                <CalendarIcon className="h-5 w-5" />
-              </div>
-              <ArrowTrendingUpIcon className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-            </div>
-            <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-300 mb-1">
-              Boostés ce mois
-            </p>
-            <p className="text-2xl font-black text-emerald-900 dark:text-emerald-100 sm:text-3xl">
-              {stats.boostedThisMonth || 0}
-            </p>
-            <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-2">
-              {stats.boostedThisWeek || 0} cette semaine
-            </p>
-          </div>
-
-          <div className="ui-card ui-card-interactive ui-card-fade-in border-amber-200 !bg-amber-50 p-4 dark:border-amber-800 dark:!from-amber-900/20 dark:!to-amber-800/20 sm:p-6">
-            <div className="flex items-center justify-between mb-3">
-              <div className="p-2 rounded-xl bg-amber-500 text-white">
-                <UsersIcon className="h-5 w-5" />
-              </div>
-              <ChevronRightIcon className="h-5 w-5 text-amber-600 dark:text-amber-400" />
-            </div>
-            <p className="text-sm font-semibold text-amber-700 dark:text-amber-300 mb-1">
-              Gestionnaires
-            </p>
-            <p className="text-2xl font-black text-amber-900 dark:text-amber-100 sm:text-3xl">
-              {boostManagers.length}
-            </p>
-            <p className="text-xs text-amber-600 dark:text-amber-400 mt-2">
-              Utilisateurs autorisés
-            </p>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Category Statistics */}
-      {stats?.boostedByCategory && stats.boostedByCategory.length > 0 && (
-        <div className="ui-card ui-card-interactive ui-card-fade-in p-4 sm:p-6">
-          <h2 className="mb-4 flex items-center gap-2 text-lg font-bold text-gray-900 dark:text-white sm:text-xl">
-            <TagIcon className="h-5 w-5 text-neutral-600" />
-            Top catégories boostées
-          </h2>
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-5">
-            {stats.boostedByCategory.map((cat, idx) => (
-              <div
-                key={cat._id || idx}
-                className="p-4 rounded-xl bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600"
-              >
-                <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 truncate">
-                  {cat._id || 'Non catégorisé'}
-                </p>
-                <p className="text-2xl font-black text-neutral-600 dark:text-neutral-400">
-                  {cat.count}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* User Management Section */}
-      {isAdmin && showUserManager && (
-        <div className="ui-card ui-card-interactive ui-card-fade-in p-4 sm:p-6">
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-base font-bold text-gray-900 dark:text-white sm:text-xl">
-              <UsersIcon className="h-5 w-5 text-neutral-600" />
-              Gestionnaires de boosts
-            </h2>
-            <button
-              type="button"
-              onClick={() => setShowUserManager(false)}
-              className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
-            >
-              <XMarkIcon className="h-5 w-5 text-gray-500" />
-            </button>
-          </div>
-
-          <div className="mb-4">
-            <div className="relative">
-              <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-              <input
-                type="text"
-                value={userSearchQuery}
-                onChange={(e) => setUserSearchQuery(e.target.value)}
-                placeholder="Rechercher un utilisateur..."
-                className="ui-input w-full rounded-xl py-2.5 pl-10 pr-4"
-              />
-            </div>
-          </div>
-
-          {/* Current Managers */}
-          {boostManagers.length > 0 && (
-            <div className="mb-6">
-              <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">
-                Gestionnaires actuels ({boostManagers.length})
-              </h3>
-              <div className="space-y-2">
-                {boostManagers.map((manager) => (
-                  <div
-                    key={manager._id}
-                    className="flex flex-col gap-3 rounded-xl border border-neutral-200 bg-neutral-50 p-3 dark:border-neutral-800 dark:bg-neutral-900/20 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 rounded-lg bg-neutral-500 text-white">
-                        <UsersIcon className="h-4 w-4" />
-                      </div>
-                      <div>
-                        <p className="font-semibold text-gray-900 dark:text-white">
-                          {manager.name}
-                        </p>
-                        <p className="text-xs text-gray-500 dark:text-gray-400">{manager.email}</p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleBoostManager(manager._id)}
-                      className="flex w-full items-center justify-center gap-2 rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-red-600 sm:w-auto"
-                    >
-                      <UserMinusIcon className="h-4 w-4" />
-                      <span>Retirer</span>
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* All UsersIcon */}
-          <div>
-            <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">
-              Tous les utilisateurs
-            </h3>
-            {usersLoading ? (
-              <div className="flex items-center justify-center py-8">
-                <ArrowPathIcon className="h-6 w-6 animate-spin text-neutral-600" />
-              </div>
-            ) : (
-              <div className="space-y-2 max-h-96 overflow-y-auto">
-                {allUsers
-                  .filter(
-                    (u) =>
-                      !u.isBlocked &&
-                      u.role !== 'admin' &&
-                      u.role !== 'founder' &&
-                      !boostManagers.some((m) => m._id === u._id || m._id === u.id)
-                  )
-                  .map((userItem) => (
-                    <div
-                      key={userItem._id || userItem.id}
-                      className="ui-card-soft-separator flex flex-col gap-3 rounded-xl border border-gray-200 p-3 transition-colors hover:border-neutral-300 dark:border-gray-700 dark:hover:border-neutral-600 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="p-2 rounded-lg bg-gray-200 dark:bg-gray-700">
-                          <UsersIcon className="h-4 w-4 text-gray-600 dark:text-gray-400" />
-                        </div>
-                        <div>
-                          <p className="font-semibold text-gray-900 dark:text-white">
-                            {userItem.name}
-                          </p>
-                          <p className="text-xs text-gray-500 dark:text-gray-400">
-                            {userItem.email} • {userItem.role}
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleBoostManager(userItem._id || userItem.id)}
-                      className="flex w-full items-center justify-center gap-2 rounded-lg bg-neutral-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-neutral-700 sm:w-auto"
-                    >
-                        <UserPlusIcon className="h-4 w-4" />
-                        <span>Ajouter</span>
-                      </button>
-                    </div>
-                  ))}
-                {allUsers.filter(
-                  (u) =>
-                    !u.isBlocked &&
-                    u.role !== 'admin' &&
-                    u.role !== 'founder' &&
-                    !boostManagers.some((m) => m._id === u._id || m._id === u.id)
-                ).length === 0 && (
-                  <div className="text-center py-8 text-gray-500 dark:text-gray-400">
-                    Aucun utilisateur disponible
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* MagnifyingGlassIcon Bar and Filter */}
-      <div className="ui-card ui-card-interactive ui-card-fade-in flex flex-col gap-3 p-4 sm:p-5">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-neutral-100 dark:bg-neutral-900/20">
-            <MagnifyingGlassIcon className="h-5 w-5 text-neutral-600 dark:text-neutral-400" />
-          </div>
-          <input
-            value={searchTerm}
-            onChange={handleSearchTermChange}
-            placeholder="Rechercher par titre, catégorie ou vendeur..."
-            className="ui-input flex-1 rounded-xl px-4 py-2.5 text-sm"
-          />
-        </div>
-        <div className="flex flex-col gap-2 sm:pl-12">
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-          Recherche dans les produits approuvés avec tri par statut de boost
-        </p>
-          <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1">
-            <span className="hidden text-xs font-medium text-gray-600 dark:text-gray-400 sm:inline">Filtrer:</span>
-            <button
-              type="button"
-              onClick={() => setProductFilter('all')}
-              className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition-all ${
-                productFilter === 'all'
-                  ? 'bg-neutral-600 text-white shadow-md'
-                  : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
-              }`}
-            >
-              Tous ({allProducts.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setProductFilter('boosted')}
-              className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition-all ${
-                productFilter === 'boosted'
-                  ? 'bg-neutral-600 text-white shadow-md'
-                  : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
-              }`}
-            >
-              Boostés ({boostedProducts.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setProductFilter('non-boosted')}
-              className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition-all ${
-                productFilter === 'non-boosted'
-                  ? 'bg-neutral-600 text-white shadow-md'
-                  : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
-              }`}
-            >
-              Non boostés ({nonBoostedProducts.length})
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Products Section */}
-      <section className="space-y-6 sm:space-y-8">
-        <div className="ui-card ui-card-interactive ui-card-fade-in space-y-5 p-4 sm:p-6">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-xl bg-neutral-500 text-white">
-                <CubeIcon className="h-6 w-6" />
-              </div>
-              <div>
-                <h2 className="text-xl font-black text-gray-900 dark:text-white sm:text-2xl">
-                  Produits
-                </h2>
-                <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                  {productFilter === 'all' && 'Tous les produits'}
-                  {productFilter === 'boosted' && 'Produits boostés uniquement'}
-                  {productFilter === 'non-boosted' && 'Produits non boostés uniquement'}
-                </p>
-              </div>
-            </div>
-            <div className="text-left sm:text-right">
-              <p className="text-lg font-bold text-neutral-600 dark:text-neutral-400">
-                {filteredProducts.length} produit{filteredProducts.length !== 1 ? 's' : ''}
-              </p>
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                {productFilter === 'all' && `${boostedProducts.length} boostés, ${nonBoostedProducts.length} non boostés`}
-                {productFilter === 'boosted' && `${boostedProducts.length} au total`}
-                {productFilter === 'non-boosted' && `${nonBoostedProducts.length} au total`}
-              </p>
-            </div>
-          </div>
-          {(boostedError || nonBoostedError) && (
-            <div className="rounded-xl border-2 border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/20 px-4 py-3 text-sm text-red-700 dark:text-red-300 flex items-center gap-2">
-              <ExclamationCircleIcon className="h-5 w-5" />
-              {boostedError || nonBoostedError}
-            </div>
-          )}
-          <div className="grid gap-4 sm:gap-6 md:grid-cols-2 xl:grid-cols-3">
-            {(boostedLoading || nonBoostedLoading) ? (
-              <div className="ui-card-soft-separator col-span-full rounded-2xl border-2 border-dashed border-gray-300 p-12 text-center dark:border-gray-700">
-                <ArrowPathIcon className="h-8 w-8 animate-spin text-neutral-600 mx-auto mb-3" />
-                <p className="text-sm text-gray-500 dark:text-gray-400">
-                  Chargement des produits...
-                </p>
-              </div>
-            ) : filteredProducts.length ? (
-              filteredProducts.map((product) => renderProductCard(product))
-            ) : (
-              <div className="ui-card-soft-separator col-span-full rounded-2xl border-2 border-gray-200 p-12 text-center dark:border-gray-700">
-                <CubeIcon className="h-12 w-12 text-gray-400 mx-auto mb-3" />
-                <p className="text-sm font-medium text-gray-500 dark:text-gray-400">
-                  {productFilter === 'all' && 'Aucun produit disponible pour le moment.'}
-                  {productFilter === 'boosted' && 'Aucun produit boosté pour le moment.'}
-                  {productFilter === 'non-boosted' && 'Aucun produit non boosté pour le moment.'}
-                </p>
-              </div>
-            )}
-          </div>
-          {/* Show pagination only when viewing all or when filter matches the section */}
-          {(productFilter === 'all' || productFilter === 'boosted') && boostedPagination && boostedPagination.length > 0 && (
-            <div className="flex flex-wrap justify-center gap-2 pt-4 border-t border-gray-200 dark:border-gray-700">
-              {boostedPagination}
-            </div>
-          )}
-          {(productFilter === 'all' || productFilter === 'non-boosted') && nonBoostedPagination && nonBoostedPagination.length > 0 && (
-            <div className="flex flex-wrap justify-center gap-2 pt-4 border-t border-gray-200 dark:border-gray-700">
-              {nonBoostedPagination}
-        </div>
-          )}
-        </div>
-      </section>
-
-      {/* Shop Boost Section */}
-      <section className="mt-8 space-y-6 sm:mt-12 sm:space-y-8">
-        <div className="mb-4 flex items-center gap-3 sm:mb-6">
-          <div className="p-2 rounded-xl bg-emerald-500 text-white">
-            <BuildingStorefrontIcon className="h-6 w-6" />
-          </div>
-          <div>
-            <h2 className="text-xl font-black text-gray-900 dark:text-white sm:text-2xl">Boosts Boutiques Certifiées</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-              Promouvez les boutiques vérifiées et augmentez leur visibilité
-            </p>
-          </div>
-        </div>
-
-        {/* Shop Statistics Dashboard */}
-        {shopStatsLoading ? (
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-            {[1, 2, 3, 4].map((i) => (
-              <div
-                key={i}
-                className="ui-card ui-card-interactive ui-card-fade-in p-4 animate-pulse sm:p-6"
-              >
-                <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-24 mb-3" />
-                <div className="h-8 bg-gray-200 dark:bg-gray-700 rounded w-16" />
-              </div>
-            ))}
-          </div>
-        ) : shopStats ? (
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-            <div className="ui-card ui-card-interactive ui-card-fade-in border-emerald-200 !bg-emerald-50 p-4 dark:border-emerald-800 dark:!from-emerald-900/20 dark:!to-emerald-800/20 sm:p-6">
-              <div className="flex items-center justify-between mb-3">
-                <div className="p-2 rounded-xl bg-emerald-500 text-white">
-                  <BoltIcon className="h-5 w-5" />
-                </div>
-                <ArrowTrendingUpIcon className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-              </div>
-              <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-300 mb-1">
-                Boutiques boostées
-              </p>
-              <p className="text-2xl font-black text-emerald-900 dark:text-emerald-100 sm:text-3xl">
-                {shopStats.totalBoosted || 0}
-              </p>
-              <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-2">
-                Sur {shopStats.totalShops || 0} boutiques vérifiées
-              </p>
-            </div>
-
-            <div className="ui-card ui-card-interactive ui-card-fade-in !bg-neutral-50 p-4 dark:!from-neutral-900/20 dark:!to-neutral-800/20 sm:p-6">
-              <div className="flex items-center justify-between mb-3">
-                <div className="p-2 rounded-xl bg-neutral-500 text-white">
-                  <BuildingStorefrontIcon className="h-5 w-5" />
-                </div>
-                <ChartBarIcon className="h-5 w-5 text-neutral-600 dark:text-neutral-400" />
-              </div>
-              <p className="text-sm font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
-                Non boostées
-              </p>
-              <p className="text-2xl font-black text-neutral-900 dark:text-neutral-100 sm:text-3xl">
-                {shopStats.totalNonBoosted || 0}
-              </p>
-              <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-2">
-                Disponibles pour boost
-              </p>
-            </div>
-
-            <div className="ui-card ui-card-interactive ui-card-fade-in border-amber-200 !bg-amber-50 p-4 dark:border-amber-800 dark:!from-amber-900/20 dark:!to-amber-800/20 sm:p-6">
-              <div className="flex items-center justify-between mb-3">
-                <div className="p-2 rounded-xl bg-amber-500 text-white">
-                  <CalendarIcon className="h-5 w-5" />
-                </div>
-                <ArrowTrendingUpIcon className="h-5 w-5 text-amber-600 dark:text-amber-400" />
-              </div>
-              <p className="text-sm font-semibold text-amber-700 dark:text-amber-300 mb-1">
-                Boostées ce mois
-              </p>
-              <p className="text-2xl font-black text-amber-900 dark:text-amber-100 sm:text-3xl">
-                {shopStats.boostedThisMonth || 0}
-              </p>
-              <p className="text-xs text-amber-600 dark:text-amber-400 mt-2">
-                {shopStats.boostedThisWeek || 0} cette semaine
-              </p>
-            </div>
-
-            <div className="ui-card ui-card-interactive ui-card-fade-in !bg-neutral-50 p-4 dark:!from-neutral-900/20 dark:!to-neutral-800/20 sm:p-6">
-              <div className="flex items-center justify-between mb-3">
-                <div className="p-2 rounded-xl bg-neutral-500 text-white">
-                  <HeartIcon className="h-5 w-5" />
-                </div>
-                <ChevronRightIcon className="h-5 w-5 text-neutral-600 dark:text-neutral-400" />
-              </div>
-              <p className="text-sm font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
-                Total followers
-              </p>
-              <p className="text-2xl font-black text-neutral-900 dark:text-neutral-100 sm:text-3xl">
-                {shopStats.topBoostedShops?.reduce((sum, shop) => sum + (shop.followersCount || 0), 0) || 0}
-              </p>
-              <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-2">
-                Boutiques boostées
-              </p>
-            </div>
-          </div>
-        ) : null}
-
-        {/* Shop MagnifyingGlassIcon Bar and Filter */}
-        <div className="ui-card ui-card-interactive ui-card-fade-in flex flex-col gap-3 p-4 sm:p-5">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-emerald-100 dark:bg-emerald-900/20">
-              <MagnifyingGlassIcon className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-            </div>
-            <input
-              value={shopSearchTerm}
-              onChange={handleShopSearchTermChange}
-              placeholder="Rechercher par nom de boutique ou adresse..."
-              className="ui-input flex-1 rounded-xl px-4 py-2.5 text-sm focus:border-emerald-500 focus:ring-emerald-200 dark:focus:ring-emerald-900"
-            />
-          </div>
-          <div className="flex flex-col gap-2 sm:pl-12">
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              Recherche dans les boutiques vérifiées avec tri par statut de boost
-            </p>
-            <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1">
-              <span className="hidden text-xs font-medium text-gray-600 dark:text-gray-400 sm:inline">Filtrer:</span>
-              <button
-                type="button"
-                onClick={() => setShopFilter('all')}
-                className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition-all ${
-                  shopFilter === 'all'
-                    ? 'bg-emerald-600 text-white shadow-md'
-                    : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
-                }`}
-              >
-                Toutes ({allShops.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setShopFilter('boosted')}
-                className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition-all ${
-                  shopFilter === 'boosted'
-                    ? 'bg-emerald-600 text-white shadow-md'
-                    : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
-                }`}
-              >
-                Boostées ({boostedShops.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setShopFilter('non-boosted')}
-                className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition-all ${
-                  shopFilter === 'non-boosted'
-                    ? 'bg-emerald-600 text-white shadow-md'
-                    : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
-                }`}
-              >
-                Non boostées ({nonBoostedShops.length})
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Shops Section */}
-        <div className="ui-card ui-card-interactive ui-card-fade-in space-y-5 border-emerald-200 p-4 dark:border-emerald-800 sm:p-6">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-xl bg-emerald-500 text-white">
-                <BuildingStorefrontIcon className="h-6 w-6" />
-              </div>
-              <div>
-                <h2 className="text-xl font-black text-gray-900 dark:text-white sm:text-2xl">
-                  Boutiques
-                </h2>
-                <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                  {shopFilter === 'all' && 'Toutes les boutiques'}
-                  {shopFilter === 'boosted' && 'Boutiques boostées uniquement'}
-                  {shopFilter === 'non-boosted' && 'Boutiques non boostées uniquement'}
-                </p>
-              </div>
-            </div>
-            <div className="text-left sm:text-right">
-              <p className="text-lg font-bold text-emerald-600 dark:text-emerald-400">
-                {filteredShops.length} boutique{filteredShops.length !== 1 ? 's' : ''}
-              </p>
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                {shopFilter === 'all' && `${boostedShops.length} boostées, ${nonBoostedShops.length} non boostées`}
-                {shopFilter === 'boosted' && `${boostedShops.length} au total`}
-                {shopFilter === 'non-boosted' && `${nonBoostedShops.length} au total`}
-              </p>
-            </div>
-          </div>
-          {(boostedShopsError || nonBoostedShopsError) && (
-            <div className="rounded-xl border-2 border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/20 px-4 py-3 text-sm text-red-700 dark:text-red-300 flex items-center gap-2">
-              <ExclamationCircleIcon className="h-5 w-5" />
-              {boostedShopsError || nonBoostedShopsError}
-            </div>
-          )}
-          <div className="grid gap-4 sm:gap-6 md:grid-cols-2 xl:grid-cols-3">
-            {(boostedShopsLoading || nonBoostedShopsLoading) ? (
-              <div className="ui-card-soft-separator col-span-full rounded-2xl border-2 border-dashed border-gray-300 p-12 text-center dark:border-gray-700">
-                <ArrowPathIcon className="h-8 w-8 animate-spin text-emerald-600 mx-auto mb-3" />
-                <p className="text-sm text-gray-500 dark:text-gray-400">
-                  Chargement des boutiques...
-                </p>
-              </div>
-            ) : filteredShops.length ? (
-              filteredShops.map((shop) => renderShopCard(shop))
-            ) : (
-              <div className="ui-card-soft-separator col-span-full rounded-2xl border-2 border-gray-200 p-12 text-center dark:border-gray-700">
-                <BuildingStorefrontIcon className="h-12 w-12 text-gray-400 mx-auto mb-3" />
-                <p className="text-sm font-medium text-gray-500 dark:text-gray-400">
-                  {shopFilter === 'all' && 'Aucune boutique disponible pour le moment.'}
-                  {shopFilter === 'boosted' && 'Aucune boutique boostée pour le moment.'}
-                  {shopFilter === 'non-boosted' && 'Aucune boutique non boostée pour le moment.'}
-                </p>
-              </div>
-            )}
-          </div>
-          {/* Show pagination only when viewing all or when filter matches the section */}
-          {(shopFilter === 'all' || shopFilter === 'boosted') && boostedShopsPagination && boostedShopsPagination.length > 0 && (
-            <div className="flex flex-wrap justify-center gap-2 pt-4 border-t border-gray-200 dark:border-gray-700">
-              {boostedShopsPagination}
-            </div>
-          )}
-          {(shopFilter === 'all' || shopFilter === 'non-boosted') && nonBoostedShopsPagination && nonBoostedShopsPagination.length > 0 && (
-            <div className="flex flex-wrap justify-center gap-2 pt-4 border-t border-gray-200 dark:border-gray-700">
-              {nonBoostedShopsPagination}
-            </div>
-          )}
-        </div>
-      </section>
+  return <div className="boost-workspace">
+    <header className="boost-heading">
+      <div><h1>Gestion des boosts</h1><p className="boost-muted">Pilotez la visibilité des annonces et des boutiques.</p></div>
+      <div className="boost-heading-actions"><button className="boost-btn boost-refresh" onClick={refresh} aria-label="Actualiser les boosts"><ArrowPathIcon className={`h-5 w-5 ${list.isFetching || productStats.isFetching || shopStats.isFetching || requests.isFetching ? 'animate-spin' : ''}`} /><span>Actualiser</span></button>
+        <button className="boost-btn boost-primary" onClick={() => setEditor({ kind, item: null })}><BoltIcon className="h-5 w-5" />Nouveau boost</button></div>
+    </header>
+    <div className="boost-kpis">
+      <Kpi label="Boosts actifs" value={sum('active')} detail={pc && sc ? `${number(pc.active)} produit${pc.active === 1 ? '' : 's'} · ${number(sc.active)} boutique${sc.active === 1 ? '' : 's'}` : 'Visibilité configurée'} color="boost-green" />
+      <Kpi label="Programmés" value={sum('scheduled')} detail="À venir" />
+      <Kpi label="Expirés" value={sum('expired')} detail="À renouveler si nécessaire" />
+      <Kpi label="Demandes payantes" value={requests.data?.pagination?.total} detail="En attente de traitement" color="boost-orange" />
     </div>
-  );
+    {(productStats.isError || shopStats.isError || requests.isError) && <div role="status" className="boost-error">Certains compteurs sont indisponibles. <button className="boost-btn" onClick={refresh}>Réessayer</button></div>}
+    <Link to="/admin/boost-management?tab=requests&status=PENDING" className="boost-paid-link">
+      <div><strong>Demandes, tarifs et revenus</strong><span>Consultez les boosts payants séparément.</span></div>
+      <span className="boost-link-action">Gérer <ChevronRightIcon className="h-4 w-4 shrink-0" /></span>
+    </Link>
+    <section className="boost-panel">
+      <nav className="boost-tabs" aria-label="Sections de gestion des boosts">
+        {[['product', 'Produits'], ['shop', 'Boutiques'], ...(canManagePermissions ? [['permissions', 'Permissions']] : [])].map(([value, label]) =>
+          <button key={value} type="button" aria-pressed={tab === value} className={tab === value ? 'selected' : ''} onClick={() => setTab(value)}>{label}</button>
+        )}
+      </nav>
+      {tab === 'permissions' && canManagePermissions ? <Permissions scope={scope} /> : <>
+        <div className="boost-controls">
+          <label className="boost-search"><MagnifyingGlassIcon className="h-5 w-5 shrink-0" /><input aria-label={`Rechercher ${ENTITY[kind].singular === 'produit' ? 'un produit' : 'une boutique'}`} placeholder={kind === 'product' ? 'Rechercher un produit…' : 'Rechercher une boutique…'} value={filter.q} maxLength={200} onChange={e => updateFilter({ q: e.target.value, page: 1 })} /></label>
+          <div className="boost-filters" aria-label="Filtrer par statut">
+            {STATES.map(([value, label]) => <button key={value} className={`boost-filter ${filter.status === value ? 'selected' : ''}`} aria-pressed={filter.status === value} onClick={() => updateFilter({ status: value, page: 1 })}>{kind === 'shop' && value === 'all' ? 'Toutes' : label}{!filter.q.trim() && counts?.[value] != null ? ` ${number(counts[value])}` : ''}</button>)}
+          </div>
+        </div>
+        <div className="boost-list-caption" aria-live="polite">
+          {searchPending ? 'Recherche…' : pagination?.total != null ? `${number(pagination.total)} ${kind === 'shop' ? (pagination.total === 1 ? 'boutique vérifiée' : 'boutiques vérifiées') : (pagination.total === 1 ? 'produit approuvé' : 'produits approuvés')} · page ${filter.page}` : 'Résultats'}
+          {list.isFetching && list.data && !searchPending ? <span className="boost-muted"> · Actualisation…</span> : null}
+        </div>
+        <QueryError query={list} label="Impossible de charger les résultats." />
+        {!searchPending && items.length > 0 && <div className="boost-table-head" aria-hidden="true"><span>{kind === 'shop' ? 'Boutique' : 'Produit'}</span><span>Statut</span><span>Période</span><span>Indicateurs cumulés</span><span>Action</span></div>}
+        {searchPending || (list.isPending && !list.isError) ? <div className="boost-empty" role="status">Chargement des résultats…</div> :
+          items.length ? <div aria-busy={list.isFetching}>
+            {items.map(item => <article className="boost-row" key={item._id} data-boost-row={item._id}>
+              <Identity item={item} kind={kind} />
+              <div className="boost-state"><Status value={item.manualBoostStatus} />{item.paidBoostProtected && <span className="boost-paid-tag">Demande payante</span>}</div>
+              <div className="boost-period">{periodLabel(item, kind)}</div>
+              <div className="boost-metrics boost-muted">{kind === 'shop' ? `${number(item.followersCount)} abonnés · ${number(item.productCount)} annonces` : `${number(item.favoritesCount)} favoris · ${number(item.salesCount)} ventes`}</div>
+              <>{item.paidBoostProtected ? <Link className="boost-btn boost-row-action" to="/admin/boost-management?tab=requests" aria-label={`Gérer la demande payante de ${getTitle(item, kind)}`}>Payant <ChevronRightIcon className="h-4 w-4" /></Link> : <button disabled={list.isError || !STATUS_LABEL[item.manualBoostStatus]} className={`boost-btn boost-row-action ${item.manualBoostStatus === 'none' ? 'boost-primary' : ''}`} aria-label={`${item.manualBoostStatus === 'none' ? 'Booster' : 'Gérer'} ${getTitle(item, kind)}`} onClick={() => setEditor({ kind, item })}>{item.manualBoostStatus === 'none' ? 'Booster' : <>Gérer <ChevronRightIcon className="h-4 w-4" /></>}</button>}</>
+            </article>)}
+          </div> : !list.isError && <div className="boost-empty">Aucun résultat pour ce filtre.<br /><button className="boost-btn mt-3" onClick={() => updateFilter({ q: '', status: 'all', page: 1 })}>Afficher tout</button></div>}
+        {!searchPending && <Pagination pagination={pagination} page={filter.page} setPage={page => updateFilter({ page })} busy={list.isFetching} />}
+      </>}
+    </section>
+    {tab !== 'permissions' && <section className="boost-panel">
+      <button type="button" onClick={() => setAnalyticsOpen(prev => !prev)} aria-expanded={analyticsOpen} className="boost-analytics-toggle"><span>Activité de la visibilité</span><ChevronRightIcon className={`h-5 w-5 transition-transform ${analyticsOpen ? 'rotate-90' : ''}`} /></button>
+      {analyticsOpen && <BoostAnalytics scope={scope} kind={kind} />}
+    </section>}
+    {tab !== 'permissions' && <p className="boost-muted text-xs px-1">Les favoris, ventes et abonnés sont cumulés, et non attribués au boost. Les statuts décrivent la visibilité configurée ; les demandes payantes sont signalées et gérées séparément.</p>}
+    {editor && <BoostEditor key={`${editor.kind}-${editor.item?._id || 'new'}`} scope={scope} initialKind={editor.kind} initialItem={editor.item} onClose={() => setEditor(null)} onSaved={afterSave} />}
+  </div>;
+}
+
+function BoostAnalytics({ scope, kind }) {
+  const analytics = useQuery({ ...queryOptions, queryKey: [...scope, 'analytics', kind], queryFn: ({ signal }) => apiGet(`/admin/${ENTITY[kind].path}/boosts/stats`, signal) });
+  const data = analytics.data;
+  return <div className="px-4 pb-4 space-y-3">
+    <QueryError query={analytics} label="Impossible de charger l’activité." />
+    {analytics.isPending ? <p role="status" className="boost-muted text-sm">Chargement…</p> : data && <>
+      <p className="boost-muted text-xs">Activations récentes parmi les contenus encore marqués boostés, y compris les boosts programmés ou expirés.</p>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <Kpi label="Aujourd’hui" value={data.boostedToday} detail="Activations" />
+        <Kpi label="7 derniers jours" value={data.boostedThisWeek} detail="Activations" />
+        <Kpi label="30 derniers jours" value={data.boostedThisMonth} detail="Activations" />
+      </div>
+      {kind === 'product' && Array.isArray(data.boostedByCategory) && data.boostedByCategory.length > 0 && <div><h3 className="text-sm font-semibold mb-2">Catégories avec boosts enregistrés</h3>
+        {data.boostedByCategory.map((cat, index) => <div className="flex justify-between gap-3 py-2 border-b border-neutral-200 dark:border-neutral-700 text-sm" key={cat._id || index}><span className="break-words min-w-0">{cat._id || 'Non catégorisé'}</span><strong>{number(cat.count)}</strong></div>)}
+      </div>}
+    </>}
+  </div>;
+}
+
+function BoostEditor({ scope, initialKind, initialItem, onClose, onSaved }) {
+  const [kind, setKind] = useState(initialKind);
+  const [item, setItem] = useState(initialItem);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const q = useDebounced(search.trim());
+  const candidates = useCandidates(scope, kind, 'all', q, page, !item && q === search.trim());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [dates, setDates] = useState(() => initialItem ? initialForm(initialItem, initialKind) : null);
+  const config = ENTITY[kind];
+  const choose = picked => { setItem(picked); setDates(initialForm(picked, kind)); setError(''); };
+  const close = () => { if (!busy) onClose(); };
+  const state = item?.manualBoostStatus;
+  const editing = ['active', 'scheduled'].includes(state);
+  const savingAllowed = Boolean(item && STATUS_LABEL[state] && dates && !item.paidBoostProtected);
+  const submit = async enabled => {
+    if (busy || !savingAllowed) return;
+    setError('');
+    const body = { enabled, expectedStatus: state, expected: Object.fromEntries([config.start, config.end, config.changed].map(key => [key, item[key] ?? null])) };
+    if (enabled) {
+      if (!dates.start || (!dates.permanent && !dates.end)) { setError('Renseignez la période ou choisissez un boost sans date de fin.'); return; }
+      if (state !== 'active' && dates.start < dateInput(new Date())) { setError('Choisissez une date de début à partir d’aujourd’hui.'); return; }
+      // Keep the exact stored timestamps when the existing dates have not changed.
+      const start = editing && dates.start === dateInput(item[config.start]) && item[config.start] ? new Date(item[config.start]) : dates.start === dateInput(new Date()) ? new Date() : dateAt(dates.start);
+      const end = dates.permanent ? null : editing && dates.end === dateInput(item[config.end]) && item[config.end] ? new Date(item[config.end]) : dateAt(dates.end, true);
+      if (!Number.isFinite(start.getTime()) || (end && (!Number.isFinite(end.getTime()) || end <= start || end <= new Date()))) { setError('La date de fin doit être future et postérieure au début.'); return; }
+      body[config.start] = start.toISOString();
+      body[config.end] = end?.toISOString() || null;
+    }
+    setBusy(true);
+    try {
+      if (!enabled && !(await appConfirm(`Retirer le boost manuel de « ${getTitle(item, kind)} » ? Les boosts payants ne seront pas modifiés.`))) return;
+      await api.patch(`/admin/${config.path}/${item._id}/boost`, body);
+      await onSaved();
+    } catch (e) {
+      setError(errorMessage(e, 'Impossible d’enregistrer le boost.'));
+    } finally { setBusy(false); }
+  };
+  return <BaseModal isOpen onClose={close} closeOnEsc={!busy} closeOnBackdrop={!busy} ariaLabel={item ? 'Configurer le boost' : 'Nouveau boost'} size="lg">
+    <ModalHeader title={!item ? 'Nouveau boost' : editing ? 'Gérer le boost' : state === 'expired' ? 'Renouveler le boost' : 'Nouveau boost'} subtitle={item ? getTitle(item, kind) : 'Choisissez le contenu à promouvoir.'} onClose={busy ? undefined : close} />
+    <ModalBody className="space-y-4">
+      {!item ? <>
+        <div className="boost-filters"><button className={`boost-filter ${kind === 'product' ? 'selected' : ''}`} onClick={() => { setKind('product'); setPage(1); setSearch(''); }}>Produits</button><button className={`boost-filter ${kind === 'shop' ? 'selected' : ''}`} onClick={() => { setKind('shop'); setPage(1); setSearch(''); }}>Boutiques</button></div>
+        <label className="boost-search"><MagnifyingGlassIcon className="h-5 w-5" /><input aria-label="Rechercher un contenu à booster" value={search} maxLength={200} placeholder="Rechercher…" onChange={e => { setSearch(e.target.value); setPage(1); }} /></label>
+        <QueryError query={candidates} label="Impossible de charger les contenus." />
+        {q !== search.trim() || candidates.isPending ? <p role="status" className="boost-muted">Chargement…</p> : !candidates.isError && <div className="divide-y divide-neutral-200 dark:divide-neutral-800">
+          {(candidates.data?.items || []).map(candidate => <button key={candidate._id} className="boost-picker-row" disabled={candidate.paidBoostProtected || !STATUS_LABEL[candidate.manualBoostStatus]} onClick={() => choose(candidate)}><Identity item={candidate} kind={kind} /><Status value={candidate.manualBoostStatus} />{candidate.paidBoostProtected && <span className="boost-paid-tag">Demande payante</span>}<ChevronRightIcon className="h-4 w-4 shrink-0" /></button>)}
+          {!candidates.data?.items?.length && <p className="boost-empty">Aucun contenu disponible.</p>}
+        </div>}
+        <Pagination pagination={candidates.data?.pagination} page={page} setPage={setPage} busy={candidates.isFetching} />
+      </> : <>
+        <div className="boost-editor-identity"><Identity item={item} kind={kind} /><Status value={state} /></div>
+        <p className="boost-muted text-sm">Boost manuel de visibilité. Aucune demande payante ni transaction n’est créée.</p>
+        {item[config.by] && <p className="boost-muted text-xs">Dernière activation : {item[config.by]}{item[config.changed] && ` · ${getDate(item[config.changed])}`}</p>}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="boost-field">Date de début<input type="date" aria-label="Date de début" value={dates.start} min={state === 'active' ? undefined : dateInput(new Date())} disabled={busy || state === 'active'} onChange={e => setDates(prev => ({ ...prev, start: e.target.value }))} /></label>
+          <label className="boost-field">Date de fin<input type="date" aria-label="Date de fin" value={dates.end} min={dates.start > dateInput(new Date()) ? dates.start : dateInput(new Date())} disabled={busy || dates.permanent} onChange={e => setDates(prev => ({ ...prev, end: e.target.value }))} /></label>
+        </div>
+        <label className="boost-check"><input type="checkbox" checked={dates.permanent} disabled={busy} onChange={e => setDates(prev => ({ ...prev, permanent: e.target.checked }))} /> Sans date de fin (boost permanent)</label>
+        <p className="boost-muted text-xs">Les dates suivent le fuseau de votre appareil. La date de fin choisie inclut toute la journée.</p>
+        {error && <div role="alert" className="boost-error">{error}</div>}
+      </>}
+    </ModalBody>
+    {item && <ModalFooter className="space-y-2">
+      <button className="boost-btn boost-primary w-full" disabled={busy || !savingAllowed} onClick={() => submit(true)}>{busy ? 'Enregistrement…' : editing ? 'Enregistrer la période' : state === 'expired' ? 'Renouveler le boost' : 'Activer / programmer le boost'}</button>
+      {state !== 'none' && <button className="boost-btn boost-danger w-full" disabled={busy} onClick={() => submit(false)}>Retirer le boost manuel</button>}
+    </ModalFooter>}
+  </BaseModal>;
+}
+function initialForm(item, kind) {
+  const config = ENTITY[kind];
+  const editing = ['active', 'scheduled'].includes(item.manualBoostStatus);
+  return { start: editing && item[config.start] ? dateInput(item[config.start]) : dateInput(new Date()),
+    end: editing && item[config.end] ? dateInput(item[config.end]) : futureInput(7),
+    permanent: editing && !item[config.end] };
+}
+function Permissions({ scope }) {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  const [search, setSearch] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const q = useDebounced(search.trim());
+  const managers = useQuery({ ...queryOptions, queryKey: [...scope, 'managers'], queryFn: ({ signal }) => apiGet('/admin/boost-managers', signal) });
+  const users = useQuery({ ...queryOptions, queryKey: [...scope, 'users', q], queryFn: ({ signal }) => apiGet('/admin/users', signal, { q, limit: 50 }), enabled: q.length >= 2 && q === search.trim() });
+  const current = Array.isArray(managers.data) ? managers.data : [];
+  const available = (Array.isArray(users.data) ? users.data : users.data?.items || []).filter(u => !u.isBlocked && !['admin', 'founder'].includes(u.role) && !current.some(m => String(m._id) === String(u._id || u.id)));
+  const toggle = async (who, remove) => {
+    if (busy || managers.isError) return;
+    setBusy(true); setError('');
+    try {
+      if (!(await appConfirm(`${remove ? 'Retirer' : 'Accorder'} la permission de gérer les boosts à ${who.name || 'cet utilisateur'} ?`))) return;
+      await api.patch(`/admin/boost-managers/${who._id || who.id}/toggle`);
+      await Promise.all([queryClient.invalidateQueries({ queryKey: [...scope, 'managers'] }), queryClient.invalidateQueries({ queryKey: [...scope, 'users'] })]);
+      showToast('Permission mise à jour.', { variant: 'success' });
+    } catch (e) { setError(errorMessage(e, 'Impossible de modifier la permission.')); }
+    finally { setBusy(false); }
+  };
+  return <div className="p-4 sm:p-5 space-y-4">
+    <div><h2 className="font-bold text-base">Gestionnaires de boosts</h2><p className="boost-muted text-sm">Autorisez uniquement les utilisateurs de confiance.</p></div>
+    <QueryError query={managers} label="Impossible de charger les gestionnaires." />
+    {error && <div role="alert" className="boost-error">{error}</div>}
+    {managers.isPending ? <div role="status">Chargement…</div> : !managers.isError && <div className="space-y-2">
+      <h3 className="text-sm font-semibold">Gestionnaires actuels ({current.length})</h3>
+      {current.length ? current.map(m => <PermissionRow key={m._id} person={m} action="Retirer" disabled={busy} onClick={() => toggle(m, true)} />) : <p className="boost-muted text-sm">Aucun gestionnaire actuellement.</p>}
+    </div>}
+    <h3 className="text-sm font-semibold">Ajouter un gestionnaire</h3>
+    <label className="boost-search"><MagnifyingGlassIcon className="h-5 w-5" /><input aria-label="Rechercher un utilisateur" placeholder="Nom ou adresse e-mail…" value={search} maxLength={200} onChange={e => setSearch(e.target.value)} /></label>
+    {search.trim().length < 2 ? <p className="boost-muted text-xs">Saisissez au moins deux caractères.</p> : q !== search.trim() || users.isPending ? <p role="status">Recherche…</p> : <><QueryError query={users} label="Impossible de charger les utilisateurs." />{!users.isError && (available.length ? available.map(u => <PermissionRow key={u._id || u.id} person={u} action="Ajouter" disabled={busy || managers.isPending || managers.isError} onClick={() => toggle(u, false)} />) : <p className="boost-muted text-sm">Aucun utilisateur disponible.</p>)}</>}
+  </div>;
+}
+function PermissionRow({ person, action, disabled, onClick }) {
+  return <div className="boost-permission-row"><div className="min-w-0"><div className="boost-title">{person.name}</div><div className="boost-muted text-xs break-all">{person.email}</div></div><button className={`boost-btn ${action === 'Retirer' ? 'boost-danger' : ''}`} disabled={disabled} onClick={onClick}>{action}</button></div>;
 }
