@@ -21,7 +21,8 @@ import { isValidSocialVideoUrl } from '../utils/socialVideo';
 import { formatFileSize, optimizeImageFiles, PRODUCT_IMAGE_ACCEPT } from '../utils/mediaOptimizer';
 import { invalidateProductViews } from '../utils/routeViewCache';
 import { createIdempotencyKey } from '../utils/idempotency';
-import { createPhotoKey, withPhotoKey } from '../services/productPhotoUpload';
+import { prepareListingVideo, transferListingVideo, LISTING_VIDEO_MAX_BYTES } from '../services/listingVideoUpload';
+import { createPhotoKey, validPhotoKey, withPhotoKey } from '../services/productPhotoUpload';
 import useProductPhotoUploads from '../hooks/useProductPhotoUploads';
 import { applyOrder, isValidPermutation, moveInOrder, reconcileOrderAfterAdd, reconcileOrderAfterRemove } from '../utils/imageOrdering';
 import TagSelector from './tags/TagSelector';
@@ -57,16 +58,7 @@ const thumbImageUrl = (url = '', size = 300) => {
 
 const DEFAULT_MAX_IMAGES = 3;
 const MAX_IMAGE_DESCRIPTION_LENGTH = 500;
-const MAX_VIDEO_SIZE_MB = 20;
-const BYTES_PER_MB = 1024 * 1024;
-const MAX_VIDEO_SIZE_BYTES = MAX_VIDEO_SIZE_MB * BYTES_PER_MB;
-const VIDEO_COMPRESS_TARGET_BYTES = Math.floor(MAX_VIDEO_SIZE_BYTES * 0.86);
-const VIDEO_COMPRESS_MAX_WIDTH = 1280;
-const VIDEO_COMPRESS_MAX_HEIGHT = 720;
-const VIDEO_COMPRESS_FPS = 24;
-const VIDEO_MIN_BITRATE = 550_000;
-const VIDEO_MAX_BITRATE = 2_200_000;
-const VIDEO_AUDIO_BITRATE = 64_000;
+const MAX_VIDEO_SIZE_MB = LISTING_VIDEO_MAX_BYTES / (1024 * 1024);
 const MAX_PDF_SIZE_MB = 10;
 // Minimum gap between backend draft heartbeats (the local autosave runs every 5s,
 // but the server only needs ~1 activity tick per minute for the 24h reminder).
@@ -139,26 +131,6 @@ const createDefaultExpandedSections = () => ({
   validation: true,
   preview: false
 });
-const pickVideoRecorderMimeType = () => {
-  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
-    return '';
-  }
-  const candidates = [
-    'video/webm;codecs=vp9,opus',
-    'video/webm;codecs=vp8,opus',
-    'video/webm'
-  ];
-  return candidates.find((candidate) => MediaRecorder.isTypeSupported(candidate)) || '';
-};
-
-const calculateVideoOutputSize = (width, height) => {
-  const safeWidth = Math.max(1, Number(width) || 1);
-  const safeHeight = Math.max(1, Number(height) || 1);
-  const scale = Math.min(1, VIDEO_COMPRESS_MAX_WIDTH / safeWidth, VIDEO_COMPRESS_MAX_HEIGHT / safeHeight);
-  const outputWidth = Math.max(2, Math.round((safeWidth * scale) / 2) * 2);
-  const outputHeight = Math.max(2, Math.round((safeHeight * scale) / 2) * 2);
-  return { width: outputWidth, height: outputHeight, scale };
-};
 const DeleteIcon = ({ className = '' }) => (
   <svg
     viewBox="0 0 24 24"
@@ -215,6 +187,9 @@ export default function ProductForm(props) {
   const canUploadVideo = Boolean(user?.shopVerified && user?.accountType === 'shop');
   const canUploadPdf = user?.accountType === 'shop';
   const [videoFile, setVideoFile] = useState(null);
+  const [videoUploadKey, setVideoUploadKey] = useState('');
+  const [persistedVideoKey, setPersistedVideoKey] = useState('');
+  const [videoOnline, setVideoOnline] = useState(() => navigator.onLine !== false);
   const [existingVideoUrl, setExistingVideoUrl] = useState(null);
   const [removeExistingVideo, setRemoveExistingVideo] = useState(false);
   // videoMuted is also the upload intent: a muted video is stored without audio.
@@ -234,10 +209,6 @@ export default function ProductForm(props) {
     optimizedCount: 0,
     savedBytes: 0
   });
-  const [isUploadingVideo, setIsUploadingVideo] = useState(false);
-  const [isCompressingVideo, setIsCompressingVideo] = useState(false);
-  const [compressionProgress, setCompressionProgress] = useState(0);
-  const [originalVideoSize, setOriginalVideoSize] = useState(0);
 
   // Stable preview URL: creating the blob URL inline in JSX made a new URL on
   // every render (each keystroke reloaded the video and shifted the layout).
@@ -316,7 +287,7 @@ export default function ProductForm(props) {
   const [activeStep, setActiveStep] = useState(0);
   const stepHeadingRef = useRef(null);
   const goToStep = (step) => {
-    if (loading || mediaOptimization.active || isCompressingVideo) return;
+    if (loading || mediaOptimization.active) return;
     setActiveStep(step);
     setShowPreview(false);
     setExpandedSections(current => ({ ...current, info: true, images: true, commercialisation: true, options: true }));
@@ -383,6 +354,26 @@ export default function ProductForm(props) {
   const [persistedPhotoKeys,setPersistedPhotoKeys]=useState([]);
   const eligibleUploadItems=useMemo(()=>photoUploadItems.filter(item=>persistedPhotoKeys.includes(item.uploadKey)),[photoUploadItems,persistedPhotoKeys]);
   const {statuses:photoUploadStatuses,retry:retryPhotoUploads}=useProductPhotoUploads({sellerId:draftKey?user?._id||user?.id:null,countryId:countryScope,sessionToken:user?.token,items:eligibleUploadItems});
+  const stagedVideoItems = useMemo(() => canUploadVideo && videoFile && videoUploadKey && persistedVideoKey === videoUploadKey
+    ? [{ uploadKey: videoUploadKey, file: videoFile, muted: videoMuted }] : [], [canUploadVideo, videoFile, videoUploadKey, persistedVideoKey, videoMuted]);
+  const { statuses: videoUploadStatuses, retry: retryVideoUpload } = useProductPhotoUploads({
+    sellerId: draftKey && canUploadVideo ? user?._id || user?.id : null, countryId: countryScope, sessionToken: user?.token,
+    items: stagedVideoItems, transfer: transferListingVideo, concurrency: 1, mediaLabel: 'vidéo'
+  });
+  const videoUploadStatus = videoUploadStatuses[videoUploadKey];
+  const videoPending = Boolean(videoFile && (!canUploadVideo || videoUploadStatus?.state !== 'ready'));
+  const videoStatusLabel = !videoFile ? '' : !canUploadVideo ? 'Accès à la publication vidéo indisponible' :
+    videoUploadStatus?.state === 'ready' ? 'Vidéo prête à joindre à l’annonce' :
+    videoUploadStatus?.state === 'error' ? 'Envoi interrompu' :
+    !videoOnline && videoUploadStatus?.state !== 'uploading' ? 'En attente de connexion' :
+    videoUploadStatus?.state === 'uploading' ? (videoUploadStatus.progress >= 100 ? 'Traitement de la vidéo par le serveur…' : `Envoi de la vidéo · ${videoUploadStatus.progress}%`) :
+    videoUploadStatus?.state === 'waiting' ? 'Nouvelle tentative en cours…' : 'Vidéo en file d’attente';
+  useEffect(() => {
+    const update = () => setVideoOnline(navigator.onLine !== false);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
+  }, []);
   const editCompletedRef=useRef(false);
   const readyPhotoCount=photoUploadItems.filter(item=>photoUploadStatuses[item.uploadKey]?.state==='ready').length;
   const pendingPhotos=photoUploadItems.length-readyPhotoCount;
@@ -397,6 +388,7 @@ export default function ProductForm(props) {
     let active = true;
     setDraftReadyKey(null);
     setPersistedPhotoKeys([]);
+    setPersistedVideoKey('');
     setDraftOffer(null);
     setDraftSavedAt(null);
     setDraftMediaFailed(false);
@@ -445,7 +437,9 @@ export default function ProductForm(props) {
     setDisplayOrder(isValidPermutation(draftOffer.displayOrder,photoCount)?draftOffer.displayOrder:null);
     setImageVariantName(draftOffer.imageVariantName||'Couleur');setImageVariants(photoCount?(draftOffer.imageVariants||{}):{});setImageDescriptions(photoCount?(draftOffer.imageDescriptions||{}):{});
     if(!isEditing)submitIdempotencyKeyRef.current=draftOffer.creationRequestId||createIdempotencyKey('product-create');
-    setVideoFile(draftOffer.videoFile instanceof File ? draftOffer.videoFile : null);
+    const restoredVideo = draftOffer.videoFile instanceof File ? draftOffer.videoFile : null;
+    setVideoFile(restoredVideo);
+    setVideoUploadKey(restoredVideo ? (validPhotoKey(draftOffer.videoUploadKey) ? draftOffer.videoUploadKey : createPhotoKey()) : '');
     setVideoMuted(Boolean(draftOffer.videoMuted));
     setPdfFile(draftOffer.pdfFile instanceof File ? draftOffer.pdfFile : null);
     setExpandedSections(createDefaultExpandedSections());
@@ -466,7 +460,7 @@ export default function ProductForm(props) {
       if (legacyDraftKey && legacyDraftKey !== draftKey) localStorage.removeItem(legacyDraftKey);
     } catch {}
     deleteProductDraft(draftKey).catch(()=>{});
-    setDraftOffer(null);setPersistedPhotoKeys([]);setDraftSavedAt(null);setDraftMediaFailed(false);setDraftSaving(false);submitIdempotencyKeyRef.current='';
+    setDraftOffer(null);setPersistedPhotoKeys([]);setPersistedVideoKey('');setDraftSavedAt(null);setDraftMediaFailed(false);setDraftSaving(false);submitIdempotencyKeyRef.current='';
   },[draftKey,legacyDraftKey]);
 
   const persistDraft = useCallback((pending) => {
@@ -483,10 +477,10 @@ export default function ProductForm(props) {
     try{localStorage.setItem(key,JSON.stringify({form:textForm,savedAt,activeStep:savedStep,mediaUnavailable,creationRequestId:snapshot.creationRequestId,editRevision:snapshot.editRevision}));textSaved=true;}catch{}
     const keys=[...snapshot.files,...Object.values(snapshot.imageReplacements||{})].map(item=>item.uploadKey).filter(Boolean);
     return writeProductDraft(key,snapshot).then(()=>{
-      if(generation===draftGenerationRef.current&&sequence===draftWriteSequence.current&&draftMountedRef.current){setPersistedPhotoKeys(keys);setDraftSavedAt(savedAt);setDraftMediaFailed(false);setDraftSaving(false);}
+      if(generation===draftGenerationRef.current&&sequence===draftWriteSequence.current&&draftMountedRef.current){setPersistedPhotoKeys(keys);setPersistedVideoKey(snapshot.videoUploadKey || '');setDraftSavedAt(savedAt);setDraftMediaFailed(false);setDraftSaving(false);}
       return true;
     }).catch(()=>{
-      if(generation===draftGenerationRef.current&&sequence===draftWriteSequence.current&&draftMountedRef.current){setPersistedPhotoKeys(keys);setDraftSavedAt(null);setDraftMediaFailed(true);setDraftSaving(false);}
+      if(generation===draftGenerationRef.current&&sequence===draftWriteSequence.current&&draftMountedRef.current){setPersistedPhotoKeys(keys);setPersistedVideoKey(snapshot.videoUploadKey || '');setDraftSavedAt(null);setDraftMediaFailed(true);setDraftSaving(false);}
       return textSaved;
     });
   },[]);
@@ -495,20 +489,20 @@ export default function ProductForm(props) {
     if(!isEditing&&!submitIdempotencyKeyRef.current)submitIdempotencyKeyRef.current=createIdempotencyKey('product-create');
     return {
       form,activeStep,files:files.map(({file,cropped,leftAsIs,uploadKey,studioMetadata})=>({file,name:file?.name,cropped:Boolean(cropped),leftAsIs:Boolean(leftAsIs),uploadKey,studioMetadata})),
-      displayOrder,imageVariants,imageVariantName,imageDescriptions,videoFile,videoMuted,pdfFile,savedAt:Date.now(),
+      displayOrder,imageVariants,imageVariantName,imageDescriptions,videoFile,videoMuted,videoUploadKey,pdfFile,savedAt:Date.now(),
       creationRequestId:isEditing?undefined:submitIdempotencyKeyRef.current,
       ...(isEditing?{editRevision,existingImages,removedImages,removeExistingVideo,removePdf,imageReplacements:Object.fromEntries(Object.entries(imageReplacements).map(([index,{url,...item}])=>[index,item]))}:{})
     };
   };
   useEffect(()=>{
-    if(!draftKey||draftReadyKey!==draftKey||draftOffer||loading||mediaOptimization.active||isCompressingVideo||editCompletedRef.current)return;
-    if(isEditing&&!photoUploadItems.length&&!removedImages.length&&!draftSavedAt)return;
+    if(!draftKey||draftReadyKey!==draftKey||draftOffer||loading||mediaOptimization.active||editCompletedRef.current)return;
+    if(isEditing&&!photoUploadItems.length&&!removedImages.length&&!videoFile&&!removeExistingVideo&&!pdfFile&&!removePdf&&!draftSavedAt)return;
     if(!hasProductDraftContent(form,files,videoFile,pdfFile)&&!draftSavedAt)return;
     const pending={key:draftKey,snapshot:buildDraftSnapshot(),generation:draftGenerationRef.current};
     draftPendingRef.current=pending;setDraftSaving(true);
     const timeout=window.setTimeout(()=>persistDraft(pending),300);return()=>window.clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[draftKey,draftReadyKey,draftOffer,loading,mediaOptimization.active,isCompressingVideo,form,activeStep,files,displayOrder,imageVariants,imageVariantName,imageDescriptions,videoFile,videoMuted,pdfFile,persistDraft,isEditing,editRevision,existingImages,removedImages,removeExistingVideo,removePdf,imageReplacements,photoUploadItems]);
+  },[draftKey,draftReadyKey,draftOffer,loading,mediaOptimization.active,form,activeStep,files,displayOrder,imageVariants,imageVariantName,imageDescriptions,videoFile,videoMuted,videoUploadKey,pdfFile,persistDraft,isEditing,editRevision,existingImages,removedImages,removeExistingVideo,removePdf,imageReplacements,photoUploadItems]);
 
   useEffect(() => {
     const flush = () => persistDraft(draftPendingRef.current);
@@ -570,6 +564,7 @@ export default function ProductForm(props) {
     setDisplayOrder(null);
 
     setVideoFile(null);
+    setVideoUploadKey('');
     setExistingVideoUrl(null);
     setRemoveExistingVideo(false);
     setVideoMuted(false);
@@ -581,10 +576,6 @@ export default function ProductForm(props) {
 
     setUploadProgress(0);
     setMediaOptimization({ active: false, optimizedCount: 0, savedBytes: 0 });
-    setIsUploadingVideo(false);
-    setIsCompressingVideo(false);
-    setCompressionProgress(0);
-    setOriginalVideoSize(0);
 
     setCroppingImage(null);
     setCropData({ x: 0, y: 0, width: 0, height: 0 });
@@ -1135,241 +1126,34 @@ export default function ProductForm(props) {
     []
   );
 
-  const compressVideoFile = useCallback((file) => new Promise((resolve, reject) => {
-    const mimeType = pickVideoRecorderMimeType();
-    if (!mimeType || typeof MediaRecorder === 'undefined') {
-      reject(new Error('Compression vidéo non supportée par ce navigateur.'));
-      return;
-    }
-
-    let objectUrl = '';
-    let progressInterval = null;
-    let drawFrameId = 0;
-    let stopped = false;
-    let stream = null;
-    let sourceStream = null;
-    let recorder = null;
-    const chunks = [];
-
-    const video = document.createElement('video');
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
-
-    const cleanup = () => {
-      stopped = true;
-      if (progressInterval) {
-        clearInterval(progressInterval);
-        progressInterval = null;
-      }
-      if (drawFrameId) {
-        cancelAnimationFrame(drawFrameId);
-        drawFrameId = 0;
-      }
-      try {
-        recorder?.state === 'recording' && recorder.stop();
-      } catch {
-        // no-op
-      }
-      try {
-        video.pause();
-      } catch {
-        // no-op
-      }
-      stream?.getTracks?.().forEach((track) => track.stop());
-      sourceStream?.getTracks?.().forEach((track) => track.stop());
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-      if (video.parentNode) video.parentNode.removeChild(video);
-    };
-
-    const fail = (error) => {
-      cleanup();
-      reject(error instanceof Error ? error : new Error('Compression vidéo impossible.'));
-    };
-
-    if (!ctx || typeof canvas.captureStream !== 'function') {
-      fail(new Error('Compression vidéo non supportée par ce navigateur.'));
-      return;
-    }
-
-    objectUrl = URL.createObjectURL(file);
-    video.preload = 'auto';
-    video.muted = false;
-    video.volume = 0;
-    video.playsInline = true;
-    video.src = objectUrl;
-    video.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;';
-    document.body.appendChild(video);
-
-    video.onloadedmetadata = async () => {
-      try {
-        const duration = Number(video.duration || 0);
-        if (!Number.isFinite(duration) || duration <= 0) {
-          throw new Error('Durée vidéo illisible.');
-        }
-        if (!video.videoWidth || !video.videoHeight) {
-          throw new Error('Dimensions vidéo illisibles.');
-        }
-
-        const output = calculateVideoOutputSize(video.videoWidth, video.videoHeight);
-        canvas.width = output.width;
-        canvas.height = output.height;
-
-        const totalBitsPerSecond = Math.max(
-          VIDEO_MIN_BITRATE,
-          Math.min(VIDEO_MAX_BITRATE + VIDEO_AUDIO_BITRATE, Math.floor((VIDEO_COMPRESS_TARGET_BYTES * 8) / duration))
-        );
-        const hasSourceAudio = typeof video.captureStream === 'function';
-        const videoBitsPerSecond = Math.max(
-          VIDEO_MIN_BITRATE,
-          Math.min(VIDEO_MAX_BITRATE, totalBitsPerSecond - (hasSourceAudio ? VIDEO_AUDIO_BITRATE : 0))
-        );
-
-        const canvasStream = canvas.captureStream(VIDEO_COMPRESS_FPS);
-        const streamTracks = [...canvasStream.getVideoTracks()];
-
-        if (hasSourceAudio) {
-          try {
-            sourceStream = video.captureStream();
-            const audioTrack = sourceStream.getAudioTracks?.()[0];
-            if (audioTrack) streamTracks.push(audioTrack);
-          } catch {
-            sourceStream = null;
-          }
-        }
-
-        stream = new MediaStream(streamTracks);
-        const recorderOptions = {
-          mimeType,
-          videoBitsPerSecond
-        };
-        if (stream.getAudioTracks().length) {
-          recorderOptions.audioBitsPerSecond = VIDEO_AUDIO_BITRATE;
-        }
-
-        recorder = new MediaRecorder(stream, recorderOptions);
-        recorder.ondataavailable = (event) => {
-          if (event.data?.size) chunks.push(event.data);
-        };
-        recorder.onerror = (event) => {
-          fail(event?.error || new Error('Erreur MediaRecorder.'));
-        };
-        recorder.onstop = () => {
-          if (stopped && !chunks.length) return;
-          const blob = new Blob(chunks, { type: mimeType });
-          if (!blob.size) {
-            fail(new Error('La vidéo compressée est vide.'));
-            return;
-          }
-          const containerMimeType = String(mimeType || 'video/webm').split(';')[0] || 'video/webm';
-          const compressedFile = new File(
-            [blob],
-            `${file.name.replace(/\.[^/.]+$/, '')}-hdmarket.webm`,
-            { type: containerMimeType, lastModified: Date.now() }
-          );
-          const result = {
-            file: compressedFile,
-            outputWidth: output.width,
-            outputHeight: output.height,
-            originalWidth: video.videoWidth,
-            originalHeight: video.videoHeight
-          };
-          cleanup();
-          resolve(result);
-        };
-
-        const drawFrame = () => {
-          if (stopped || video.ended || video.paused) return;
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          drawFrameId = requestAnimationFrame(drawFrame);
-        };
-
-        progressInterval = setInterval(() => {
-          const progress = duration > 0 ? Math.min(97, (video.currentTime / duration) * 100) : 0;
-          setCompressionProgress(progress);
-        }, 250);
-
-        video.onended = () => {
-          setCompressionProgress(99);
-          if (drawFrameId) {
-            cancelAnimationFrame(drawFrameId);
-            drawFrameId = 0;
-          }
-          setTimeout(() => {
-            if (recorder?.state === 'recording') recorder.stop();
-          }, 150);
-        };
-
-        recorder.start(1000);
-        video.currentTime = 0;
-        await video.play();
-        drawFrame();
-      } catch (error) {
-        fail(error);
-      }
-    };
-
-    video.onerror = () => fail(new Error('Erreur lors du chargement de la vidéo.'));
-  }), []);
-
-  const handleVideoChange = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith('video/')) {
-      setVideoError('Le fichier doit être une vidéo (MP4, MOV, ...).');
-      e.target.value = '';
-      return;
-    }
-
-    setOriginalVideoSize(file.size);
-    setVideoError('');
-    setRemoveExistingVideo(false);
-
-    // If file is larger than the accepted limit, compress it before upload.
-    if (file.size > MAX_VIDEO_SIZE_BYTES) {
-      setIsCompressingVideo(true);
-      setCompressionProgress(0);
-
-      try {
-        const result = await compressVideoFile(file);
-        const compressedFile = result.file;
-        setCompressionProgress(100);
-
-        if (compressedFile.size >= file.size) {
-          throw new Error('La compression ne réduit pas cette vidéo.');
-        }
-        if (compressedFile.size > MAX_VIDEO_SIZE_BYTES) {
-          throw new Error('La vidéo reste trop lourde après compression.');
-        }
-
-        setVideoFile(compressedFile);
-        setVideoError('');
-      } catch (error) {
-        console.error('VideoCameraIcon compression error:', error);
-        setVideoFile(null);
-        setVideoError(
-          error?.message === 'Compression vidéo non supportée par ce navigateur.'
-            ? 'Votre navigateur ne permet pas de compresser cette vidéo. Essayez avec une vidéo déjà sous 20 Mo.'
-            : 'La vidéo reste trop volumineuse. Essayez une vidéo plus courte ou exportée en 720p.'
-        );
-      } finally {
-        setIsCompressingVideo(false);
-        setTimeout(() => setCompressionProgress(0), 300);
-        e.target.value = '';
-      }
-    } else {
-      // File is already under 20MB, use as is
-      setVideoFile(file);
-      e.target.value = '';
+  const handleVideoChange = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !canUploadVideo || loading) return;
+    try {
+      const prepared = prepareListingVideo(file);
+      setVideoFile(prepared);
+      setVideoUploadKey(createPhotoKey());
+      setVideoError('');
+      setRemoveExistingVideo(false);
+      setVideoMuted(false);
+      setOpenPanels(prev => ({ ...prev, video: true }));
+    } catch (error) {
+      setVideoError(error.message);
     }
   };
 
   const removeVideo = () => {
+    if (loading) return;
     setVideoFile(null);
+    setVideoUploadKey('');
     setVideoError('');
-    setIsCompressingVideo(false);
-    setCompressionProgress(0);
-    setOriginalVideoSize(0);
+    setVideoMuted(false);
+  };
+  const toggleVideoSound = () => {
+    if (loading) return;
+    setVideoMuted(value => !value);
+    if (videoFile) setVideoUploadKey(createPhotoKey());
   };
 
   const handleReplaceVideo = () => {
@@ -1721,11 +1505,11 @@ export default function ProductForm(props) {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (loading || mediaOptimization.active || isCompressingVideo) return;
+    if (loading || mediaOptimization.active) return;
     // Enter in a field advances the form; publishing is reserved for review.
     if (activeStep !== 3) { continueStep(); return; }
     if(!user?.token||(countryContext&&!countryScope)){await appAlert('Votre session ou marché n’est pas prêt. Réessayez.');return;}
-    if(pendingPhotos||draftOffer){await appAlert('Attendez la confirmation des photos ou reprenez votre brouillon.');return;}
+    if(pendingPhotos||videoPending||draftOffer){await appAlert('Attendez la confirmation des médias ou reprenez votre brouillon.');return;}
     setInstallmentError('');
     setWholesaleError('');
     setWarrantyError('');
@@ -1894,10 +1678,7 @@ export default function ProductForm(props) {
       document.activeElement.blur();
     }
     setLoading(true);
-    if (videoFile) {
-      setIsUploadingVideo(true);
-      setUploadProgress(0);
-    }
+    setUploadProgress(0);
     try {
       const imageVariantAttribute = buildImageVariantAttribute();
       const normalizedAttributes = normalizeProductAttributes([
@@ -1941,7 +1722,7 @@ export default function ProductForm(props) {
           await appAlert('Impossible de conserver la référence de publication sur cet appareil. Libérez de l’espace et réessayez.');return;
         }
         data.append('creationRequestId',snapshot.creationRequestId);
-      }else if(draftKey&&photoUploadItems.length)await persistDraft({key:draftKey,snapshot:buildDraftSnapshot(),generation:draftGenerationRef.current});
+      }else if(draftKey&&(photoUploadItems.length||videoFile||removeExistingVideo))await persistDraft({key:draftKey,snapshot:buildDraftSnapshot(),generation:draftGenerationRef.current});
       Object.entries(form).forEach(([k, v]) => {
         if (['wholesaleTiers', 'attributes', 'physical', 'tagIds', 'aiTagIds'].includes(k)) return;
         if(k==='scheduledPublishAt'){
@@ -2048,7 +1829,7 @@ export default function ProductForm(props) {
       }
       removedImages.forEach((image) => data.append('removeImages', image));
       if (videoFile) {
-        data.append('video', videoFile);
+        data.append('stagedVideoKey', videoUploadKey);
         data.append('videoMuted', videoMuted ? 'true' : 'false');
       }
       if (pdfFile) {
@@ -2102,10 +1883,10 @@ export default function ProductForm(props) {
         }
       }
       if(e.response?.data?.code==='PHOTO_STAGE_MISSING')retryPhotoUploads(photoUploadItems.map(item=>item.uploadKey));
+      if(e.response?.data?.code==='VIDEO_STAGE_MISSING' && videoUploadKey) retryVideoUpload([videoUploadKey]);
       await appAlert(e.response?.data?.message || e.message);
     } finally {
       setLoading(false);
-      setIsUploadingVideo(false);
       setUploadProgress(0);
     }
   };
@@ -2310,6 +2091,7 @@ export default function ProductForm(props) {
     );
     setImageReplacements({});
     setVideoFile(null);
+    setVideoUploadKey('');
     setExistingVideoUrl(initialValues.video || null);
     setRemoveExistingVideo(false);
     setVideoError('');
@@ -2540,7 +2322,7 @@ export default function ProductForm(props) {
     >
       <ProductFormNavigation activeStep={activeStep} onStep={goToStep} isEditing={isEditing} onPreview={()=>setShowPreview(true)}
         onCancel={onCancel ? closeComposer : undefined} draftStatus={draftSaving ? 'Enregistrement du brouillon…' : draftMediaFailed ? 'Brouillon incomplet · stockage indisponible' : draftSavedAt && !draftOffer ? 'Brouillon enregistré' : ''}
-        disabled={loading || mediaOptimization.active || isCompressingVideo} />
+        disabled={loading || mediaOptimization.active} />
 
       {draftOffer && (
         <div className="mx-4 mt-4 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sky-950" role="status">
@@ -2574,6 +2356,14 @@ export default function ProductForm(props) {
           </>}
         </div>
       )}
+      {videoFile && (
+        <div className="pf-upload-notice" role="status" aria-live="polite">
+          <span>{videoStatusLabel}{videoPending && videoUploadStatus?.state !== 'error' ? ' · Vous pouvez continuer le formulaire.' : ''}</span>
+          {videoUploadStatus?.state === 'error' && <><span className="pf-upload-error">{videoUploadStatus.message}</span><button type="button" className="no-ui-btn pf-text-action" onClick={() => retryVideoUpload([videoUploadKey])} disabled={!videoOnline}>Réessayer la vidéo</button></>}
+          {videoPending && canUploadVideo && <button type="button" className="no-ui-btn pf-text-action" onClick={() => { setOpenPanels(prev => ({ ...prev, video: true })); goToStep(1); }}>Voir la vidéo</button>}
+          {videoPending && !canUploadVideo && <button type="button" className="no-ui-btn pf-text-action" onClick={removeVideo}>Retirer la vidéo</button>}
+        </div>
+      )}
       <div className="pf-layout">
       <form
         onSubmit={submit}
@@ -2590,7 +2380,7 @@ export default function ProductForm(props) {
           <h2>{PRODUCT_FORM_STEPS[activeStep].title}</h2>
           <p>{PRODUCT_FORM_STEPS[activeStep].description}</p>
         </div>
-        {isEditing && activeStep !== 3 && <button type="button" className="no-ui-btn pf-quick-review" disabled={loading || mediaOptimization.active || isCompressingVideo} onClick={()=>goToStep(3)}>Vérifier et enregistrer <ArrowRightIcon /></button>}
+        {isEditing && activeStep !== 3 && <button type="button" className="no-ui-btn pf-quick-review" disabled={loading || mediaOptimization.active} onClick={()=>goToStep(3)}>Vérifier et enregistrer <ArrowRightIcon /></button>}
         <div className="pf-panel" hidden={activeStep !== 0}>
         {/* Section Informations de base */}
         <div ref={(node) => { sectionRefs.current.info = node; }} className={sectionShellClass}>
@@ -3745,12 +3535,12 @@ export default function ProductForm(props) {
         })()}
         {canUploadVideo || (isEditing && Boolean(existingVideoUrl)) ? (
           <div className="pf-card pf-disclosures">
-            {renderDisclosure("video", VideoCameraIcon, "Ajouter une vidéo", videoFile || existingVideoUrl && !removeExistingVideo ? "Vidéo sélectionnée" : `Facultatif · ${MAX_VIDEO_SIZE_MB} Mo max.`, <div className="space-y-3">
+            {renderDisclosure("video", VideoCameraIcon, "Vidéo de l’annonce", videoFile ? videoStatusLabel : existingVideoUrl && !removeExistingVideo ? "Vidéo actuelle" : `Facultatif · ${MAX_VIDEO_SIZE_MB} Mo max.`, <div className="space-y-3">
             {canUploadVideo ? (
               <input
                 id="product-form-video-input"
                 type="file"
-                accept="video/*"
+                accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
                 onChange={handleVideoChange}
                 className="hidden"
               />
@@ -3769,13 +3559,13 @@ export default function ProductForm(props) {
                     />
                     <button
                       type="button"
-                      onClick={() => setVideoMuted((m) => !m)}
-                      className="absolute bottom-3 right-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white text-xs font-bold backdrop-blur-sm transition hover:bg-black/80"
+                      onClick={toggleVideoSound}
+                      className="absolute bottom-3 right-3 z-10 flex h-10 items-center justify-center rounded-full px-3 bg-black/60 text-white text-xs font-bold backdrop-blur-sm transition hover:bg-black/80"
                       title={videoMuted ? 'Activer le son' : 'Couper le son'}
                       aria-label={videoMuted ? 'Activer le son de l’aperçu' : 'Couper le son de l’aperçu'}
                       aria-pressed={videoMuted}
                     >
-                      {videoMuted ? '🔇' : '🔊'}
+                      {videoMuted ? 'Son coupé' : 'Son actif'}
                     </button>
                   </div>
                   <div className="flex flex-wrap gap-2 p-3 bg-gray-50 border-t border-gray-200">
@@ -3827,75 +3617,20 @@ export default function ProductForm(props) {
                 </div>
               </div>
             ) : null}
-            {canUploadVideo && !videoFile && !isCompressingVideo && (!existingVideoUrl || removeExistingVideo) ? (
+            {canUploadVideo && !videoFile && (!existingVideoUrl || removeExistingVideo) ? (
               <label
                 htmlFor="product-form-video-input"
-                className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-gray-300 rounded-2xl cursor-pointer bg-gray-50 hover:bg-gray-100 transition-colors group"
+                className="flex flex-col items-center justify-center w-full min-h-32 px-3 py-4 text-center border-2 border-dashed border-gray-300 rounded-2xl cursor-pointer bg-gray-50 hover:bg-gray-100 transition-colors group"
               >
                 <VideoCameraIcon className="w-8 h-8 text-gray-400 group-hover:text-orange-500 transition-colors mb-2" />
                 <span className="text-sm text-gray-500 text-center">
-                  {removeExistingVideo ? 'Ajouter une vidéo de remplacement' : 'Cliquez pour uploader votre vidéo'}
+                  {removeExistingVideo ? 'Choisir une vidéo de remplacement' : 'Choisir une vidéo'}
                 </span>
+                <span className="mt-1 text-xs text-gray-500">MP4, MOV, WEBM · 35 Mo maximum</span>
+                <span className="mt-1 text-xs text-gray-500">Envoi immédiat et optimisation sur le serveur</span>
               </label>
             ) : null}
-            {isCompressingVideo && (
-              <div className="space-y-3 p-4 rounded-xl border-2 border-neutral-300 bg-neutral-50 shadow-sm">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 border-3 border-neutral-600 border-t-transparent rounded-full animate-spin flex-shrink-0"></div>
-                    <div>
-                      <p className="text-sm font-semibold text-neutral-900">Compression de la vidéo en cours...</p>
-                      <p className="text-xs text-neutral-600 mt-0.5">
-                        Optimisation en 720p pour réduire le poids et accélérer l'upload
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-col items-end">
-                    <span className="text-lg font-bold text-neutral-700">{Math.round(compressionProgress)}%</span>
-                    <span className="text-[10px] text-neutral-500 font-medium">Progression</span>
-                  </div>
-                </div>
-
-                {/* Main Progress Bar */}
-                <div className="space-y-1">
-                  <div className="w-full rounded-full bg-gray-200 h-3 overflow-hidden shadow-inner">
-                    <div
-                      className="h-full bg-neutral-500 transition-all duration-300 ease-out shadow-sm relative"
-                      style={{ width: `${compressionProgress}%` }}
-                    >
-                      {/* Subtle animated shine effect */}
-                      <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent animate-pulse"></div>
-                    </div>
-                  </div>
-
-                  {/* Progress indicators */}
-                  <div className="flex items-center justify-between text-[10px] text-gray-600">
-                    <span>0%</span>
-                    <span className="font-semibold text-neutral-600">En cours...</span>
-                    <span>100%</span>
-                  </div>
-                </div>
-
-                {/* Additional info */}
-                <div className="flex items-center gap-2 pt-2 border-t border-neutral-200">
-                  <div className="flex-1">
-                    <p className="text-xs text-gray-600">
-                      <span className="font-semibold text-neutral-700">Taille originale:</span>{' '}
-                      {(originalVideoSize / (1024 * 1024)).toFixed(2)} MB
-                    </p>
-                  </div>
-                  <div className="w-px h-4 bg-neutral-200"></div>
-                  <div className="flex-1 text-right">
-                    <p className="text-xs text-gray-600">
-                      <span className="font-semibold text-neutral-700">Cible:</span>{' '}
-                      {MAX_VIDEO_SIZE_MB} MB max
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {videoFile && !isCompressingVideo && (
+            {videoFile && (
               <div className="space-y-2">
                 <div className="relative rounded-xl overflow-hidden bg-black border border-gray-200">
                   <video
@@ -3907,14 +3642,14 @@ export default function ProductForm(props) {
                   />
                   <button
                     type="button"
-                    onClick={() => setVideoMuted((m) => !m)}
-                    className="absolute bottom-3 right-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white text-xs font-bold backdrop-blur-sm transition hover:bg-black/80"
+                    onClick={toggleVideoSound}
+                    className="absolute bottom-3 right-3 z-10 flex h-10 items-center justify-center rounded-full px-3 bg-black/60 text-white text-xs font-bold backdrop-blur-sm transition hover:bg-black/80"
                     title={videoMuted ? 'Activer le son' : 'Couper le son'}
                     aria-label={videoMuted ? 'Activer le son' : 'Couper le son'}
                     aria-pressed={videoMuted}
-                    disabled={isUploadingVideo}
+                    disabled={loading}
                   >
-                    {videoMuted ? '🔇' : '🔊'}
+                    {videoMuted ? 'Son coupé' : 'Son actif'}
                   </button>
                 </div>
                 {videoMuted && (
@@ -3927,34 +3662,25 @@ export default function ProductForm(props) {
                     <p className="text-sm text-gray-700 truncate font-medium">{videoFile.name}</p>
                     <div className="flex items-center gap-2 mt-1">
                       <p className="text-xs text-gray-500">
-                        {(videoFile.size / (1024 * 1024)).toFixed(2)} MB
+                        {(videoFile.size / (1024 * 1024)).toFixed(2)} Mo
                       </p>
-                      {originalVideoSize > videoFile.size && (
-                        <>
-                          <span className="text-xs text-gray-400">•</span>
-                          <p className="text-xs text-orange-600 font-semibold">
-                            Réduit de {((1 - videoFile.size / originalVideoSize) * 100).toFixed(1)}%
-                          </p>
-                        </>
-                      )}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={removeVideo}
+                    disabled={loading}
                     className="ml-3 text-xs font-semibold text-red-600 hover:text-red-500 px-2 py-1 hover:bg-red-50 rounded transition-colors"
                   >
-                    Supprimer
+                    Retirer
                   </button>
                 </div>
-                {originalVideoSize > MAX_VIDEO_SIZE_MB * 1024 * 1024 && (
-                  <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-orange-50 border border-orange-200">
-                    <CheckCircleIcon className="w-4 h-4 text-orange-600 flex-shrink-0" />
-                    <p className="text-xs text-orange-700">
-                      Vidéo optimisée avec succès pour un upload plus rapide.
-                    </p>
-                  </div>
-                )}
+                <div className="rounded-xl border border-neutral-200 p-3 text-sm" role="status">
+                  <div className="flex items-center justify-between gap-2"><span className="font-semibold">{videoStatusLabel}</span>{videoUploadStatus?.state === 'ready' && <CheckCircleIcon className="h-5 w-5 shrink-0 text-emerald-600" />}</div>
+                  {videoUploadStatus?.state === 'uploading' && <progress aria-label="Progression de l’envoi vidéo" className="mt-2 h-2 w-full accent-orange-600" value={videoUploadStatus.progress} max={100} />}
+                  <p className="mt-1 text-xs text-gray-500">{videoUploadStatus?.state === 'ready' ? 'La vidéo sera liée au produit lors de l’enregistrement.' : 'Vous pouvez continuer votre annonce pendant l’envoi. En cas de coupure, le reçu serveur sera vérifié avant toute nouvelle tentative.'}</p>
+                </div>
+                <button type="button" className="no-ui-btn pf-secondary w-full" onClick={handleReplaceVideo} disabled={loading}>Changer de vidéo</button>
               </div>
             )}
 
@@ -3964,20 +3690,6 @@ export default function ProductForm(props) {
               </div>
             )}
 
-            {isUploadingVideo && (
-              <div className="mt-2 space-y-1">
-                <div className="flex items-center justify-between text-xs text-gray-600">
-                  <span>Envoi en cours…</span>
-                  <span>{uploadProgress}%</span>
-                </div>
-                <div className="w-full rounded-full bg-gray-100 h-2 overflow-hidden">
-                  <div
-                    className="h-full bg-neutral-600 transition-all duration-200"
-                    style={{ width: `${uploadProgress}%` }}
-                  />
-                </div>
-              </div>
-            )}
             </div>)}
           </div>
         ) : (
@@ -4228,7 +3940,7 @@ export default function ProductForm(props) {
         )}
 
         <ProductFormActions activeStep={activeStep} onStep={goToStep} onContinue={continueStep}
-          loading={loading} processing={mediaOptimization.active || isCompressingVideo} submitBlocked={pendingPhotos>0||Boolean(draftOffer)} uploadProgress={uploadProgress} isEditing={isEditing}
+          loading={loading} processing={mediaOptimization.active} submitBlocked={pendingPhotos>0||videoPending||Boolean(draftOffer)} uploadProgress={uploadProgress} isEditing={isEditing}
           submitLabel={form.scheduledPublishAt&&scheduleAllowed?(isEditing?'Enregistrer la programmation':'Programmer mon annonce'):submitLabel} onCancel={onCancel ? closeComposer : undefined} />
       </form>
       <ProductFormSummary form={form} image={orderedStudioImages[0]?.url} photoCount={existingImages.length + files.length}

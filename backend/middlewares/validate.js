@@ -372,6 +372,7 @@ export const schemas = {
     videoMuted: Joi.boolean().truthy('true').falsy('false').optional(),
     creationRequestId: Joi.string().pattern(/^[a-z0-9-]{16,160}$/i).optional(),
     stagedImageKeys: stagedPhotoKeysPayload.optional(),
+    stagedVideoKey: Joi.string().pattern(/^[a-f0-9]{32}$/).optional(),
     newImageStudioMetadata: imageStudioArrayPayload.optional(),
     imageDescriptions: imageDescriptionsPayload.optional(),
     promoCode: Joi.string().max(60).allow('', null).optional()
@@ -435,6 +436,7 @@ export const schemas = {
     ),
     removeImages: Joi.array().items(Joi.string().max(500)).max(20).single(),
     stagedImageKeys: stagedPhotoKeysPayload.optional(),
+    stagedVideoKey: Joi.string().pattern(/^[a-f0-9]{32}$/).optional(),
     stagedEditedImageKeys: stagedPhotoKeysPayload.optional(),
     newImageStudioMetadata: imageStudioArrayPayload.optional(),
     imageDescriptions: imageDescriptionsPayload.optional(),

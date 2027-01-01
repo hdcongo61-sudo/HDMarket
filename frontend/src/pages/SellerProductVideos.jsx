@@ -1,7 +1,7 @@
 import RoutePageSkeleton from '../components/RoutePageSkeleton';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowPathIcon, ArrowUpTrayIcon, BuildingStorefrontIcon, ChartBarIcon, CheckCircleIcon, CheckIcon, ClockIcon, CursorArrowRaysIcon, EyeIcon, HeartIcon, PlayIcon, PlusIcon, ShoppingCartIcon, TrashIcon, WifiIcon, XCircleIcon } from '@heroicons/react/24/outline';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { ArrowLeftIcon, ArrowPathIcon, ArrowUpTrayIcon, BuildingStorefrontIcon, ChartBarIcon, CheckCircleIcon, CheckIcon, ClockIcon, CursorArrowRaysIcon, EyeIcon, HeartIcon, PlayIcon, PlusIcon, ShoppingCartIcon, TrashIcon, WifiIcon, XCircleIcon } from '@heroicons/react/24/outline';
 import api, { isApiCanceledError } from '../services/api';
 import VideoAudioEditor from '../components/VideoAudioEditor';
 import AuthContext from '../context/AuthContext';
@@ -138,6 +138,9 @@ function SellerVideoPlayer({ video }) {
 
 export default function SellerProductVideos() {
   const { user } = useContext(AuthContext);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const createMode = new URLSearchParams(location.search).get('create') === '1';
   const { getRuntimeValue, formatPrice } = useAppSettings();
   const { showToast } = useToast();
   const [videos, setVideos] = useState([]);
@@ -167,7 +170,7 @@ export default function SellerProductVideos() {
     try {
       const [videosResult, analyticsResult, productsResult] = await Promise.all([
         api.get('/product-videos/seller/mine', { headers: { 'x-skip-cache': '1' } }),
-        api.get('/product-videos/seller/analytics', { headers: { 'x-skip-cache': '1' } }),
+        createMode ? Promise.resolve({ data: null }) : api.get('/product-videos/seller/analytics', { headers: { 'x-skip-cache': '1' } }),
         api.get('/products', { headers: { 'x-skip-cache': '1' } })
       ]);
       setVideos(videosResult.data?.items || []);
@@ -179,7 +182,7 @@ export default function SellerProductVideos() {
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [showToast]);
+  }, [showToast, createMode]);
 
   useEffect(() => {
     if (user && user.accountType !== 'shop') {
@@ -535,8 +538,32 @@ export default function SellerProductVideos() {
 
   if (loading) return <RoutePageSkeleton />;
 
+  const leaveCreate = (destination) => {
+    if (uploading) return;
+    if ((files.some((_, index) => fileUploadStates[index]?.status !== 'completed') || caption.trim()) &&
+        !window.confirm('Quitter la publication ? Les modifications non envoyées seront perdues.')) return;
+    if (destination === 'feed') {
+      if (location.state?.fromVideoFeed && window.history.state?.idx > 0) navigate(-1);
+      else navigate('/videos', { replace: true });
+    } else {
+      clearSelectedFiles();
+      setCaption('');
+      setProductId('');
+      navigate('/seller/videos', { replace: true });
+    }
+  };
+
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+    <div className={createMode ? 'mx-auto max-w-lg px-4 py-4 sm:px-6 sm:py-6' : 'mx-auto max-w-7xl px-4 py-8 sm:px-6'}>
+      {createMode ? (
+        <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <button type="button" onClick={() => leaveCreate('feed')} disabled={uploading} className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-bold disabled:opacity-50">
+            <ArrowLeftIcon aria-hidden="true" className="h-5 w-5" /> Retour aux vidéos
+          </button>
+          <button type="button" onClick={() => leaveCreate('library')} disabled={uploading} className="min-h-11 rounded-lg px-2 text-sm font-bold text-[#ad4600] disabled:opacity-50 dark:text-orange-400">Mes vidéos</button>
+        </header>
+      ) : (
+      <>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm font-bold uppercase tracking-[0.18em] text-emerald-600">Vendre en vidéo</p>
@@ -558,12 +585,15 @@ export default function SellerProductVideos() {
           <Metric icon={ShoppingCartIcon} label="Ajouts au panier" value={analytics?.addToCarts ?? '—'} accent="text-emerald-700 dark:text-emerald-400" />
         </div>
       </section>
+      </>
+      )}
 
-      <div className="mt-8 grid gap-7 lg:grid-cols-[380px_1fr]">
-        <form onSubmit={upload} className="h-fit rounded-3xl border border-neutral-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-neutral-900">
-          <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-100 text-emerald-700"><PlusIcon /></span><div><h2 className="font-black">Nouvelle vidéo</h2><p className="text-xs text-neutral-500">MP4, MOV ou WEBM · {maxDuration}s max.</p></div></div>
-          <label className="mt-5 block text-xs font-bold uppercase tracking-wide text-neutral-500">Produit</label>
+      <div className={createMode ? '' : 'mt-8 grid gap-7 lg:grid-cols-[380px_1fr]'}>
+        <form onSubmit={upload} aria-label="Nouvelle vidéo" className="h-fit rounded-3xl border border-neutral-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-neutral-900">
+          <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-100 text-emerald-700"><PlusIcon /></span><div>{createMode ? <h1 className="text-lg font-bold">Nouvelle vidéo</h1> : <h2 className="font-black">Nouvelle vidéo</h2>}<p className="text-xs text-neutral-500">MP4, MOV ou WEBM · {maxDuration}s max.</p></div></div>
+          <label htmlFor="video-product" className="mt-5 block text-xs font-bold uppercase tracking-wide text-neutral-500">Produit</label>
           <select
+            id="video-product"
             required
             value={productId}
             onChange={(event) => {
@@ -587,8 +617,8 @@ export default function SellerProductVideos() {
             <option value="">Sélectionner un produit</option>
             {products.map((product) => <option key={product._id} value={product._id}>{product.title} · {formatPrice(product.price)}</option>)}
           </select>
-          <label className="mt-4 block text-xs font-bold uppercase tracking-wide text-neutral-500">Légende et hashtags</label>
-          <textarea disabled={uploading} value={caption} onChange={(event) => setCaption(event.target.value)} maxLength={500} placeholder="Montrez le détail qui fait la différence… #nouveauté" className="mt-2 min-h-24 w-full rounded-xl border border-neutral-200 bg-transparent p-3 outline-none focus:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/10" />
+          <label htmlFor="video-caption" className="mt-4 block text-xs font-bold uppercase tracking-wide text-neutral-500">Légende et hashtags</label>
+          <textarea id="video-caption" disabled={uploading} value={caption} onChange={(event) => setCaption(event.target.value)} maxLength={500} placeholder="Montrez le détail qui fait la différence… #nouveauté" className="mt-2 min-h-24 w-full rounded-xl border border-neutral-200 bg-transparent p-3 outline-none focus:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/10" />
           {!isOnline ? (
             <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs font-bold text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200" role="alert">
               <WifiIcon className="mt-0.5 shrink-0 h-[17px] w-[17px]" />
@@ -711,7 +741,7 @@ export default function SellerProductVideos() {
           </div>
         </form>
 
-        <section>
+        {!createMode && <section>
           <div className="mb-4 flex items-center justify-between"><h2 className="text-xl font-black">Bibliothèque</h2><span className="text-sm text-neutral-500">{videos.filter((video) => video.status !== 'deleted').length} vidéo(s)</span></div>
           {!videos.length ? <div className="rounded-3xl border border-dashed border-neutral-300 p-12 text-center dark:border-white/15"><ChartBarIcon className="mx-auto text-neutral-400" /><p className="mt-3 font-bold">Votre première vidéo peut être publiée maintenant.</p></div> : null}
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -746,7 +776,7 @@ export default function SellerProductVideos() {
               </article>
             ))}
           </div>
-        </section>
+        </section>}
       </div>
       <div className="mt-8 flex flex-wrap gap-4 rounded-2xl bg-neutral-100 p-4 text-sm dark:bg-white/5"><span className="flex items-center gap-2"><CheckCircleIcon className="text-emerald-500 h-[18px] w-[18px]" /> Formats contrôlés</span><span className="flex items-center gap-2"><ClockIcon className="text-amber-500 h-[18px] w-[18px]" /> Modération configurable</span><span className="flex items-center gap-2"><XCircleIcon className="text-rose-500 h-[18px] w-[18px]" /> Contenu trompeur refusé</span></div>
     </div>

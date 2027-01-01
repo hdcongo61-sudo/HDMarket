@@ -78,6 +78,7 @@ import {
   roundMoney
 } from '../utils/listingFeeUtils.js';
 import imageStudioService from '../services/imageStudioService.js';
+import { markVideoAttached, resolveStagedVideo } from '../services/stagedProductVideoService.js';
 import { markPhotosAttached, parseStagedKeys, resolveStagedPhotos } from '../services/stagedProductPhotoService.js';
 import {
   buildFavoriteProductSnapshot,
@@ -1145,6 +1146,9 @@ export const createProduct = asyncHandler(async (req, res) => {
 
   const imageFiles = getUploadedFiles(req.files, 'images');
   const videoFiles = getUploadedFiles(req.files, 'video');
+  const stagedVideoKey = req.body.stagedVideoKey;
+  if (stagedVideoKey && videoFiles.length) return res.status(400).json({ message: 'Choisissez un seul mode d’envoi de la vidéo.' });
+  let stagedVideoRecord = null;
   const pdfFiles = getUploadedFiles(req.files, 'pdf');
   const stagedKeys = parseStagedKeys(req.body.stagedImageKeys);
   if (imageFiles.length && stagedKeys.length) return res.status(400).json({ message: 'Choisissez un seul mode d’envoi des photos.' });
@@ -1152,7 +1156,7 @@ export const createProduct = asyncHandler(async (req, res) => {
   const scheduledPublishAt = validateListingSchedule(req.body.scheduledPublishAt,{perishableEndDate:resolvedPerishableEndDate});
   let stagedRecords = [];
 
-  if (isRestricted(seller, 'canUploadImages') && (imageCount || videoFiles.length || pdfFiles.length)) {
+  if (isRestricted(seller, 'canUploadImages') && (imageCount || stagedVideoKey || videoFiles.length || pdfFiles.length)) {
     return res.status(403).json({
       message: getRestrictionMessage('canUploadImages'),
       restrictionType: 'canUploadImages'
@@ -1182,7 +1186,7 @@ export const createProduct = asyncHandler(async (req, res) => {
     });
   }
 
-  if (videoFiles.length && !isVerifiedShop) {
+  if ((stagedVideoKey || videoFiles.length) && !isVerifiedShop) {
     return res.status(403).json({
       message: 'Seules les boutiques certifiées peuvent ajouter une vidéo produit.'
     });
@@ -1216,7 +1220,15 @@ export const createProduct = asyncHandler(async (req, res) => {
   }
 
   let videoUrl;
-  if (videoFiles.length) {
+  if (stagedVideoKey) {
+    try {
+      stagedVideoRecord = await resolveStagedVideo({ userId: req.user.id, countryId: ownerCountryId, key: stagedVideoKey, muted: isVideoMutedRequest(req.body) });
+      videoUrl = stagedVideoRecord.url;
+    } catch (error) {
+      if (error.status) return res.status(error.status).json({ message: error.message, code: error.code });
+      throw error;
+    }
+  } else if (videoFiles.length) {
     const [videoFile] = videoFiles;
     if (!isVideoFile(videoFile.mimetype)) {
       return res.status(400).json({ message: 'Le fichier doit être une vidéo valide.' });
@@ -1327,6 +1339,7 @@ export const createProduct = asyncHandler(async (req, res) => {
 
   void dispatchAdminEvent('listing-created', product._id);
   await markPhotosAttached(stagedRecords);
+  await markVideoAttached(stagedVideoRecord);
   await logProductAction({
     productId: product._id,
     action: 'created',
@@ -3433,6 +3446,9 @@ export const updateProduct = asyncHandler(async (req, res) => {
   const imageFiles = getUploadedFiles(req.files, 'images');
   const editedImageFiles = getUploadedFiles(req.files, 'editedImages');
   const videoFiles = getUploadedFiles(req.files, 'video');
+  const stagedVideoKey = req.body.stagedVideoKey;
+  if (stagedVideoKey && videoFiles.length) return res.status(400).json({ message: 'Choisissez un seul mode d’envoi de la vidéo.' });
+  let stagedVideoRecord = null;
   const pdfFiles = getUploadedFiles(req.files, 'pdf');
   const stagedKeys = parseStagedKeys(req.body.stagedImageKeys);
   const stagedEditedKeys = parseStagedKeys(req.body.stagedEditedImageKeys);
@@ -3441,10 +3457,10 @@ export const updateProduct = asyncHandler(async (req, res) => {
   }
   const imageCount = imageFiles.length + stagedKeys.length;
   const editedCount = editedImageFiles.length + stagedEditedKeys.length;
-  const hasUploads = imageCount + editedCount + videoFiles.length + pdfFiles.length > 0;
+  const hasUploads = Boolean(stagedVideoKey) || imageCount + editedCount + videoFiles.length + pdfFiles.length > 0;
   const hasMultipartUploads = imageFiles.length + editedImageFiles.length + videoFiles.length + pdfFiles.length > 0;
   const stagedRecords = [];
-  const stageCountryId = stagedKeys.length || stagedEditedKeys.length ? product.countryId || (await ensureDefaultCountry())._id : null;
+  const stageCountryId = stagedKeys.length || stagedEditedKeys.length || stagedVideoKey ? product.countryId || (await ensureDefaultCountry())._id : null;
   const imageOrder = req.body?.imageOrder === undefined ? undefined : parseProductImageOrder(
     req.body.imageOrder, product.images.length + imageCount
   );
@@ -3473,7 +3489,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
     });
   }
 
-  if (videoFiles.length && !isVerifiedShop) {
+  if ((stagedVideoKey || videoFiles.length) && !isVerifiedShop) {
     return res.status(403).json({
       message: 'Seules les boutiques certifiées peuvent ajouter une vidéo produit.'
     });
@@ -3607,7 +3623,15 @@ export const updateProduct = asyncHandler(async (req, res) => {
     product.pdf = undefined;
   }
 
-  if (videoFiles.length) {
+  if (stagedVideoKey) {
+    try {
+      stagedVideoRecord = await resolveStagedVideo({ userId: req.user.id, countryId: stageCountryId, key: stagedVideoKey, muted: isVideoMutedRequest(req.body) });
+      product.video = stagedVideoRecord.url;
+    } catch (error) {
+      if (error.status) return res.status(error.status).json({ message: error.message, code: error.code });
+      throw error;
+    }
+  } else if (videoFiles.length) {
     const [videoFile] = videoFiles;
     if (!isVideoFile(videoFile.mimetype)) {
       return res.status(400).json({ message: 'Le fichier doit être une vidéo valide.' });
@@ -3648,6 +3672,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
   if (product.isModified('images')) product.imageRatios = photos.ordered(product.images);
   await saveListingWithGuard(product, pricingGuard);
   await markPhotosAttached(stagedRecords);
+  await markVideoAttached(stagedVideoRecord);
 
   if (priceChangeCancellation) {
     await ListingFeePayment.updateMany(

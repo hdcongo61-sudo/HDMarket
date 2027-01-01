@@ -5,6 +5,12 @@ test.beforeEach(async ({ page }) => {
   await page.route('https://fonts.gstatic.com/**', route => route.abort());
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname;
+    const stage = path.match(/\/products\/media\/video-stage\/([a-f0-9]{32})$/);
+    if (stage) {
+      if (route.request().method() === 'GET') return route.fulfill({status:404,json:{message:'Vidéo à envoyer.'}});
+      const muted = /name="muted"\r?\n\r?\ntrue/.test(route.request().postData() || '');
+      return route.fulfill({json:{key:stage[1],state:'ready',muted}});
+    }
     const data = path.endsWith('/products')
       ? [{ _id: 'test-product', title: 'Commode', price: 75000 }]
       : path.endsWith('/tags') ? { items: [] } : {};
@@ -131,4 +137,6 @@ test('product form retains only the mute toggle and sends the mute choice', asyn
   await page.getByRole('button', { name: 'Enregistrer les modifications' }).click();
   await expect.poll(() => page.evaluate(() => window.formSaved)).toBe(true);
   expect(body).toMatch(/name="videoMuted"\r\n\r\ntrue/);
+  expect(body).toMatch(/name="stagedVideoKey"\r\n\r\n[a-f0-9]{32}/);
+  expect(body).not.toMatch(/name="video";\s*filename=/);
 });

@@ -10,6 +10,8 @@ import PawaPayCheckout from '../models/pawapayCheckoutModel.js';
 import { getListingCommissionRate } from '../services/listingCommissionService.js';
 import * as tagService from '../services/tagService.js';
 import * as cache from '../utils/cache.js';
+import { resolveStagedVideo, markVideoAttached } from '../services/stagedProductVideoService.js';
+vi.mock('../services/stagedProductVideoService.js',()=>({resolveStagedVideo:vi.fn(),markVideoAttached:vi.fn()}));
 vi.mock('../services/listingCommissionService.js', () => ({ getListingCommissionRate: vi.fn() }));
 vi.mock('../services/favoriteProductUpdateService.js', () => ({ buildFavoriteProductSnapshot: vi.fn(), notifyFavoritersOfProductUpdate: vi.fn() }));
 afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); });
@@ -78,5 +80,29 @@ describe('seller pricing edits', () => {
     const { res } = await edit(product, { attributes: [attribute(200000)], stagedImageKeys: JSON.stringify(['staged-photo']) });
     expect(res.status).toHaveBeenCalledWith(409);
     expect(product.save).not.toHaveBeenCalled();
+  });
+});
+
+describe('listing video receipt attachment', () => {
+  it('attaches only the confirmed owner/market receipt after successful save', async () => {
+    const product = createProduct({video:'old'});
+    const receipt = {_id:'receipt',url:'https://example.invalid/new.mp4'};
+    resolveStagedVideo.mockResolvedValue(receipt);
+    const {next}=await edit(product,{stagedVideoKey:'a'.repeat(32),videoMuted:true});
+    expect(next).not.toHaveBeenCalled();
+    expect(resolveStagedVideo).toHaveBeenCalledWith({userId:'seller',countryId:'congo',key:'a'.repeat(32),muted:true});
+    expect(product.video).toBe(receipt.url);
+    expect(product.save).toHaveBeenCalled();
+    expect(markVideoAttached).toHaveBeenCalledWith(receipt);
+    expect(product.save.mock.invocationCallOrder[0]).toBeLessThan(markVideoAttached.mock.invocationCallOrder[0]);
+  });
+  it('preserves the existing persisted video when the staged receipt is missing', async () => {
+    const product = createProduct({video:'old'});
+    resolveStagedVideo.mockRejectedValue(Object.assign(new Error('Missing'),{status:409,code:'VIDEO_STAGE_MISSING'}));
+    const {res}=await edit(product,{stagedVideoKey:'b'.repeat(32),videoMuted:false});
+    expect(res.status).toHaveBeenCalledWith(409);
+    expect(product.video).toBe('old');
+    expect(product.save).not.toHaveBeenCalled();
+    expect(markVideoAttached).not.toHaveBeenCalled();
   });
 });

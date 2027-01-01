@@ -384,6 +384,31 @@ function SellerOrdersEntryRedirect() {
   return <SellerOrders />;
 }
 
+// Feature flags are scoped to the current account and country. On a cold
+// start, preferences can finish before those flags arrive. Wait for the real
+// decision instead of redirecting a valid video deep link using default flags.
+function VideoFeatureRoute({ children, disabledTo }) {
+  const { loading, settingsResolved, isFeatureEnabled } = useAppSettings();
+  const pending = loading || settingsResolved === false;
+  const [timedOut, setTimedOut] = useState(false);
+  useEffect(() => {
+    if (!pending) {
+      setTimedOut(false);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setTimedOut(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, [pending]);
+  if (pending && !timedOut) return <RoutePageSkeleton />;
+  if (pending) return (
+    <div className="mx-auto max-w-sm px-4 py-16 text-center">
+      <p role="status" className="text-sm font-semibold">Impossible de vérifier la disponibilité des vidéos.</p>
+      <button type="button" onClick={() => window.location.reload()} className="mt-4 min-h-11 rounded-xl bg-neutral-900 px-5 text-sm font-bold text-white dark:bg-white dark:text-black">Réessayer</button>
+    </div>
+  );
+  return isFeatureEnabled('product_videos', { defaultValue: false }) ? children : <Navigate to={disabledTo} replace />;
+}
+
 const isShopProfileRoute = (path) => /^\/shop\/[^/]+$/.test(path || '');
 
 function AppContent() {
@@ -633,15 +658,7 @@ function AppContent() {
           <Route path="/guide" element={<UsageGuide />} />
           <Route
             path="/videos"
-            element={
-              appSettingsLoading ? (
-                <RoutePageSkeleton />
-              ) : productVideosEnabled ? (
-                <ProductVideos />
-              ) : (
-                <Navigate to="/" replace />
-              )
-            }
+            element={<VideoFeatureRoute disabledTo="/"><ProductVideos /></VideoFeatureRoute>}
           />
           <Route path="/avantages" element={<Benefits />} />
           <Route path="/benefits" element={<Benefits />} />
@@ -1057,7 +1074,7 @@ function AppContent() {
             />
             <Route
               path="videos"
-              element={appSettingsLoading ? <RoutePageSkeleton /> : productVideosEnabled ? <SellerProductVideos /> : <Navigate to="/seller/products" replace />}
+              element={<VideoFeatureRoute disabledTo="/seller/products"><SellerProductVideos /></VideoFeatureRoute>}
             />
             <Route path="settlements" element={<SellerSettlements />} />
             <Route path="image-edits" element={<SellerImageEdits />} />

@@ -61,3 +61,18 @@ describe('profile shop color validation', () => {
     expect(error.details[0].message).toContain('#RRGGBB');
   });
 });
+
+describe('staged listing video validation', () => {
+  const key = 'a'.repeat(32);
+  it('retains the video receipt key and exact audio intent for create and update', () => {
+    const payload = { title:'Table démo',description:'Une table de démonstration.',price:20000,category:'Meubles',stagedVideoKey:key,videoMuted:'true' };
+    for (const schema of [schemas.productCreate,schemas.productUpdate]) {
+      const {error,value} = schema.validate(payload,{stripUnknown:true});
+      expect(error).toBeUndefined();
+      expect(value).toMatchObject({stagedVideoKey:key,videoMuted:true});
+    }
+  });
+  it('rejects client supplied arbitrary URLs in staged video references', () => {
+    expect(schemas.productUpdate.validate({stagedVideoKey:'https://example.invalid/video.mp4'}).error).toBeDefined();
+  });
+});

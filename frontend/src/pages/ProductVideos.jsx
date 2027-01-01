@@ -5,7 +5,7 @@ import { startVideoWatch, stopVideoWatch } from '../utils/videoWatchTracker';
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import Hls from 'hls.js';
-import { ArrowLeftIcon, ArrowPathIcon, ArrowUturnLeftIcon, BookmarkIcon, ChatBubbleLeftIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, EllipsisHorizontalIcon, Squares2X2Icon, RectangleStackIcon, HeartIcon, MagnifyingGlassIcon, MapPinIcon, PaperAirplaneIcon, PlayIcon, ShareIcon, ShoppingBagIcon, ShoppingCartIcon, SpeakerWaveIcon, SpeakerXMarkIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { ArrowLeftIcon, ArrowPathIcon, ArrowUturnLeftIcon, BookmarkIcon, ChatBubbleLeftIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, EllipsisHorizontalIcon, Squares2X2Icon, RectangleStackIcon, HeartIcon, MagnifyingGlassIcon, MapPinIcon, PaperAirplaneIcon, PlayIcon, PlusIcon, ShareIcon, ShoppingBagIcon, ShoppingCartIcon, SpeakerWaveIcon, SpeakerXMarkIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import AuthContext from '../context/AuthContext';
@@ -1265,6 +1265,17 @@ export default function ProductVideos() {
           >
             {galleryMode ? <RectangleStackIcon aria-hidden="true" className="h-5 w-5" /> : <Squares2X2Icon aria-hidden="true" className="h-5 w-5" />}
           </button>
+          {!authLoading && user?.accountType === 'shop' ? (
+            <Link
+              to="/seller/videos?create=1"
+              state={{ fromVideoFeed: true }}
+              aria-label="Publier une vidéo"
+              title="Publier une vidéo"
+              className="pointer-events-auto grid h-11 w-11 shrink-0 place-items-center rounded-full border border-orange-500 bg-[#c2410c] text-white transition active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              <PlusIcon aria-hidden="true" className="h-6 w-6" strokeWidth={2.5} />
+            </Link>
+          ) : null}
         </div>
         <div className="pointer-events-auto mt-2 flex gap-1.5 overflow-x-auto px-3 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {FILTERS.map(([key, label]) => (

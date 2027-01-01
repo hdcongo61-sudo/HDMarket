@@ -7,7 +7,8 @@ import rateLimit from 'express-rate-limit';
 import { protect } from '../middlewares/authMiddleware.js';
 import { requireRole } from '../middlewares/roleMiddleware.js';
 import { getBundleSuggestions } from '../services/bundleService.js';
-import { upload, stagedPhotoUpload } from '../utils/upload.js';
+import { upload, stagedPhotoUpload, stagedVideoUpload } from '../utils/upload.js';
+import { getStagedVideoStatus, uploadStagedVideo, requireListingVideoUpload } from '../controllers/stagedProductVideoController.js';
 import { getStagedPhotoStatus, uploadStagedPhoto } from '../controllers/stagedProductPhotoController.js';
 import { validateStageKey } from '../services/stagedProductPhotoService.js';
 import { validate, schemas } from '../middlewares/validate.js';
@@ -163,6 +164,30 @@ const performStageUpload = async (req,res,next) => {
 router.get('/creation-request/:requestId',protect,getMyProductByCreationRequest);
 router.get('/media/stage/:key',protect,requirePublishing,requireImageUpload,stagePhotoLimiter,getStagedPhotoStatus);
 router.post('/media/stage/:key',protect,requirePublishing,requireImageUpload,stagePhotoLimiter,admitStageUpload,stagedPhotoUpload,performStageUpload);
+// Video buffers are larger than photos: allow only one staged video in this
+// process until its Cloudinary work finishes, including disconnected clients.
+const stageVideoLimiter = rateLimit({ windowMs: 3600000, max: 120, standardHeaders: true, legacyHeaders: false, keyGenerator: req => String(req.user._id || req.user.id), message: { message: 'Trop de tentatives d’envoi de vidéos.' } });
+let activeVideoUpload = false;
+const admitVideoUpload = (req, res, next) => {
+  if (activeVideoUpload) return res.status(503).json({ message: 'Un envoi vidéo est en cours. Réessayez.', code: 'VIDEO_STAGE_BUSY' });
+  activeVideoUpload = true;
+  let released = false;
+  const release = () => { if (released) return; released = true; activeVideoUpload = false; };
+  req.releaseVideoUpload = release;
+  const releaseBeforeProcessing = () => { if (!req.stageVideoProcessing) release(); };
+  res.once('finish', releaseBeforeProcessing);
+  res.once('close', releaseBeforeProcessing);
+  next();
+};
+const performVideoUpload = async (req, res, next) => {
+  req.stageVideoProcessing = true;
+  try { await uploadStagedVideo(req, res); }
+  catch (error) { next(error); }
+  finally { req.releaseVideoUpload?.(); }
+};
+router.get('/media/video-stage/:key', protect, requirePublishing, requireListingVideoUpload, stageVideoLimiter, getStagedVideoStatus);
+router.post('/media/video-stage/:key', protect, requirePublishing, requireListingVideoUpload, stageVideoLimiter, admitVideoUpload, stagedVideoUpload, performVideoUpload);
+
 
 // Détail protégé si non approuvé
 router.post('/:id/comments', protect, validate(schemas.identifierParam, 'params'), validate(schemas.commentCreate), addComment);
